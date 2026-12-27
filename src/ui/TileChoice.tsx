@@ -19,11 +19,10 @@ interface Props {
   focused: 0 | 1
   onFocus: (index: 0 | 1) => void
   onPick: (index: 0 | 1) => void
-  onCancel: () => void
 }
 
-/** Okno wyboru jednej z dwóch płytek. Ma stały rozmiar niezależnie od nazw. */
-export function TileChoice({ options, focused, onFocus, onPick, onCancel }: Props) {
+/** Okno wyboru jednej z dwóch płytek. Nie da się go zamknąć bez wyboru. Ma stały rozmiar niezależnie od nazw. */
+export function TileChoice({ options, focused, onFocus, onPick }: Props) {
   return (
     <div className="shade">
       <div role="dialog" aria-modal="true" aria-labelledby="wybor-tytul" className="window window--choice" data-testid="okno">
@@ -49,15 +48,7 @@ export function TileChoice({ options, focused, onFocus, onPick, onCancel }: Prop
           <span className="hint">
             <kbd>1</kbd> <kbd>2</kbd> połóż płytkę
           </span>
-          <button
-            type="button"
-            tabIndex={-1}
-            className="hint hint--button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onCancel}
-          >
-            <kbd>Esc</kbd> wróć
-          </button>
+          <span className="hint">nie ma odwrotu</span>
         </footer>
       </div>
     </div>

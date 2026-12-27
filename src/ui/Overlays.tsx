@@ -11,7 +11,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['W', 'idź przed siebie'],
   ['A / D', 'obrót w lewo / w prawo'],
   ['Mysz', 'przytrzymaj i przesuń, żeby się obrócić'],
-  ['E', 'podnieś przedmiot, otwórz skrzynię'],
+  ['E', 'podnieś przedmiot, otwórz skrzynię, zapal świecę'],
   ['T', 'oddaj turę drugiemu graczowi'],
   ['M', 'mapa lochu'],
 ]
@@ -19,7 +19,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
 export function TitleScreen({ onStart }: { onStart: () => void }) {
   return (
     <div className="title" onClick={onStart} data-testid="tytul">
-      <SprayText text="POTOP" color={HEX.green} size={3} />
+      <SprayText text="POTOP" color={HEX.green} size={6} />
       <dl className="controls">
         {CONTROLS.map(([key, what]) => (
           <div key={key}>
@@ -37,6 +37,17 @@ export function TitleScreen({ onStart }: { onStart: () => void }) {
   )
 }
 
+/** Bez karty graficznej nie da się narysować lochu: mówimy, co z tym zrobić. */
+export function Unsupported() {
+  return (
+    <main className="unsupported">
+      <h1>Potop</h1>
+      <p>Ta gra rysuje obraz kartą graficzną (WebGL 2), a przeglądarka jej teraz nie udostępnia.</p>
+      <p>Włącz w ustawieniach przeglądarki „akcelerację sprzętową", uruchom ją ponownie i odśwież stronę.</p>
+    </main>
+  )
+}
+
 /** Duży napis na środku ekranu: zmiana tury, wydarzenie, zdobyty punkt. */
 export function Banner({ state }: { state: GameState }) {
   const { phase } = state
@@ -51,6 +62,12 @@ export function Banner({ state }: { state: GameState }) {
     if (phase.event === 'rat') color = HEX.rose
   } else if (phase.name === 'chestOpen') {
     text = '+1 PUNKT!'
+  } else if (phase.name === 'panic') {
+    text = 'LĘK! -1 ŻYCIE'
+    color = HEX.pink
+  } else if (phase.name === 'gust') {
+    text = 'PODMUCH WIATRU!'
+    color = HEX.pale
   } else if (phase.name === 'ratDead') {
     text = 'ZWYCIĘSTWO!'
     color = HEX.greenLight
@@ -58,7 +75,20 @@ export function Banner({ state }: { state: GameState }) {
   if (!text) return null
   return (
     <div className={phase.name === 'turnIntro' ? 'banner banner--center' : 'banner'} data-testid="baner">
-      <SprayText key={state.phaseId} text={text} color={color} size={2} />
+      <SprayText key={state.phaseId} text={text} color={color} size={4} />
+    </div>
+  )
+}
+
+/** Liczba, która wyskakuje przy ciosie: ile życia stracił szczur albo gracz. */
+export function DamageNumber({ state }: { state: GameState }) {
+  const { phase, phaseId } = state
+  if (phase.name !== 'playerHit' && phase.name !== 'ratHit') return null
+  const own = phase.name === 'ratHit'
+  const missed = phase.face === 0
+  return (
+    <div key={phaseId} className={own && !missed ? 'damage damage--own' : 'damage'} data-testid="obrazenia" aria-hidden="true">
+      <SprayText text={missed ? 'PUDŁO!' : `-${phase.face}`} color={missed ? HEX.steel : own ? HEX.rose : HEX.yellow} size={missed ? 3 : 4 + phase.face * 0.35} />
     </div>
   )
 }
@@ -69,7 +99,7 @@ const mapFrame = (b: PixelBuffer) => drawFrame(b, C.green, 90)
 /** Cała mapa lochu. Okno ma stały rozmiar, a do niego dopasowuje się skala mapy. */
 export function MapWindow({ state, onClose }: { state: GameState; onClose: () => void }) {
   const paint = useCallback(
-    (buffer: PixelBuffer, time: number) => drawMap(buffer, state, { ...fitMap(state, MAP.width - 8, MAP.height - 8), time }),
+    (buffer: PixelBuffer, unit: number, time: number) => drawMap(buffer, state, { ...fitMap(state, buffer.width - 8 * unit, buffer.height - 8 * unit), time }),
     [state],
   )
   return (
@@ -99,6 +129,12 @@ export function MapWindow({ state, onClose }: { state: GameState; onClose: () =>
           </span>
           <span className="legend">
             <i style={{ background: HEX.greyMid }} /> zawał
+          </span>
+          <span className="legend">
+            <i style={{ background: HEX.tan }} /> światło
+          </span>
+          <span className="legend">
+            <i style={{ background: HEX.pale }} /> wiatr
           </span>
         </footer>
       </div>

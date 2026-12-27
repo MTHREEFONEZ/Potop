@@ -1,0 +1,269 @@
+import { DURATION } from '../game/config.ts'
+import { phaseDuration } from '../game/reducer.ts'
+import type { Phase } from '../game/types.ts'
+import { smooth } from './camera.ts'
+import { drawDaggerHand } from './hands.ts'
+import { C, tones, type PlayerLook } from './palette.ts'
+import { Brush, type Ink, type PixelBuffer } from './spray.ts'
+
+// Ruch w walce: gdzie w danej chwili jest szczur, gdzie sztylet i co widać po ciosach.
+
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t
+/** Łuk od 0 przez 1 z powrotem do 0. */
+const arc = (t: number): number => Math.sin(clamp01(t) * Math.PI)
+
+export interface RatStance {
+  /** Przesunięcie od środka płytki: w głąb, w prawo i w górę, w płytkach. */
+  ahead: number
+  side: number
+  lift: number
+  jaw: number
+  swipe: number
+  /** Przewrót ciała w radianach. */
+  turn: number
+  stretch: [number, number]
+  hurt: boolean
+  /** 1 – cały, 0 – rozsypał się w pył. */
+  solid: number
+  eyesOnly: boolean
+  /** Oczy zgasły. */
+  dead: boolean
+}
+
+/** Martwy szczur leży na boku, bezwładnie rozpłaszczony na podłodze. */
+const LYING = { turn: -1.5, side: -0.1, lift: 0.068, stretch: [0.6, 1.08] } as const
+
+/** Poza szczura w każdej chwili walki. */
+export function ratStance(phase: Phase, elapsed: number, time: number, hp: number): RatStance {
+  const pose: RatStance = {
+    ahead: 0.1,
+    side: 0,
+    lift: 0,
+    jaw: 0.18 + Math.max(0, Math.sin(time * 2.2)) * 0.2,
+    swipe: 0,
+    turn: 0,
+    stretch: [1, 1],
+    hurt: false,
+    solid: 1,
+    eyesOnly: false,
+    dead: false,
+  }
+  const t = clamp01(elapsed / (phaseDuration(phase) ?? 1))
+  switch (phase.name) {
+    case 'event': {
+      // Z ciemności widać najpierw same oczy, potem szczur wyskakuje.
+      pose.eyesOnly = elapsed < 480
+      const jump = clamp01((elapsed - 480) / 380)
+      pose.ahead = 0.34 - 0.24 * smooth(jump)
+      pose.lift = arc(jump) * 0.09
+      if (elapsed > 860) pose.jaw = 0.5 + Math.sin(elapsed * 0.02) * 0.5
+      break
+    }
+    case 'dodge':
+      pose.ahead = 0.1 - 0.07 * t
+      pose.jaw = 0.35 + t * 0.65
+      pose.side = Math.sin(elapsed * 0.02) * 0.006 * (1 + t * 2)
+      pose.swipe = 0.42 * smooth(t * 1.6)
+      break
+    case 'dodgeResult': {
+      const leap = arc(elapsed / DURATION.dodgeResult)
+      pose.jaw = 1
+      pose.swipe = clamp01(0.42 + elapsed / 420)
+      if (phase.outcome === 'dodged') {
+        // Skacze obok, gdy kamera uchyla się w przeciwną stronę.
+        const way = phase.attack % 2 ? -1 : 1
+        pose.ahead = 0.06 - leap * 0.2
+        pose.side = leap * 0.17 * way
+        pose.lift = leap * 0.12
+        pose.turn = -leap * 0.35 * way
+      } else {
+        pose.ahead = 0.06 - 0.16 * smooth(elapsed / 160)
+      }
+      break
+    }
+    case 'ratStrike': {
+      // Przysiad, a z niego skok z rozwartą paszczą i uniesioną łapą.
+      const crouch = smooth(t / 0.42)
+      const leap = clamp01((t - 0.42) / 0.58)
+      const fly = leap * leap
+      pose.ahead = 0.1 + crouch * 0.06 - fly * 0.28
+      pose.lift = Math.sin(leap * Math.PI * 0.72) * 0.11
+      pose.stretch = leap > 0 ? [1 - arc(leap) * 0.06, 1 + arc(leap) * 0.12] : [1 + crouch * 0.12, 1 - crouch * 0.2]
+      pose.jaw = leap > 0 ? 0.35 + leap * 0.65 : 0.3 - crouch * 0.25
+      pose.swipe = leap * 0.62
+      if (phase.face === 0) pose.side = fly * 0.12
+      break
+    }
+    case 'ratHit': {
+      const back = smooth((elapsed - 130) / 420)
+      pose.swipe = elapsed < 260 ? 0.62 + (elapsed / 260) * 0.38 : 0
+      pose.jaw = 1 - back * 0.7
+      if (phase.face === 0) {
+        // Pudło: przelatuje obok, przewraca się i otrząsa.
+        const fly = smooth(elapsed / 260)
+        const home = smooth((elapsed - 560) / 420)
+        pose.ahead = mix(mix(-0.12, -0.02, fly), 0.1, home)
+        pose.side = mix(mix(0.12, 0.27, fly), 0, home)
+        pose.lift = arc((elapsed + 160) / 420) * 0.06 + arc((elapsed - 560) / 420) * 0.03
+        pose.turn = -arc(elapsed / 620) * 0.55
+      } else {
+        pose.ahead = mix(-0.18, 0.1, back)
+        pose.lift = 0.085 * (1 - back) + arc(back) * 0.03
+        pose.stretch = [1 + arc(back) * 0.05, 1 - arc(back) * 0.06]
+      }
+      break
+    }
+    case 'playerHit': {
+      const force = 0.5 + phase.face / 6
+      const kick = arc(elapsed / 460) * force
+      pose.hurt = elapsed < 130 || (elapsed > 210 && elapsed < 270)
+      pose.ahead = 0.1 + kick * 0.09
+      pose.side = kick * 0.05
+      pose.turn = -kick * 0.32
+      pose.stretch = [1 + kick * 0.05, 1 - kick * 0.09]
+      pose.jaw = 0.3 + arc(elapsed / 700) * 0.7
+      if (hp === 0) {
+        // Ostatni cios: szczur zatacza się i pada na bok.
+        const fall = clamp01((elapsed - 330) / 480)
+        const drop = fall * fall
+        pose.turn = -kick * 0.32 * (1 - drop) + drop * LYING.turn + arc((elapsed - 810) / 180) * 0.07
+        pose.side = mix(pose.side, LYING.side, drop)
+        pose.lift = drop * LYING.lift
+        pose.stretch = [mix(pose.stretch[0], LYING.stretch[0], drop), mix(pose.stretch[1], LYING.stretch[1], drop)]
+        pose.jaw = mix(pose.jaw, 0.5, drop)
+        pose.dead = elapsed > 270
+      }
+      break
+    }
+    case 'ratDead':
+      pose.hurt = elapsed < 70
+      pose.turn = LYING.turn
+      pose.side = LYING.side
+      pose.lift = LYING.lift
+      pose.stretch = [...LYING.stretch]
+      pose.jaw = 0.5
+      pose.dead = true
+      pose.solid = 1 - clamp01((elapsed - 60) / 620)
+      break
+  }
+  return pose
+}
+
+/** Położenie pięści od środka dolnej krawędzi ekranu (w jednostkach rysunku) i pochylenie ostrza. */
+export interface BladePose {
+  x: number
+  y: number
+  turn: number
+}
+
+/** Kolejne chwile cięcia: zamach, przejście przez środek i koniec ruchu. */
+const SLASH: readonly (readonly [number, BladePose])[] = [
+  [0, { x: -72, y: 8, turn: -0.3 }],
+  [0.42, { x: -88, y: 26, turn: 0.62 }],
+  [0.72, { x: -34, y: 32, turn: -0.6 }],
+  [1, { x: 16, y: 26, turn: -1.4 }],
+  [1.35, { x: 22, y: 8, turn: -1.7 }],
+]
+
+function slashAt(t: number): BladePose {
+  const next = SLASH.findIndex(([at]) => at >= t)
+  if (next <= 0) return next === 0 ? SLASH[0][1] : SLASH[SLASH.length - 1][1]
+  const [from, a] = SLASH[next - 1]
+  const [to, b] = SLASH[next]
+  const s = next === 1 ? smooth(t / to) : (t - from) / (to - from)
+  return { x: mix(a.x, b.x, s), y: mix(a.y, b.y, s), turn: mix(a.turn, b.turn, s) }
+}
+
+/** Dokąd zmierza ręka ze sztyletem; `quick` – ruch dokładny, bez wygładzania. */
+export function bladeTarget(phase: Phase, elapsed: number, time: number, reach: number): BladePose & { quick: boolean } {
+  const rest = { x: -reach, y: 8 + Math.sin(time * 1.9) * 0.8, turn: -0.3 + Math.sin(time * 1.3) * 0.02 }
+  const calm = (pose: Partial<BladePose> = {}) => ({ ...rest, ...pose, quick: false })
+  switch (phase.name) {
+    case 'event':
+      return calm(elapsed < 760 ? { y: -70 } : {})
+    case 'dodgeResult':
+      return calm(phase.outcome === 'dodged' ? {} : { x: -reach - 8, y: -8, turn: 0 })
+    case 'playerRolling':
+      return calm({ y: 14, turn: -0.12 + Math.sin(time * 26) * 0.03 })
+    case 'playerStrike':
+      return { ...slashAt(elapsed / DURATION.playerStrike), quick: true }
+    case 'playerHit':
+      return elapsed < 150 ? { ...slashAt(1 + (elapsed / 150) * 0.35), quick: true } : calm()
+    case 'ratRolling':
+    case 'ratStrike':
+      return calm({ x: -reach + 8, y: 14, turn: -0.85 })
+    case 'ratHit':
+      return calm(phase.face > 0 && elapsed < 380 ? { x: -reach - 14, y: -14, turn: 0.25 } : {})
+    default:
+      return calm()
+  }
+}
+
+/** Koniec ostrza i miejsce, od którego ciągnie się za nim smuga (od środka pięści). */
+const BLADE_TIP = 51
+const BLADE_ROOT = 14
+/** Tyle części zamachu trwa smuga i na tyle kawałków ją dzielimy. */
+const TRAIL = 0.46
+const TRAIL_PARTS = 26
+
+/** Ręka ze sztyletem, a za ostrzem smuga powietrza. */
+export function drawBlade(buffer: PixelBuffer, look: PlayerLook, pose: BladePose, phase: Phase, elapsed: number, scale: number, light: number): void {
+  const midX = buffer.width / 2
+  const { height } = buffer
+  drawDaggerHand(buffer, { x: midX + pose.x * scale, y: height - pose.y * scale, scale, seed: 37, turn: pose.turn, light }, look)
+  const now = phase.name === 'playerStrike' ? elapsed / DURATION.playerStrike : phase.name === 'playerHit' ? 1 + elapsed / 430 : 0
+  if (now <= 0.44 || now >= 1.6) return
+
+  // Sierp, który ostrze zostawia w powietrzu: gruby przy nim, a dalej coraz cieńszy.
+  const b = new Brush(buffer, { x: midX, y: height, scale, seed: 40 })
+  const last = Math.min(now, 1.12)
+  const fade = 1 - clamp01((now - 1.05) / 0.5)
+  const edges = Array.from({ length: TRAIL_PARTS + 1 }, (_, i) => {
+    const age = i / TRAIL_PARTS
+    const past = slashAt(Math.max(0.44, last - age * TRAIL))
+    const reach = (r: number): [number, number] => [past.x - Math.sin(past.turn) * r, past.y + Math.cos(past.turn) * r]
+    return { age, tip: reach(BLADE_TIP), root: reach(BLADE_ROOT + (BLADE_TIP - BLADE_ROOT - 1) * age ** 0.7) }
+  })
+  for (let i = 0; i < TRAIL_PARTS; i++) {
+    const { age, tip, root } = edges[i]
+    const next = edges[i + 1]
+    if (Math.hypot(tip[0] - next.tip[0], tip[1] - next.tip[1]) < 0.2) continue
+    const alpha = 0.62 * (1 - age) ** 1.3 * fade
+    b.poly([root, tip, next.tip, next.root], { ramp: STREAM, glows: true, grain: 0.5, alpha }, 0, 0.1)
+  }
+}
+
+const STREAM = tones(5, '#7f9cc8', '#cfe0f5', '#ffffff')
+
+const WOUND: Ink = { ramp: tones(6, '#5a0b14', '#b81f28', '#ff6a55'), glows: true, grain: 0.8 }
+const WOUND_RIM: Ink = { ramp: tones(2, '#2c040a', '#3c070e'), glows: true }
+
+/** Ślady pazurów na całym ekranie po celnym ciosie szczura. */
+export function drawClaws(buffer: PixelBuffer, elapsed: number, face: number, scale: number): void {
+  const drawn = clamp01(elapsed / 150)
+  const fade = 1 - clamp01((elapsed - 420) / 480)
+  if (fade <= 0) return
+  const b = new Brush(buffer, { x: buffer.width / 2, y: buffer.height * 0.42, scale, seed: 61, solid: fade })
+  const marks = 2 + face
+  for (let i = 0; i < marks; i++) {
+    const off = (i - (marks - 1) / 2) * 15
+    const long = 34 - Math.abs(off) * 0.28
+    // Każde rozcięcie to łuk: najgrubszy w środku, cienki na końcach.
+    const point = (t: number): [number, number] => [38 + off * 0.72 - t * 76, long - t * long * 2 - off * 0.6 + Math.sin(t * Math.PI) * 9]
+    const steps = 14
+    const wide = (t: number) => 0.2 + Math.sin(t * Math.PI) * 2.1
+    // Najpierw cały ciemny brzeg, a potem środek, żeby rozcięcie było jedną linią.
+    for (const [ink, rim] of [[WOUND_RIM, 0.55], [WOUND, 0]] as const) {
+      for (let s = 0; s < steps; s++) {
+        const from = s / steps
+        if (from > drawn) break
+        const to = Math.min(drawn, (s + 1) / steps)
+        b.line(...point(from), ...point(to), wide(from) + rim, wide(to) + rim, ink, 0.4)
+      }
+    }
+  }
+}
+
+export const BLOOD = [C.red, C.rose, C.red, tones(2, '#7c1620', '#7c1620')[0]] as const
+export const DUST = [C.greyMid, C.greyDark, C.grey, C.brownDark, C.purple] as const

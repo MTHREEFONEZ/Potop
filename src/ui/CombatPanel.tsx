@@ -4,14 +4,13 @@ import { currentTile } from '../game/reducer.ts'
 import type { GameState, Phase } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
-import { drawDie, drawFrame, drawKeycap, drawSmallHeart, SMALL_HEART_SIZE, type DieOwner } from './icons.ts'
+import { Hearts } from './Hearts.tsx'
+import { drawDie, drawFrame, drawKeycap, SMALL_HEART_SIZE, type DieOwner } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
 import { damageText } from './text.ts'
 
 const DIE = 34
 const panelFrame = (b: PixelBuffer) => drawFrame(b, C.rose, 80)
-const fullHeart = (b: PixelBuffer) => drawSmallHeart(b, true)
-const emptyHeart = (b: PixelBuffer) => drawSmallHeart(b, false)
 
 type Tone = 'plain' | 'good' | 'bad'
 
@@ -62,6 +61,8 @@ function describe(phase: Phase, ratDead: boolean): View {
       }
     case 'playerRolling':
       return { symbol: <Die owner="player" face={phase.face} rolling />, title: 'Rzucasz kością…', detail: 'Ile wypadnie, tyle zadasz obrażeń.', tone: 'plain' }
+    case 'playerStrike':
+      return { symbol: <Die owner="player" face={phase.face} />, title: 'Tniesz sztyletem!', detail: 'Ostrze już leci w stronę szczura.', tone: 'plain' }
     case 'playerHit':
       return {
         symbol: <Die owner="player" face={phase.face} />,
@@ -71,10 +72,12 @@ function describe(phase: Phase, ratDead: boolean): View {
       }
     case 'ratRolling':
       return { symbol: <Die owner="rat" face={phase.face} rolling />, title: 'Atak szczura', detail: 'Szczur rzuca swoją kostką…', tone: 'plain' }
+    case 'ratStrike':
+      return { symbol: <Die owner="rat" face={phase.face} />, title: 'Szczur skacze!', detail: 'Rzuca się na ciebie z pazurami.', tone: 'bad' }
     case 'ratHit':
       return phase.face === 0
         ? { symbol: <Die owner="rat" face={0} />, title: 'Pudło!', detail: 'Szczur kłapie zębami w powietrze.', tone: 'good' }
-        : { symbol: <Die owner="rat" face={phase.face} />, title: `Tracisz ${phase.face} HP!`, detail: `Szczur gryzie: ${damageText(phase.face)}.`, tone: 'bad' }
+        : { symbol: <Die owner="rat" face={phase.face} />, title: `Tracisz ${phase.face} HP!`, detail: `Pazury szczura zadają ci ${damageText(phase.face)}.`, tone: 'bad' }
     default:
       return { symbol: null, title: '', detail: '', tone: 'plain' }
   }
@@ -108,10 +111,8 @@ export function CombatPanel({ state, onRoll }: Props) {
         <h2 id="walka-tytul" className="label label--rat">
           Agresywny szczur
         </h2>
-        <div className="row" data-testid="zycie-szczura" data-hp={hp} role="img" aria-label={`Życie szczura: ${hp} z ${RAT_HP}`}>
-          {Array.from({ length: RAT_HP }, (_, i) => (
-            <PixelCanvas key={i} width={SMALL_HEART_SIZE[0]} height={SMALL_HEART_SIZE[1]} draw={i < hp ? fullHeart : emptyHeart} />
-          ))}
+        <div data-testid="zycie-szczura" data-hp={hp} role="img" aria-label={`Życie szczura: ${hp} z ${RAT_HP}`}>
+          <Hearts size={SMALL_HEART_SIZE} hp={hp} max={RAT_HP} lost={phase.name === 'playerHit' ? phase.face : 0} />
         </div>
       </header>
       <div className="window__body combat">
@@ -131,7 +132,7 @@ export function CombatPanel({ state, onRoll }: Props) {
 }
 
 function Keycap({ letter, color, testId }: { letter: string; color: Color; testId?: string }) {
-  const paint = useCallback((buffer: PixelBuffer) => drawKeycap(buffer, color), [color])
+  const paint = useCallback((buffer: PixelBuffer, unit: number) => drawKeycap(buffer, unit, color), [color])
   return (
     <div className="keycap">
       <PixelCanvas width={DIE} height={DIE} draw={paint} />
@@ -142,9 +143,9 @@ function Keycap({ letter, color, testId }: { letter: string; color: Color; testI
 
 function Die({ owner, face, rolling = false }: { owner: DieOwner; face: number; rolling?: boolean }) {
   const paint = useCallback(
-    (buffer: PixelBuffer, time: number) => {
+    (buffer: PixelBuffer, unit: number, time: number) => {
       if (!rolling) {
-        drawDie(buffer, owner, face, 0)
+        drawDie(buffer, unit, owner, face, 0)
         return
       }
       // Turlanie: przypadkowe ścianki, coraz wolniej, a na końcu właściwy wynik.
@@ -152,7 +153,7 @@ function Die({ owner, face, rolling = false }: { owner: DieOwner; face: number; 
       const step = Math.floor(18 * (1 - (1 - t) ** 2))
       const faces = owner === 'player' ? 6 : 3
       const shown = Math.floor(hash2(step, 7) * faces) + (owner === 'player' ? 1 : 0)
-      drawDie(buffer, owner, t >= 1 ? face : shown, (1 - t) ** 2 * 11)
+      drawDie(buffer, unit, owner, t >= 1 ? face : shown, (1 - t) ** 2 * 11)
     },
     [owner, face, rolling],
   )

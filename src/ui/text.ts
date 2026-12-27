@@ -1,3 +1,4 @@
+import { FEAR_MAX } from '../game/config.ts'
 import type { NoticeCode, TileKind, TileShape } from '../game/types.ts'
 
 export const KIND_NAMES: Record<TileKind, string> = {
@@ -21,7 +22,17 @@ export const NOTICES: Record<NoticeCode, string> = {
   inventoryFull: 'Ekwipunek jest pełny.',
   needKey: 'Skrzynia jest zamknięta. Potrzebujesz klucza.',
   keyNeedsChest: 'Klucz pasuje do skrzyni skarbów. Szukaj jej w komnatach.',
-  pickedKey: 'Podnosisz klucz.',
+  pickedKey: 'Klucz ląduje w kieszeni.',
+  candleLit: 'Świeca znów płonie. Uważaj na wiatr.',
+  terror: 'Totalny lęk! Każdy ruch w ciemności zabierze Ci teraz życie. Szukaj światła.',
+}
+
+/** Nazwa nastroju dla czytników ekranu i dymka. */
+export function fearText(fear: number): string {
+  if (fear >= FEAR_MAX) return 'totalny lęk'
+  if (fear >= FEAR_MAX * 0.6) return 'przerażenie'
+  if (fear >= FEAR_MAX * 0.3) return 'niepokój'
+  return 'spokój'
 }
 
 /** 1 obrażenie, 2 obrażenia, 5 obrażeń. */

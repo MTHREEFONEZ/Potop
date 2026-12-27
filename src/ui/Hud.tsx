@@ -1,26 +1,29 @@
 import { useCallback } from 'react'
-import { INVENTORY_SLOTS, MOVES_PER_TURN, PLAYER_MAX_HP } from '../game/config.ts'
+import { FEAR_MAX, INVENTORY_SLOTS, MOVES_PER_TURN, PANIC_DAMAGE, PLAYER_MAX_HP } from '../game/config.ts'
 import { passageAt } from '../game/dungeon.ts'
-import { currentPlayer, currentTile } from '../game/reducer.ts'
+import { canRelight, currentPlayer, currentTile } from '../game/reducer.ts'
 import type { GameState } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
-import { BOOT_SIZE, drawBoot, drawFrame, drawHeart, drawKeyIcon, drawStar, HEART_SIZE, STAR_SIZE } from './icons.ts'
+import { Hearts } from './Hearts.tsx'
+import { useDensity } from './hooks.ts'
+import { BOOT_SIZE, CANDLE_SIZE, drawBoot, drawCandle, drawFear, drawFrame, drawKeyIcon, drawStar, FEAR_SIZE, HEART_SIZE, STAR_SIZE } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { NOTICES } from './text.ts'
+import { fearText, NOTICES } from './text.ts'
 
-const fullHeart = (b: PixelBuffer) => drawHeart(b, true)
-const emptyHeart = (b: PixelBuffer) => drawHeart(b, false)
-const readyBoot = (b: PixelBuffer) => drawBoot(b, true)
-const usedBoot = (b: PixelBuffer) => drawBoot(b, false)
+const readyBoot = (b: PixelBuffer, unit: number) => drawBoot(b, unit, true)
+const usedBoot = (b: PixelBuffer, unit: number) => drawBoot(b, unit, false)
+const burningCandle = (b: PixelBuffer, unit: number, time: number) => drawCandle(b, unit, true, time)
+const deadCandle = (b: PixelBuffer, unit: number, time: number) => drawCandle(b, unit, false, time)
 const slotFrame = (b: PixelBuffer) => drawFrame(b, C.greenDark, 12)
 const filledSlotFrame = (b: PixelBuffer) => drawFrame(b, C.green, 12)
 const mapFrame = (b: PixelBuffer) => drawFrame(b, C.greenDark, 30)
 
 const SLOT = 22
+/** Bok płytki na małej mapie w jednostkach interfejsu i liczba płytek w rzędzie. */
 const MAP_CELL = 11
-const MAP_SIZE = MAP_CELL * 7
+const MAP_TILES = 7
 
 interface Props {
   state: GameState
@@ -32,27 +35,53 @@ interface Props {
 export function Hud({ state, onUseItem, onOpenMap }: Props) {
   const player = currentPlayer(state)
   const look = PLAYER_LOOKS[state.current]
+  const { fear, candle } = player
+  const { phase } = state
+  const lost = phase.name === 'ratHit' ? phase.face : phase.name === 'panic' ? PANIC_DAMAGE : 0
+  const unit = useDensity()
+  // Płytka na mapie ma środek w pikselu, więc jej bok musi być nieparzysty.
+  const mapCell = Math.round((MAP_CELL * unit - 1) / 2) * 2 + 1
+  const mapSize = (mapCell * MAP_TILES) / unit
+  const paintFear = useCallback((buffer: PixelBuffer, scale: number, time: number) => drawFear(buffer, scale, fear, FEAR_MAX, time), [fear])
   const paintMap = useCallback(
-    (buffer: PixelBuffer, time: number) => drawMap(buffer, state, { cell: MAP_CELL, center: currentPlayer(state).cell, time }),
-    [state],
+    (buffer: PixelBuffer, _: number, time: number) => drawMap(buffer, state, { cell: mapCell, center: currentPlayer(state).cell, time }),
+    [state, mapCell],
   )
 
   return (
     <>
-      <section className="hud hud--life" aria-label={`${look.name}, życie: ${player.hp} z ${PLAYER_MAX_HP}`}>
+      <section className="hud hud--life" data-hit={lost > 0} aria-label={`${look.name}, życie: ${player.hp} z ${PLAYER_MAX_HP}`}>
         <h2 className="label" style={{ color: look.hex }} data-testid="aktywny-gracz">
           {look.name}
         </h2>
-        <div className="row" data-testid="zycie" data-hp={player.hp}>
-          {Array.from({ length: PLAYER_MAX_HP }, (_, i) => (
-            <PixelCanvas
-              key={i}
-              width={HEART_SIZE[0]}
-              height={HEART_SIZE[1]}
-              draw={i < player.hp ? fullHeart : emptyHeart}
-              className={i === player.hp - 1 && player.hp === 1 ? 'pulse' : undefined}
-            />
-          ))}
+        <div data-testid="zycie" data-hp={player.hp}>
+          <Hearts size={HEART_SIZE} hp={player.hp} max={PLAYER_MAX_HP} lost={lost} />
+        </div>
+        <div className="fear" data-testid="strach" data-fear={fear} title="Strach rośnie w ciemności, a spada w świetle pochodni">
+          <span className="label label--fear" data-terror={fear >= FEAR_MAX}>
+            Strach
+          </span>
+          <PixelCanvas
+            width={FEAR_SIZE[0]}
+            height={FEAR_SIZE[1]}
+            draw={paintFear}
+            fps={fear >= FEAR_MAX ? 11 : 0}
+            label={`Strach: ${fear} z ${FEAR_MAX}, ${fearText(fear)}`}
+          />
+        </div>
+        <div
+          className="candle"
+          data-testid="swieca"
+          data-lit={candle}
+          title={candle ? 'Świeca płonie' : 'Świeca zgasła. Zapalisz ją tylko w czerwonym kręgu na starcie'}
+        >
+          <PixelCanvas
+            width={CANDLE_SIZE[0]}
+            height={CANDLE_SIZE[1]}
+            draw={candle ? burningCandle : deadCandle}
+            fps={9}
+            label={candle ? 'Świeca płonie' : 'Świeca zgasła'}
+          />
         </div>
       </section>
 
@@ -97,8 +126,8 @@ export function Hud({ state, onUseItem, onOpenMap }: Props) {
           onMouseDown={(event) => event.preventDefault()}
           onClick={onOpenMap}
         >
-          <PixelCanvas width={MAP_SIZE} height={MAP_SIZE} draw={paintMap} fps={5} label="Mapa okolicy" />
-          <PixelCanvas width={MAP_SIZE + 1} height={MAP_SIZE + 1} draw={mapFrame} className="minimap__frame" />
+          <PixelCanvas width={mapSize} height={mapSize} draw={paintMap} fps={5} label="Mapa okolicy" />
+          <PixelCanvas width={mapSize + 1} height={mapSize + 1} draw={mapFrame} className="minimap__frame" />
         </button>
         <ul className="scores">
           {state.players.map((other, index) => (
@@ -146,12 +175,16 @@ export function HintBar({ state, onEndTurn }: HintBarProps) {
   const ahead = passageAt(state.tiles, player.cell, player.dir)
   const canPickUp = tile.items.length > 0 && player.items.length < INVENTORY_SLOTS
   const canOpen = tile.chest === 'closed'
+  const relight = canRelight(state)
   const spent = state.movesLeft === 0
 
   let message = notice ? NOTICES[notice.code] : ''
   if (phase.name === 'downed') message = 'Padasz na ziemię. Następną turę poświęcisz na odzyskanie 1 punktu życia.'
   if (phase.name === 'rest') message = 'Leżysz i zbierasz siły: odzyskujesz 1 punkt życia. Ta tura przepada.'
-  if (!message && spent && !canPickUp) message = 'Koniec ruchów w tej turze.'
+  if (!message && spent && !canPickUp && !relight) message = 'Koniec ruchów w tej turze.'
+  if (!message && exploring && !player.candle) {
+    message = relight ? 'Stoisz w czerwonym kręgu. Tu zapalisz świecę.' : 'Świeca zgasła. Zapalisz ją tylko w czerwonym kręgu na starcie.'
+  }
 
   return (
     <footer className="hints" data-testid="podpowiedzi">
@@ -170,6 +203,11 @@ export function HintBar({ state, onEndTurn }: HintBarProps) {
         {exploring && canOpen && !canPickUp && (
           <Hint keyName="E" strong={player.items.includes('key')}>
             {player.items.includes('key') ? 'otwórz skrzynię kluczem' : 'sprawdź skrzynię'}
+          </Hint>
+        )}
+        {exploring && relight && (
+          <Hint keyName="E" strong>
+            zapal świecę
           </Hint>
         )}
         <button

@@ -2,9 +2,10 @@ import { useState, type CSSProperties } from 'react'
 import { turnDir } from './game/dungeon.ts'
 import { currentPlayer, isCombat } from './game/reducer.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
-import { useGame, useKeyboard, useScale } from './ui/hooks.ts'
+import { canDraw } from './render/gpu.ts'
+import { DensityContext, useGame, useKeyboard, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
-import { Banner, MapWindow, TitleScreen } from './ui/Overlays.tsx'
+import { Banner, DamageNumber, MapWindow, TitleScreen, Unsupported } from './ui/Overlays.tsx'
 import { SceneView } from './ui/SceneView.tsx'
 import { TileChoice } from './ui/TileChoice.tsx'
 
@@ -19,6 +20,7 @@ export default function App() {
   const scale = useScale()
   const [focusedCard, setFocusedCard] = useState<{ phaseId: number; index: 0 | 1 }>({ phaseId: -1, index: 0 })
   const [mapOpen, setMapOpen] = useState(false)
+  const [supported] = useState(canDraw)
   const { phase, phaseId } = state
 
   // Podświetlenie karty dotyczy tylko bieżącego wyboru; nowy zaczyna od lewej.
@@ -57,7 +59,6 @@ export default function App() {
         if (event.key === '1' || event.key === '2') dispatch({ type: 'pickTile', index: event.key === '1' ? 0 : 1 })
         else if (left || right) focusCard(right ? 1 : 0)
         else if (isConfirm(event)) dispatch({ type: 'pickTile', index: focused })
-        else if (event.key === 'Escape') dispatch({ type: 'cancelPick' })
         break
       case 'dodge':
         if (isKey(event, phase.key)) dispatch({ type: 'dodgeKey', key: phase.key })
@@ -73,37 +74,41 @@ export default function App() {
     }
   })
 
+  if (!supported) return <Unsupported />
+
   return (
-    <main
-      className="game"
-      data-phase={phase.name}
-      style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
-    >
-      <SceneView
-        state={state}
-        width={scale.width}
-        height={scale.height}
-        onFace={(dir) => dispatch({ type: 'face', dir })}
-        onInteract={() => dispatch({ type: 'interact' })}
-      />
-      {phase.name === 'title' ? (
-        <TitleScreen onStart={() => dispatch({ type: 'start' })} />
-      ) : (
-        <Hud state={state} onUseItem={(slot) => dispatch({ type: 'useItem', slot })} onOpenMap={() => setMapOpen(true)} />
-      )}
-      <HintBar state={state} onEndTurn={() => dispatch({ type: 'endTurn' })} />
-      <Banner state={state} />
-      {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
-      {phase.name === 'choose' && (
-        <TileChoice
-          options={phase.options}
-          focused={focused}
-          onFocus={focusCard}
-          onPick={(index) => dispatch({ type: 'pickTile', index })}
-          onCancel={() => dispatch({ type: 'cancelPick' })}
+    <DensityContext value={scale.unit / scale.pixel}>
+      <main
+        className="game"
+        data-phase={phase.name}
+        style={{ '--px': `${scale.pixel}px`, '--u': `${scale.unit}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
+      >
+        <SceneView
+          state={state}
+          width={scale.width}
+          height={scale.height}
+          onFace={(dir) => dispatch({ type: 'face', dir })}
+          onInteract={() => dispatch({ type: 'interact' })}
         />
-      )}
-      {mapVisible && <MapWindow state={state} onClose={() => setMapOpen(false)} />}
-    </main>
+        {phase.name === 'title' ? (
+          <TitleScreen onStart={() => dispatch({ type: 'start' })} />
+        ) : (
+          <Hud state={state} onUseItem={(slot) => dispatch({ type: 'useItem', slot })} onOpenMap={() => setMapOpen(true)} />
+        )}
+        <HintBar state={state} onEndTurn={() => dispatch({ type: 'endTurn' })} />
+        <Banner state={state} />
+        <DamageNumber state={state} />
+        {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
+        {phase.name === 'choose' && (
+          <TileChoice
+            options={phase.options}
+            focused={focused}
+            onFocus={focusCard}
+            onPick={(index) => dispatch({ type: 'pickTile', index })}
+          />
+        )}
+        {mapVisible && <MapWindow state={state} onClose={() => setMapOpen(false)} />}
+      </main>
+    </DensityContext>
   )
 }

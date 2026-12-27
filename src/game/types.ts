@@ -24,9 +24,12 @@ export interface Tile extends Cell {
   exits: Exits
   /** Czy na płytce płoną pochodnie. */
   lit: boolean
+  /** Czy hula tu wiatr: każde wejście z zapaloną świecą kończy się jej zgaśnięciem. */
+  windy: boolean
   /** Czy wydarzenie w komnacie zostało już wylosowane. */
   visited: boolean
   rat: { hp: number } | null
+  /** Otwarta skrzynia zostaje tylko na czas animacji, potem znika. */
   chest: 'closed' | 'open' | null
   /** Przedmioty leżące na podłodze – może je podnieść każdy gracz. */
   items: readonly ItemKind[]
@@ -40,6 +43,10 @@ export interface Player {
   hp: number
   items: readonly ItemKind[]
   points: number
+  /** Od 0 do FEAR_MAX. Rośnie w ciemności, spada w świetle pochodni. */
+  fear: number
+  /** Czy świeca się pali. Zgaszoną można zapalić tylko na płytce startowej. */
+  candle: boolean
   /** Leży na ziemi po utracie całego życia i odda następną turę na regenerację. */
   downed: boolean
 }
@@ -59,15 +66,29 @@ export type Phase =
   | { name: 'dodgeResult'; attack: number; total: number; key: string; outcome: DodgeOutcome }
   | { name: 'playerRoll' }
   | { name: 'playerRolling'; face: number }
+  /** Gracz tnie sztyletem; obrażenia wchodzą na końcu zamachu. */
+  | { name: 'playerStrike'; face: number }
   | { name: 'playerHit'; face: number }
   | { name: 'ratRolling'; face: number }
+  /** Szczur skacze na gracza. */
+  | { name: 'ratStrike'; face: number }
   | { name: 'ratHit'; face: number }
   | { name: 'ratDead' }
   | { name: 'retreat'; path: readonly Cell[]; step: number; dir: Dir }
   | { name: 'fall' }
   | { name: 'downed' }
   | { name: 'rest' }
+  /** Gracz podnosi przedmiot wolną ręką i chowa go do kieszeni. */
+  | { name: 'pickup'; item: ItemKind }
+  /** Klucz przekręca się w zamku skrzyni. */
+  | { name: 'unlock' }
   | { name: 'chestOpen' }
+  /** Ruch w totalnym lęku właśnie zabrał życie. */
+  | { name: 'panic' }
+  /** Podmuch wiatru zdmuchuje świecę. */
+  | { name: 'gust' }
+  /** Gracz zapala świecę w czerwonym kręgu na płytce startowej. */
+  | { name: 'relight' }
 
 export type PhaseName = Phase['name']
 
@@ -81,12 +102,12 @@ export type NoticeCode =
   | 'needKey'
   | 'keyNeedsChest'
   | 'pickedKey'
+  | 'terror'
+  | 'candleLit'
 
 export interface GameState {
   rng: number
   tiles: Tiles
-  /** Zapamiętane pary płytek: anulowanie wyboru nie losuje nowej pary. */
-  offers: Readonly<Record<string, readonly [TileSpec, TileSpec]>>
   players: readonly [Player, Player]
   current: PlayerIndex
   movesLeft: number
@@ -101,7 +122,6 @@ export type Action =
   | { type: 'face'; dir: Dir }
   | { type: 'forward' }
   | { type: 'pickTile'; index: 0 | 1 }
-  | { type: 'cancelPick' }
   | { type: 'dodgeKey'; key: string }
   | { type: 'roll' }
   | { type: 'interact' }

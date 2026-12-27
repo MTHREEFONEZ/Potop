@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
-import { hash2 } from '../render/spray.ts'
+import { blend, dim, pack, sheer } from '../render/palette.ts'
+import { hash2, PixelBuffer } from '../render/spray.ts'
+import { useDensity } from './hooks.ts'
 
 const LINE = 14
 const BASELINE = 10
@@ -8,13 +10,14 @@ const MARGIN = 3
 interface Props {
   text: string
   color: string
-  /** Ile pikseli sztuki ma bok jednego „klocka" litery. */
+  /** Bok jednego „klocka" litery w jednostkach interfejsu. */
   size: number
 }
 
 /** Napis zrobiony sprayem: litery z pikselowej czcionki z poszarpanym brzegiem. */
-export function SprayText({ text, color, size }: Props) {
+export function SprayText({ text, color, size: units }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const size = Math.max(2, Math.round(units * useDensity()))
 
   useEffect(() => {
     let timer = 0
@@ -58,24 +61,28 @@ export function SprayText({ text, color, size }: Props) {
         }
         return false
       }
-      // Dla każdego piksela: 3 – litera, 2 – jej brzeg, 1 – czarna obwódka, 0 – nic.
+      // Dla każdego piksela: 4 – oświetlony brzeg litery, 3 – litera, 2 – jej cień, 1 – czarna obwódka, 0 – nic.
       const layers = Uint8Array.from({ length: width * height }, (_, i) => {
         const x = i % width
         const y = Math.floor(i / width)
-        return inked(x, y) ? 3 : near(x, y, 1) ? 2 : near(x, y, 2) ? 1 : 0
+        if (inked(x, y)) return inked(x, y - 1) && inked(x - 1, y) ? 3 : 4
+        if (near(x, y, 1)) return 2
+        return near(x, y, 2) || inked(x - 2, y - 3) || inked(x - 1, y - 3) ? 1 : 0
       })
-      // Im grubsza kreska, tym więcej ubytków zniesie bez szkody dla czytelności.
-      const gaps = 0.02 * size
+      const buffer = new PixelBuffer(width, height)
+      const ink = pack(color)
+      const tones = Array.from({ length: height }, (_, y) => dim(ink, 1 - 0.17 * Math.max(0, (y - MARGIN) / (BASELINE * size))))
+      const bright = blend(ink, sheer(pack('#ffffff'), 0.45))
+      const black = pack('#000000')
       const spray = (seed: number) => {
-        ctx.clearRect(0, 0, width, height)
         layers.forEach((layer, i) => {
-          if (layer === 0) return
           const noise = hash2(i, seed)
-          const painted = layer === 3 ? noise > gaps : layer === 2 && noise < 0.04
-          ctx.fillStyle = painted ? color : '#000'
-          ctx.globalAlpha = painted && noise > 0.88 ? 0.65 : 1
-          ctx.fillRect(i % width, Math.floor(i / width), 1, 1)
+          // Ubytki farby i pojedyncze krople tuż za brzegiem litery.
+          const painted = layer === 4 ? noise > 0.03 : layer === 3 ? noise > 0.05 : layer === 2 && noise < 0.1
+          const tone = layer === 4 ? bright : tones[Math.floor(i / width)]
+          buffer.pixels[i] = layer === 0 ? 0 : painted ? tone : black
         })
+        buffer.flush(ctx)
       }
       let frame = 0
       spray(frame)

@@ -14,7 +14,7 @@ interface Props {
 /** Ruch myszy o mniej pikseli to kliknięcie, a nie obracanie. */
 const DRAG_START = 6
 /** Przesunięcie myszy o tę część szerokości okna obraca o 90 stopni. */
-const QUARTER_TURN_SPAN = 0.28
+const QUARTER_TURN_SPAN = 0.36
 
 /** Widok pierwszoosobowy: płótno, pętla animacji i obracanie się myszą. */
 export function SceneView({ state, width, height, onFace, onInteract }: Props) {

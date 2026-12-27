@@ -108,6 +108,23 @@ export function drawOffer(tiles: Tiles, target: Cell, heading: Dir, rng: number)
   return { value: [drawn[0], drawn[1]], rng }
 }
 
+/** Ile płytek (idąc przejściami) dzieli pole od najbliższych pochodni; 0 = pole jest oświetlone. */
+export function distanceToLight(tiles: Tiles, from: Cell): number {
+  const steps = new Map<string, number>([[cellKey(from), 0]])
+  const queue: Cell[] = [from]
+  for (const cell of queue) {
+    const step = steps.get(cellKey(cell))!
+    if (tileAt(tiles, cell)?.lit) return step
+    for (const dir of DIRS) {
+      const next = neighbour(cell, dir)
+      if (steps.has(cellKey(next)) || passageAt(tiles, cell, dir) !== 'open') continue
+      steps.set(cellKey(next), step + 1)
+      queue.push(next)
+    }
+  }
+  return steps.size
+}
+
 /** Najkrótsza droga na najbliższe pole bez potwora, licząc od pola `from`. */
 export function pathToSafety(tiles: Tiles, from: Cell, preferred: Dir): Cell[] {
   const order = [preferred, ...DIRS.filter((dir) => dir !== preferred)]

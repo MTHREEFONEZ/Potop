@@ -2,9 +2,12 @@ import {
   DODGE_KEYS,
   DODGE_TIME_MS,
   DURATION,
+  FEAR_MAX,
+  FEAR_RELIEF,
   INVENTORY_SLOTS,
   LIT_CHANCE,
   MOVES_PER_TURN,
+  PANIC_DAMAGE,
   PLAYER_DIE,
   PLAYER_MAX_HP,
   RAT_ATTACKS_MAX,
@@ -12,16 +15,18 @@ import {
   RAT_CHANCE,
   RAT_DIE,
   RAT_HP,
+  WIND_CHANCE,
 } from './config.ts'
 import {
   cellKey,
   DIRS,
+  distanceToLight,
   drawOffer,
   exitsFor,
-  keepsDungeonOpen,
   neighbour,
   passageAt,
   pathToSafety,
+  sameCell,
   tileAt,
   turnDir,
 } from './dungeon.ts'
@@ -36,6 +41,7 @@ export function createGame(seed: number): GameState {
     kind: 'chamber',
     exits: [true, true, true, true],
     lit: true,
+    windy: false,
     visited: true,
     rat: null,
     chest: null,
@@ -47,12 +53,13 @@ export function createGame(seed: number): GameState {
     hp: PLAYER_MAX_HP,
     items: [],
     points: 0,
+    fear: 0,
+    candle: true,
     downed: false,
   })
   return {
     rng: seed | 0,
     tiles: { [cellKey(START)]: start },
-    offers: {},
     players: [player(0), player(2)],
     current: 0,
     movesLeft: MOVES_PER_TURN,
@@ -65,6 +72,12 @@ export function createGame(seed: number): GameState {
 export const currentPlayer = (state: GameState): Player => state.players[state.current]
 
 export const currentTile = (state: GameState): Tile => tileAt(state.tiles, currentPlayer(state).cell)!
+
+/** Zgaszoną świecę da się zapalić tylko w czerwonym kręgu na płytce startowej. */
+export const canRelight = (state: GameState): boolean => {
+  const { cell, candle } = currentPlayer(state)
+  return !candle && sameCell(cell, START)
+}
 
 /** Ile trwa etap, który kończy się sam; null = czekamy na gracza. */
 export function phaseDuration(phase: Phase): number | null {
@@ -83,6 +96,10 @@ export function phaseDuration(phase: Phase): number | null {
     case 'playerRolling':
     case 'ratRolling':
       return DURATION.diceRoll
+    case 'playerStrike':
+      return DURATION.playerStrike
+    case 'ratStrike':
+      return DURATION.ratStrike
     case 'playerHit':
     case 'ratHit':
       return DURATION.diceResult
@@ -92,8 +109,18 @@ export function phaseDuration(phase: Phase): number | null {
       return DURATION.retreatStep
     case 'fall':
       return DURATION.fall
+    case 'pickup':
+      return DURATION.pickup
+    case 'unlock':
+      return DURATION.unlock
     case 'chestOpen':
       return DURATION.chestOpen
+    case 'panic':
+      return DURATION.panic
+    case 'gust':
+      return DURATION.gust
+    case 'relight':
+      return DURATION.relight
     default:
       return null
   }
@@ -108,8 +135,10 @@ export function isCombat(phase: Phase): boolean {
     case 'dodgeResult':
     case 'playerRoll':
     case 'playerRolling':
+    case 'playerStrike':
     case 'playerHit':
     case 'ratRolling':
+    case 'ratStrike':
     case 'ratHit':
       return true
     default:
@@ -151,47 +180,56 @@ function moveForward(state: GameState): GameState {
     return go({ ...state, movesLeft: state.movesLeft - 1 }, { name: 'walk', from: cell, to: target, dir, placed: false })
   }
 
-  // Ciemność: gracz wybiera jedną z dwóch płytek. Para jest zapamiętana, chyba że
-  // w międzyczasie loch urósł tak, że któraś z płytek zamknęłaby go na dobre.
-  const key = cellKey(target)
-  const known = state.offers[key]
-  if (known?.every((spec) => keepsDungeonOpen(state.tiles, target, exitsFor(spec.shape, dir)))) {
-    return go(state, { name: 'choose', target, dir, options: known })
-  }
+  // Ciemność: gracz musi wybrać jedną z dwóch płytek, odwrotu już nie ma.
   const offer = drawOffer(state.tiles, target, dir, state.rng)
-  return go(
-    { ...state, rng: offer.rng, offers: { ...state.offers, [key]: offer.value } },
-    { name: 'choose', target, dir, options: offer.value },
-  )
+  return go({ ...state, rng: offer.rng }, { name: 'choose', target, dir, options: offer.value })
 }
 
 function placeTile(state: GameState, index: 0 | 1): GameState {
   if (state.phase.name !== 'choose') return state
   const { target, dir, options } = state.phase
   const spec = options[index]
-  const lit = chance(state.rng, LIT_CHANCE)
-  const key = cellKey(target)
+  const lit = chance(state.rng, LIT_CHANCE[spec.kind])
+  const wind = chance(lit.rng, WIND_CHANCE)
   const tile: Tile = {
     ...target,
     kind: spec.kind,
     exits: exitsFor(spec.shape, dir),
     lit: lit.value,
+    windy: spec.kind === 'chamber' && !lit.value && wind.value,
     visited: spec.kind === 'corridor',
     rat: null,
     chest: null,
     items: [],
   }
-  const offers = { ...state.offers }
-  delete offers[key]
   return go(
-    { ...state, rng: lit.rng, offers, tiles: { ...state.tiles, [key]: tile }, movesLeft: state.movesLeft - 1 },
+    { ...state, rng: wind.rng, tiles: { ...state.tiles, [cellKey(target)]: tile }, movesLeft: state.movesLeft - 1 },
     { name: 'walk', from: currentPlayer(state).cell, to: target, dir, placed: true },
   )
 }
 
-/** Gracz właśnie stanął na płytce: w nowej komnacie losuje się wydarzenie. */
+/**
+ * Każdy ruch zmienia strach. W świetle spada, a w ciemności rośnie o tyle, ile
+ * płytek dzieli gracza od najbliższych pochodni. Kto wchodzi w ciemność już
+ * w totalnym lęku, traci życie.
+ */
 function arrive(state: GameState): GameState {
+  const player = currentPlayer(state)
+  const distance = distanceToLight(state.tiles, player.cell)
+  const fear = distance === 0 ? Math.max(0, player.fear - FEAR_RELIEF) : Math.min(FEAR_MAX, player.fear + distance)
+  const moved = patchPlayer(state, { fear })
+  if (fear < FEAR_MAX) return enterTile(moved)
+  if (player.fear < FEAR_MAX) {
+    const next = enterTile(moved)
+    return next.phase.name === 'explore' ? notify(next, 'terror') : next
+  }
+  return go(patchPlayer(moved, { hp: Math.max(0, player.hp - PANIC_DAMAGE) }), { name: 'panic' })
+}
+
+/** Wiatr gasi świecę, zanim gracz zobaczy, co jest w środku. W nowej komnacie losuje się wydarzenie. */
+function enterTile(state: GameState): GameState {
   const tile = currentTile(state)
+  if (tile.windy && currentPlayer(state).candle) return go(state, { name: 'gust' })
   if (tile.rat) return go(state, { name: 'event', event: 'rat', again: true })
   if (tile.visited) return go(state, { name: 'explore' })
   const roll = chance(state.rng, RAT_CHANCE)
@@ -221,29 +259,31 @@ function retreat(state: GameState): GameState {
 }
 
 function retreatStep(state: GameState, path: readonly Cell[], step: number): GameState {
-  if (step >= path.length - 1) return go(patchPlayer(state, { downed: true }), { name: 'fall' })
+  if (step >= path.length - 1) return collapse(state)
   const dir = DIRS.find((d) => cellKey(neighbour(path[step], d)) === cellKey(path[step + 1]))!
   return go(patchPlayer(state, { dir }), { name: 'retreat', path, step, dir })
 }
 
+/** Gracz traci przytomność. Omdlenie zabiera też cały strach. */
+function collapse(state: GameState): GameState {
+  return go(patchPlayer(state, { downed: true, fear: 0 }), { name: 'fall' })
+}
+
 function openChest(state: GameState): GameState {
-  const player = currentPlayer(state)
-  const slot = player.items.indexOf('key')
+  const { items } = currentPlayer(state)
+  const slot = items.indexOf('key')
   if (slot < 0) return notify(state, 'needKey')
-  const opened = patchTile(state, { chest: 'open' })
-  return go(patchPlayer(opened, { items: player.items.toSpliced(slot, 1), points: player.points + 1 }), {
-    name: 'chestOpen',
-  })
+  return go(patchPlayer(state, { items: items.toSpliced(slot, 1) }), { name: 'unlock' })
 }
 
 function interact(state: GameState): GameState {
   const tile = currentTile(state)
   const player = currentPlayer(state)
   if (tile.items.length > 0 && player.items.length < INVENTORY_SLOTS) {
-    const picked = patchTile(state, { items: tile.items.slice(1) })
-    return notify(patchPlayer(picked, { items: [...player.items, tile.items[0]] }), 'pickedKey')
+    return go(state, { name: 'pickup', item: tile.items[0] })
   }
   if (tile.chest === 'closed') return openChest(state)
+  if (canRelight(state)) return go(state, { name: 'relight' })
   return tile.items.length > 0 ? notify(state, 'inventoryFull') : state
 }
 
@@ -274,7 +314,9 @@ function finishPhase(state: GameState): GameState {
       if (phase.outcome !== 'dodged') return rollRatDie(state)
       if (phase.attack < phase.total) return nextAttack(state, phase.attack + 1, phase.total, phase.key)
       return go(state, { name: 'playerRoll' })
-    case 'playerRolling': {
+    case 'playerRolling':
+      return go(state, { name: 'playerStrike', face: phase.face })
+    case 'playerStrike': {
       const hp = Math.max(0, currentTile(state).rat!.hp - phase.face)
       return go(patchTile(state, { rat: { hp } }), { name: 'playerHit', face: phase.face })
     }
@@ -282,7 +324,9 @@ function finishPhase(state: GameState): GameState {
       return currentTile(state).rat!.hp > 0
         ? rollRatDie(state)
         : go(patchTile(state, { rat: null, items: [...currentTile(state).items, 'key'] }), { name: 'ratDead' })
-    case 'ratRolling': {
+    case 'ratRolling':
+      return go(state, { name: 'ratStrike', face: phase.face })
+    case 'ratStrike': {
       const hp = Math.max(0, currentPlayer(state).hp - phase.face)
       return go(patchPlayer(state, { hp }), { name: 'ratHit', face: phase.face })
     }
@@ -292,8 +336,27 @@ function finishPhase(state: GameState): GameState {
       return retreatStep(patchPlayer(state, { cell: phase.path[phase.step + 1] }), phase.path, phase.step + 1)
     case 'fall':
       return go(state, { name: 'downed' })
-    case 'ratDead':
+    case 'pickup': {
+      const { items } = currentTile(state)
+      const picked = patchPlayer(patchTile(state, { items: items.slice(1) }), {
+        items: [...currentPlayer(state).items, phase.item],
+      })
+      return notify(go(picked, { name: 'explore' }), 'pickedKey')
+    }
+    case 'unlock': {
+      const opened = patchTile(state, { chest: 'open' })
+      return go(patchPlayer(opened, { points: currentPlayer(state).points + 1 }), { name: 'chestOpen' })
+    }
     case 'chestOpen':
+      return go(patchTile(state, { chest: null }), { name: 'explore' })
+    case 'panic':
+      if (currentPlayer(state).hp > 0) return enterTile(state)
+      return currentTile(state).rat ? retreat({ ...state, movesLeft: 0 }) : collapse({ ...state, movesLeft: 0 })
+    case 'gust':
+      return enterTile(patchPlayer(state, { candle: false }))
+    case 'relight':
+      return notify(go(patchPlayer(state, { candle: true }), { name: 'explore' }), 'candleLit')
+    case 'ratDead':
       return go(state, { name: 'explore' })
     default:
       return state
@@ -337,8 +400,7 @@ export function reduce(state: GameState, action: Action): GameState {
       return action.type === 'face' ? patchPlayer(state, { dir: action.dir }) : state
 
     case 'choose':
-      if (action.type === 'pickTile') return placeTile(state, action.index)
-      return action.type === 'cancelPick' ? go(state, { name: 'explore' }) : state
+      return action.type === 'pickTile' ? placeTile(state, action.index) : state
 
     case 'dodge':
       if (action.type !== 'dodgeKey') return state
