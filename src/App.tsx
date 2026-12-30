@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { DODGE_KEYS } from './game/config.ts'
 import { canCrawl, currentPlayer, HEROES, isCombat, isIntro } from './game/reducer.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
@@ -10,7 +10,10 @@ import { isKey, turnOf, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMo
 import { HintBar, Hud } from './ui/Hud.tsx'
 import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
 import { Banner, DamageNumber, ScareWarning, TitleScreen, Unsupported } from './ui/Overlays.tsx'
+import { PausedContext } from './ui/paused.ts'
+import { PauseMenu } from './ui/PauseMenu.tsx'
 import { SceneView } from './ui/SceneView.tsx'
+import { useSettings } from './ui/settings.ts'
 import { TileChoice } from './ui/TileChoice.tsx'
 import { WeaponSwap } from './ui/WeaponSwap.tsx'
 
@@ -21,10 +24,16 @@ const zoomStep = (event: KeyboardEvent): 1 | -1 | 0 =>
 /** Klawisz uniku; reszta klawiatury w tym czasie się nie liczy, więc trzymane W nie psuje uniku. */
 const dodgeKeyOf = (event: KeyboardEvent): string | undefined => DODGE_KEYS.find((key) => isKey(event, key))
 
+/** Przeglądarka zgłasza ten sam Esc dwa razy: jako utratę kursora i jako klawisz. */
+const SAME_ESC = 250
+
 const isConfirm = (event: KeyboardEvent): boolean => event.key === 'Enter' || event.code === 'Space'
 
 export default function App() {
-  const [state, dispatch] = useGame()
+  const [paused, setPaused] = useState(false)
+  const pausedAt = useRef(0)
+  const [settings, setSettings] = useSettings()
+  const [state, dispatch] = useGame(paused)
   const scale = useScale()
   const [focusedCard, setFocusedCard] = useState({ phaseId: -1, index: 0 })
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM)
@@ -40,8 +49,17 @@ export default function App() {
   const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
   const mapVisible = mapOpen && phase.name === 'explore'
   const windowOpen = mapVisible || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
-  const [grabbed, grab] = useMouseGrab(mainRef, windowOpen)
-  useMoving(camera, !mapVisible)
+  const pause = () => {
+    pausedAt.current = performance.now()
+    setPaused(true)
+  }
+  const resume = () => {
+    if (performance.now() - pausedAt.current > SAME_ESC) setPaused(false)
+  }
+  const [grabbed, grab] = useMouseGrab(mainRef, windowOpen || paused, pause)
+  useMoving(camera, !mapVisible && !paused)
+  useEffect(() => camera.tune(settings.mouse / 100, settings.keys / 100), [camera, settings])
+
 
   const start = () => dispatch({ type: 'start' })
   const pickHero = () => {
@@ -51,6 +69,8 @@ export default function App() {
   }
 
   useKeyboard((event) => {
+    // W pauzie klawisze obsługuje jej okno.
+    if (paused) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.code === 'Space' || event.key.startsWith('Arrow')) event.preventDefault()
     if (event.repeat) return
@@ -58,6 +78,11 @@ export default function App() {
 
     if (mapVisible) {
       if (isKey(event, 'M') || event.key === 'Escape') setMapOpen(false)
+      return
+    }
+    // W tych oknach Esc rezygnuje z wyboru.
+    if (event.key === 'Escape' && phase.name !== 'heroes' && phase.name !== 'portal' && phase.name !== 'swap') {
+      pause()
       return
     }
 
@@ -126,62 +151,66 @@ export default function App() {
   if (!supported) return <Unsupported />
 
   return (
-    <main
-      ref={mainRef}
-      className="game"
-      data-phase={phase.name}
-      data-dir={currentPlayer(state).dir}
-      style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
-    >
-      <SceneView state={state} camera={camera} width={scale.width} height={scale.height} grabbed={grabbed} onGrab={grab} dispatch={dispatch} />
-      {phase.name === 'title' && <TitleScreen onStart={start} />}
-      {phase.name === 'heroes' && (
-        <HeroChoice state={state} phase={phase} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
-      )}
-      {!isIntro(phase) && (
-        <Hud
-          state={state}
-          zoom={zoom}
-          onZoom={changeZoom}
-          onUseItem={(slot) => dispatch({ type: 'useItem', slot })}
-          onOpenMap={() => setMapOpen(true)}
-        />
-      )}
-      <HintBar state={state} grabbed={grabbed} onEndTurn={() => dispatch({ type: 'endTurn' })} />
-      <Banner state={state} />
-      <DamageNumber state={state} />
-      {phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
-      {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
-      {phase.name === 'choose' && (
-        <TileChoice
-          state={state}
-          phase={phase}
-          onSwitch={(card) => dispatch({ type: 'switchCard', card })}
-          onRotate={(step) => dispatch({ type: 'rotate', step })}
-          onPlace={() => dispatch({ type: 'placeTile' })}
-        />
-      )}
-      {phase.name === 'portal' && (
-        <PortalWindow
-          state={state}
-          phase={phase}
-          onAim={(index) => dispatch({ type: 'aimPortal', index })}
-          onTravel={() => dispatch({ type: 'travel' })}
-          onCancel={() => dispatch({ type: 'cancel' })}
-        />
-      )}
-      {phase.name === 'prowl' && <ProwlWindow state={state} phase={phase} />}
-      {phase.name === 'swap' && (
-        <WeaponSwap
-          found={phase.item}
-          weapons={currentPlayer(state).weapons}
-          focused={focused}
-          onFocus={focusCard}
-          onSwap={(slot) => dispatch({ type: 'swapWeapon', slot })}
-          onCancel={() => dispatch({ type: 'cancel' })}
-        />
-      )}
-      {mapVisible && <MapWindow state={state} onClose={() => setMapOpen(false)} />}
-    </main>
+    <PausedContext value={paused}>
+      <main
+        ref={mainRef}
+        className="game"
+        data-phase={phase.name}
+        data-paused={paused}
+        data-dir={currentPlayer(state).dir}
+        style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
+      >
+        <SceneView state={state} camera={camera} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
+        {phase.name === 'title' && <TitleScreen onStart={start} />}
+        {phase.name === 'heroes' && (
+          <HeroChoice state={state} phase={phase} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
+        )}
+        {!isIntro(phase) && (
+          <Hud
+            state={state}
+            zoom={zoom}
+            onZoom={changeZoom}
+            onUseItem={(slot) => dispatch({ type: 'useItem', slot })}
+            onOpenMap={() => setMapOpen(true)}
+          />
+        )}
+        <HintBar state={state} grabbed={grabbed} onEndTurn={() => dispatch({ type: 'endTurn' })} />
+        <Banner state={state} />
+        <DamageNumber state={state} />
+        {phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
+        {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
+        {phase.name === 'choose' && (
+          <TileChoice
+            state={state}
+            phase={phase}
+            onSwitch={(card) => dispatch({ type: 'switchCard', card })}
+            onRotate={(step) => dispatch({ type: 'rotate', step })}
+            onPlace={() => dispatch({ type: 'placeTile' })}
+          />
+        )}
+        {phase.name === 'portal' && (
+          <PortalWindow
+            state={state}
+            phase={phase}
+            onAim={(index) => dispatch({ type: 'aimPortal', index })}
+            onTravel={() => dispatch({ type: 'travel' })}
+            onCancel={() => dispatch({ type: 'cancel' })}
+          />
+        )}
+        {phase.name === 'prowl' && <ProwlWindow state={state} phase={phase} />}
+        {phase.name === 'swap' && (
+          <WeaponSwap
+            found={phase.item}
+            weapons={currentPlayer(state).weapons}
+            focused={focused}
+            onFocus={focusCard}
+            onSwap={(slot) => dispatch({ type: 'swapWeapon', slot })}
+            onCancel={() => dispatch({ type: 'cancel' })}
+          />
+        )}
+        {mapVisible && <MapWindow state={state} onClose={() => setMapOpen(false)} />}
+        {paused && <PauseMenu settings={settings} onChange={setSettings} onResume={resume} />}
+      </main>
+    </PausedContext>
   )
 }

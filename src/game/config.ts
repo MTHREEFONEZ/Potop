@@ -98,7 +98,7 @@ export const SCARE_DAMAGE = 1
  */
 export const GAZE = { exit: 35, scare: 35 } as const
 /** Szybkość chodzenia do przodu i do tyłu, w płytkach na sekundę. */
-export const WALK_SPEED = { ahead: 0.95, back: 0.6 } as const
+export const WALK_SPEED = { ahead: 0.5, back: 0.5 } as const
 /** Szybkość obracania się klawiszami A i D, w stopniach na sekundę. */
 export const TURN_SPEED = 130
 /** Mysz: przesunięcie o tę część szerokości okna obraca o 90 stopni. */
@@ -113,9 +113,9 @@ export const DODGE_KEYS = ['Z', 'X', 'C', 'V', 'B'] as const
 /** Jak długo trwają etapy, które kończą się same (w milisekundach). */
 export const DURATION = {
   turnIntro: 1700,
-  /** Przejście przez próg na sąsiednią płytkę; na nową gracz rusza, gdy ta wyłoni się z ciemności. */
-  walk: 760,
-  walkNewTile: 1240,
+  /** Przejście przez próg na odkrytą płytkę i wejście w mrok nowej. */
+  walk: 900,
+  walkNewTile: 1300,
   eventMonster: 1700,
   eventChest: 1300,
   dodgeResult: 520,

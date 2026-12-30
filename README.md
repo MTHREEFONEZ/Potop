@@ -15,7 +15,7 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 
 | Klawisz | Co robi |
 | --- | --- |
-| mysz | rozglądanie się; pierwsze kliknięcie chwyta kursor, `Esc` go zwalnia (bez chwytania: przytrzymaj przycisk i przesuń) |
+| mysz | rozglądanie się; pierwsze kliknięcie chwyta kursor (bez chwytania: przytrzymaj przycisk i przesuń) |
 | `A` `D` / `←` `→` | przytrzymaj, żeby się obrócić |
 | `W` `S` / `↑` `↓` | przytrzymaj, żeby iść w przód lub w tył; `W` prowadzi też przez przejścia na sąsiednie płytki i w teleport |
 | `E` albo kliknięcie rzeczy na środku ekranu | podnieś przedmiot, zamień broń, otwórz skrzynię, zapal świecę, uzdrów się |
@@ -24,6 +24,7 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 | `Spacja` / `Enter` / kliknięcie | rzut kostką |
 | `T` | oddaj turę (gdy zostały ruchy, naciśnij dwa razy) |
 | `M` | mapa lochu |
+| `Esc` | pauza, a w niej opcje: czułość myszy i szybkość obrotu `A` `D`; przeglądarka pamięta je na tym komputerze |
 | `+` `−` | przybliż lub oddal małą mapę |
 
 W oknach:
@@ -54,7 +55,7 @@ Przed grą każdy wybiera postać. Obaj gracze mogą wziąć tę samą.
 ### Tura i loch
 
 - Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy.
-- Na sąsiednią płytkę wychodzi się tylko przodem. Ekran na moment ciemnieje na progu, a potem widać nowe miejsce.
+- Na sąsiednią płytkę wychodzi się tylko przodem. Na odkrytą płytkę wchodzisz, schylając się pod łukiem. Przy wejściu w nieznane mrok zamyka się na progu i rozstępuje za nim.
 - Wejście w ciemność losuje płytkę. Ty decydujesz, jak ją obrócić, byle dało się do niej wejść. Podgląd pokazuje, jak łączy się z sąsiednimi.
 - W nowej komnacie czeka potwór albo skrzynia skarbów. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
 - Wzrok sięga dwóch płytek w przód. Trzecią kryje mroczna aura, chyba że coś tam świeci: pochodnie, czary, czynny teleport albo świeca drugiego gracza.

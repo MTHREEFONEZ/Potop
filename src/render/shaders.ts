@@ -639,7 +639,7 @@ void main() {
     float curl = smoke(p * 0.34 + vec2(0.0, time * 6.0)) - 0.5;
     bool opens = uPass > 1.0;
     float t = opens ? uPass - 1.0 : uPass;
-    float wide = 0.06 + pow(t, opens ? 1.5 : 1.25) * 2.75;
+    float wide = 0.06 + pow(t, opens ? 1.0 : 1.25) * 2.75;
     float off = round + curl * 0.16 + (grain.x - 0.5) * 0.12 - wide;
     if (!opens && off < 0.0) c = murk(clamp(-off * 5.0, 0.0, 1.0), grain.y);
     if (opens && off > 0.0) {

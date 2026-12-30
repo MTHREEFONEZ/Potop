@@ -25,7 +25,6 @@ import {
   PICKUP,
   nearestTorch,
   RELIGHT,
-  REVEAL_MS,
   SIP,
   smooth,
   UNLOCK_REACH,
@@ -401,6 +400,11 @@ export class SceneRenderer {
         const passage = passageAt(tiles, tile, door.dir)
         if (passage === 'dark') veils.push(door)
         if (passage !== 'open') continue
+        // Nowa płytka wyłania się z mroku dopiero za progiem.
+        if (phase.name === 'walk' && phase.placed && !this.camera.passed && sameCell(cell, phase.to)) {
+          veils.push(door)
+          continue
+        }
         const next = tileAt(tiles, cell)!
         firesOf(next)
         if (!before.has(cellKey(cell)) && !after.has(cellKey(cell))) veils.push(door)
@@ -409,7 +413,7 @@ export class SceneRenderer {
       if (tile.chest || (tile.healing && !isStart(tile))) shades.push({ x: tile.x, y: tile.y, r: 0.19 })
       if (sameCell(other.cell, tile)) shades.push({ x: this.camera.companion.x, y: this.camera.companion.y, r: 0.13 })
       let reveal = 1
-      if (fresh) reveal = clamp01(elapsed / REVEAL_MS)
+      if (fresh) reveal = this.camera.passed ? 1 : 0
       else if (!before.has(key)) reveal = progress
       return { tile, geometry, lights, ambient, reveal, veils, shades, awake: awake && tile.portal !== null, magic: enchanted ? magic.level : 0 }
     })
