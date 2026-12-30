@@ -31,12 +31,13 @@ import {
   walkProgress,
   type Camera,
 } from './camera.ts'
+import { HAND_UNITS } from './closeup.ts'
 import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, mirrorOf, SECOND_CUT, SPLINTERS, type BladePose } from './combat.ts'
 import { drawBurst, drawEmber, drawGale, drawSparkle, drawWick } from './effects.ts'
 import { candleOf, drawFigure, FIGURE_UNIT } from './figures.ts'
 import { geometryOf, type Door, type Panel, type Prop } from './geometry.ts'
 import { Gpu, type Halo, type Mood, type Puff } from './gpu.ts'
-import { drawCoat, drawFreeHand, drawPocket, outfitOf, POCKET, type Outfit } from './hands.ts'
+import { drawCandleHand, drawCoat, drawFreeHand, drawPocket, outfitOf, POCKET, type Outfit } from './hands.ts'
 import { bearingTo, distance, QUARTER, turnBetween, vectorOf } from './gaze.ts'
 import { flameOf, shadowsFrom, type Light } from './lights.ts'
 import { drawMonster, MONSTERS } from './monsters.ts'
@@ -44,12 +45,11 @@ import { drawPhantom, phantomStance } from './phantoms.ts'
 import { C, PLAYER_LOOKS, tones, type Color } from './palette.ts'
 import { Raycaster, type Eye, type Shade, type VisibleTile } from './raycast.ts'
 import { DATA } from './shaders.ts'
-import { Brush, hash2, PixelBuffer, Stamp, wave, type BrushOptions, type Ink } from './spray.ts'
+import { Brush, hash2, PixelBuffer, wave, type BrushOptions, type Ink } from './spray.ts'
 import {
   CHEST_WIDTH,
-  drawCandleHand,
+  drawFlame,
   drawChest,
-  drawKey,
   drawProp,
   drawStone,
   drawTorch,
@@ -57,13 +57,11 @@ import {
 } from './sprites.ts'
 import { View } from './view.ts'
 import { DREAD, drawLurkingEyes, drawWatcher, visionNow, WATCHER_HEIGHT } from './visions.ts'
-import { drawItem, ITEM_SIZE } from './weapons.ts'
+import { drawItem, ITEM_SIZE, layItem } from './weapons.ts'
 import { drawFountain, drawHearts, FOUNTAIN_WATER, FOUNTAIN_WIDTH, RIFT_MOTES, WATER_MOTES } from './wonders.ts'
 
 // Rzut na ekran, w ułamkach wysokości obrazu.
 const HORIZON = 0.32
-/** Dłonie i efekty mierzymy w jednostkach: tyle ich mieści się na wysokość ekranu. */
-const HAND_UNITS = 118
 
 /** Na monitorach 120 Hz i szybszych wystarczy rysować co drugą klatkę. */
 const MIN_FRAME_MS = 9.5
@@ -159,7 +157,6 @@ export class SceneRenderer {
   private readonly seen = (x: number, y: number, z: number): boolean => this.view.isOpen(x, y, z - 0.02)
   /** Pierwszy plan: dłonie, ślady pazurów, pył. */
   private front = new PixelBuffer(1, 1)
-  private readonly candleStamp = new Stamp()
   /** Z której strony ekranu uderza zjawa, której gracz nie zauważył (-1 albo 1). */
   private scareSide = 1
   private eye: Eye = { x: 0, y: 0, h: 0, fx: 0, fy: -1, focal: 1, horizon: 0, center: 0 }
@@ -1052,7 +1049,9 @@ export class SceneRenderer {
     const x = Math.round(spot.x + side * scale)
     const y = Math.round(spot.y + drop * scale)
     const bend = gale > 0 ? Math.min(1, gale * 1.1 + Math.sin(time * 21) * 0.15) : Math.max(-0.5, Math.min(0.5, -camera.stride * 0.25))
-    drawCandleHand(front, { x, y, scale, seed: 23 }, outfit, time, { flame, bend, light }, this.candleStamp)
+    // Dłoń i świeca to modele, a ogień to nadal psiknięcia sprayu.
+    drawCandleHand(front, { x, y, scale, seed: 23, light }, outfit)
+    drawFlame(front, { x, y, scale, seed: 23 }, 0.2, 40.4, 6.4 * flame, time, 7, bend)
 
     const wick = { x: x + 0.4 * scale, y: y - 41.5 * scale }
     if (flame < 0.05) {
@@ -1092,7 +1091,7 @@ export class SceneRenderer {
     const reach = this.reachOf(scale)
     const target = isDuel(phase)
       ? bladeTarget(phase, elapsed, time + 1.3, reach, SECOND_CUT)
-      : { x: -reach + 4, y: -4 - drop + Math.sin(time * 1.7) * 0.8, turn: -0.36, quick: false }
+      : { x: -reach + 4, y: 14 - drop + Math.sin(time * 1.7) * 0.8, turn: -0.36, quick: false }
     this.guard ??= { x: -reach, y: -80, turn: 0 }
     follow(this.guard, target, dt)
     drawBlade(mirrorOf(front), outfit, 'sword', this.guard, phase, elapsed, scale, light, true)
@@ -1148,7 +1147,7 @@ export class SceneRenderer {
     if (!fighting && !this.blade) return
     const reach = this.reachOf(scale)
     const target = fighting ? bladeTarget(phase, elapsed, time, reach) : { x: -reach - 10, y: -80, turn: 0.2, quick: false }
-    this.blade ??= { x: -reach, y: -70, turn: 0 }
+    this.blade ??= { x: -reach, y: -80, turn: 0 }
     follow(this.blade, target, dt)
     const player = currentPlayer(state)
     const held = isFencing(player) ? 'sword' : (bestWeapon(player.weapons) ?? 'knife')
@@ -1197,8 +1196,9 @@ export class SceneRenderer {
     const full = item === 'key' ? 1.35 : 0.72
     const grown = mix((floor.scale * tiles) / long, full * scale, smooth((elapsed - grab) / 380))
     const swing = elapsed > lifted ? mix(-0.35, -1.45, smooth((elapsed - lifted) / 500)) : mix(0, -0.35, smooth((elapsed - grab) / 300))
-    drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, grip, () => {
-      if (holding) drawItem(front, { x: at.x + 5 * grown, y: at.y + 3 * grown, scale: grown, seed: 11, light: Math.max(light, 0.6) }, item, swing)
+    drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, grip, (m) => {
+      const size = grown / scale
+      if (holding) m.along([5 * size, -3 * size, 0], [0, 1, 0], [0, 0, 1], () => layItem(m, item, swing), size)
     })
     const shine = (elapsed - lifted + 160) / 260
     if (shine > 0 && shine < 1) drawSparkle(front, at.x - 2 * grown, at.y - 5 * grown, scale * 2.4 * Math.sin(shine * Math.PI))
@@ -1224,15 +1224,14 @@ export class SceneRenderer {
           ? move(dip, mouth, (elapsed - SIP.dip - 60) / (SIP.mouth - SIP.dip - 60))
           : move(mouth, away, (elapsed - SIP.mouth - 80) / (SIP.done - SIP.mouth))
     const grip = 0.35 + 0.45 * smooth((elapsed - SIP.dip + 120) / 160)
-    drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, grip, () => {
-      if (elapsed < SIP.dip || elapsed > SIP.mouth) return
-      // Krople kapią z dłoni.
-      for (let i = 0; i < 14; i++) {
-        const age = fract(elapsed / 420 + hash2(i, 97))
-        const colors = isStart(cell) ? undefined : WATER_MOTES
-        drawEmber(front, at.x + (hash2(i, 98) - 0.4) * 13 * scale, at.y + (age * 20 - 4) * scale, scale * 1.4, age, colors)
-      }
-    })
+    drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, grip)
+    if (elapsed < SIP.dip || elapsed > SIP.mouth) return
+    // Krople kapią z dłoni.
+    for (let i = 0; i < 14; i++) {
+      const age = fract(elapsed / 420 + hash2(i, 97))
+      const colors = isStart(cell) ? undefined : WATER_MOTES
+      drawEmber(front, at.x + (hash2(i, 98) - 0.4) * 13 * scale, at.y + (age * 20 - 4) * scale, scale * 1.4, age, colors)
+    }
   }
 
   /** Lewa ręka wkłada klucz do zamka i przekręca go. */
@@ -1248,8 +1247,8 @@ export class SceneRenderer {
     const s = leaving ? 1 - smooth(elapsed / 400) : smooth(elapsed / UNLOCK_REACH)
     const turn = leaving ? 1 : smooth((elapsed - UNLOCK_REACH - 60) / 330)
     const at = { x: mix(away.x, lock.x, s), y: mix(away.y, lock.y, s) }
-    drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, 1, () => {
-      if (!leaving) drawKey(front, { x: at.x + 5 * scale, y: at.y + 4 * scale, scale: scale * 1.05, seed: 11, light: Math.max(light, 0.6) }, 0.25 - turn * 1.5)
+    drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, 1, (m) => {
+      if (!leaving) m.within([5, -4, 0], [0, 0, 0], () => layItem(m, 'key', 0.25 - turn * 1.5))
     })
   }
 }
