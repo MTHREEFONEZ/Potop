@@ -1,4 +1,5 @@
-import { dye, flat, type Model, type Vec } from './model.ts'
+import type { WeaponKind } from '../game/types.ts'
+import { dye, flat, type Dye, type Model, type Vec } from './model.ts'
 
 // Broń i drobiazgi trzymane w rękach. Rękojeść jest w punkcie (0, 0, 0), a ostrze idzie w górę osi y.
 
@@ -62,4 +63,79 @@ export function keyRing(m: Model): void {
       m.ball([0, -1, 0], [2.2, 2.4, 1.1], GOLD, 5)
     })
   }
+}
+
+// ---------- Broń i klucz z bliska: w dłoni gracza, na podłodze i w locie ----------
+
+const EDGE = dye('#ffffff', '#d5e2ea', '#8b9db0')
+const WORN = dye('#d9cbb4', '#a08f7c', '#5f4f48')
+
+/** Głownia o przekroju rombu: grań pośrodku dzieli ją na jasną i ciemną płaszczyznę. Każdy przekrój to [y, pół szerokości, pół grubości]. */
+function taper(m: Model, cuts: readonly Vec[], material: Dye): void {
+  const line = (x: number, z: number) => cuts.map(([y, wide, thick]): Vec => [x * wide, y, z * thick])
+  m.merged(() => {
+    for (const z of [1, -1]) {
+      m.ribbon(line(-1, 0), line(0, z), material)
+      m.ribbon(line(0, z), line(1, 0), material)
+    }
+  })
+}
+
+/** Rękojeść owinięta rzemieniem. */
+function handle(m: Model, from: number, to: number, radius: number, material: Dye): void {
+  const turns = 6
+  const points = Array.from({ length: turns * 2 + 1 }, (_, i): Vec => [0, from + ((to - from) * i) / (turns * 2), 0])
+  m.tube(points, points.map((_, i) => radius * (i % 2 ? 1.12 : 0.94)), material, { sides: 6 })
+}
+
+/** Rzeczy w skali dłoni; punkt (0, 0, 0) to miejsce, w którym trzyma je pięść. */
+export const HELD: Record<WeaponKind | 'knife' | 'key', (m: Model) => void> = {
+  knife(m) {
+    taper(m, [[8, 2.9, 2], [28, 2.5, 1.7], [37, 0.2, 0.2]], WORN)
+    m.box([0, 7.6, 0], [9, 2.4, 4.6], IRON)
+    handle(m, 6, -10, 2.4, WOOD)
+  },
+  daggers(m) {
+    taper(m, [[9, 3.6, 2.6], [38, 2.9, 2.1], [52, 0.2, 0.2]], EDGE)
+    m.tube([[-8.6, 9.8, 0], [0, 8.2, 0], [8.6, 9.8, 0]], [1.4, 2, 1.4], GOLD, { sides: 6 })
+    handle(m, 7.4, -10, 2.4, HIDE)
+    m.ball([0, -11.8, 0], [3.4, 3, 3.4], GOLD)
+  },
+  sword(m) {
+    taper(m, [[11, 5.2, 3.7], [68, 4.2, 3], [83, 0.2, 0.2]], EDGE)
+    m.tube([[-14, 11.6, 0], [0, 10.4, 0], [14, 11.6, 0]], [1.7, 2.5, 1.7], IRON, { sides: 6 })
+    for (const x of [-14, 14]) m.ball([x, 11.8, 0], [2.8, 2.8, 2.8], GOLD)
+    handle(m, 9.4, -12, 2.6, HIDE)
+    m.ball([0, -14.4, 0], [4, 3.8, 4], GOLD)
+  },
+  axe(m) {
+    m.tube([[0, 71, 0], [0, 20, 0], [0, -24, 0]], [2.5, 2.7, 3], WOOD, { sides: 6 })
+    for (const y of [-7, 0, 7]) m.tube([[0, y - 2.4, 0], [0, y + 2.4, 0]], [3.3], HIDE, { sides: 6 })
+    m.box([0, 56, 0], [8, 18, 8], IRON)
+    m.tube([[3, 57, 0], [13, 59, 0]], [3.8, 0.3], IRON, { sides: 4 })
+    // Żeleźce grube przy drzewcu, a na końcu ostre: skosy łapią światło inaczej niż środek.
+    const back: Vec[] = [[-3, 47.5, 3], [-3, 53, 3.6], [-3, 59, 3.6], [-3, 64.5, 3]]
+    const bevel: Vec[] = [[-14, 39, 1.8], [-17, 50, 2.2], [-17, 62, 2.2], [-14, 73, 1.8]]
+    const edge: Vec[] = [[-17.5, 34.5, 0], [-23, 48, 0], [-23, 64, 0], [-17.5, 77.5, 0]]
+    const behind = (line: readonly Vec[]) => line.map(([x, y, z]): Vec => [x, y, -z])
+    m.merged(() => {
+      m.ribbon(bevel, back, IRON)
+      m.ribbon(behind(bevel), behind(back), IRON)
+      for (const end of [0, 3]) m.patch([back[end], bevel[end], behind(bevel)[end], behind(back)[end]], IRON)
+    })
+    m.merged(() => {
+      m.ribbon(edge, bevel, EDGE)
+      m.ribbon(edge, behind(bevel), EDGE)
+    })
+  },
+  key(m) {
+    const bow = Array.from({ length: 10 }, (_, i): Vec => [-6 + Math.cos(i * 0.628) * 3.6, Math.sin(i * 0.628) * 3.6, 0])
+    m.tube(bow, [1.25], GOLD, { sides: 5, closed: true })
+    m.merged(() => {
+      m.tube([[-2.6, 0, 0], [10, 0, 0]], [1.15], GOLD, { sides: 6 })
+      m.box([9, -2.4, 0], [1.9, 4.4, 1.7], GOLD)
+      m.box([5.7, -1.9, 0], [1.9, 3.4, 1.7], GOLD)
+    })
+    m.tube([[-2.2, 0, 0], [-0.8, 0, 0]], [2], GOLD, { sides: 6 })
+  },
 }

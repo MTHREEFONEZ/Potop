@@ -1,8 +1,7 @@
 import type { Prop } from './geometry.ts'
-import { drawCandleSleeve, type Outfit } from './hands.ts'
-import { BONE, FIRE, GOLD, IRON, NAIL, PIT, WAX, WOOD } from './inks.ts'
+import { BONE, FIRE, GOLD, IRON, PIT, WOOD } from './inks.ts'
 import { C, tones } from './palette.ts'
-import { Brush, hash2, wave, type BrushOptions, type Ink, type PixelBuffer, type Stamp, type Surface } from './spray.ts'
+import { Brush, hash2, wave, type BrushOptions, type Ink, type Surface } from './spray.ts'
 
 // Każdy rysunek ma punkt (0, 0) na środku podstawy, a oś y idzie w górę.
 
@@ -154,82 +153,4 @@ export function drawChest(buffer: Surface, options: BrushOptions, open: number, 
     b.ellipse(0, 13.6, 1.3, 1.3, PIT, 0.15)
     b.poly([[-0.9, 10.2], [0.9, 10.2], [0.45, 13.4], [-0.45, 13.4]], PIT, 0.1)
   }
-}
-
-export const KEY_WIDTH = 20
-
-/** Klucz leżący poziomo; `tilt` obraca go podczas lotu. */
-export function drawKey(buffer: Surface, options: BrushOptions, tilt = 0): void {
-  const b = new Brush(buffer, options)
-  const cos = Math.cos(tilt)
-  const sin = Math.sin(tilt)
-  const at = (x: number, y: number): [number, number] => [x * cos - y * sin, 4 + x * sin + y * cos]
-  const bar = (x1: number, y1: number, x2: number, y2: number, r: number) => b.line(...at(x1, y1), ...at(x2, y2), r, r, GOLD)
-  bar(-3, 0, 9.6, 0, 1)
-  bar(9, -0.4, 9, -3.6, 0.9)
-  bar(5.8, -0.4, 5.8, -2.8, 0.9)
-  bar(-1.6, 1, -1.6, -1, 0.7)
-  const [hx, hy] = at(-6, 0)
-  b.ellipse(hx, hy, 4.3, 4.3, GOLD)
-  b.ellipse(hx, hy, 2, 2, PIT, 0.15)
-}
-
-/** Stan świecy w dłoni gracza. */
-export interface CandlePose {
-  /** 0 – zgaszona, 1 – pali się normalnie. */
-  flame: number
-  /** Jak mocno wiatr kładzie płomień (-1 do 1). */
-  bend: number
-  /** Jak jasno jest wokół dłoni (0–1). */
-  light: number
-}
-
-/** Dłoń ze świecą na pierwszym planie. */
-export function drawCandleHand(buffer: PixelBuffer, options: BrushOptions, outfit: Outfit, time: number, pose: CandlePose, stamp: Stamp): void {
-  const { x, y, scale } = options
-  const level = Math.round(pose.light * 14)
-  stamp.draw(
-    buffer,
-    x,
-    y,
-    `${outfit.key}|${scale.toFixed(3)}|${level}`,
-    { left: 9 * scale, right: 68 * scale, up: 45 * scale, down: 62 * scale },
-    (target, ox, oy) => paintCandleHand(new Brush(target, { ...options, x: ox, y: oy, light: level / 14, sun: [-0.42, 0.66, 0.62] }), outfit),
-  )
-  const wick = { ...options, x: Math.round(x), y: Math.round(y) }
-  drawFlame(buffer, wick, 0.2, 40.4, 6.4 * pose.flame, time, 7, pose.bend)
-}
-
-function paintCandleHand(b: Brush, outfit: Outfit): void {
-  const { skin, cuff } = outfit
-  // Rękaw z mankietem i nadgarstek. Sięga daleko poza ekran, bo dłoń unosi się do pochodni.
-  drawCandleSleeve(b, outfit)
-  b.ellipse(12.5, 11, 8.6, 6.4, skin)
-  b.poly([[1.6, 2.6], [23.6, 7.4], [22.8, 13], [0.8, 8.6]], { ramp: cuff, edge: C.black }, 0.4, 0.14)
-  for (let i = 0; i < 7; i++) b.ellipse(3.6 + i * 2.9, 4.6 + i * 0.64, 0.4, 0.4, { ramp: [cuff[8]] }, 0.1)
-  b.ellipse(9.4, 15.6, 9.2, 7.6, skin)
-
-  // Świeca z zaciekami wosku i stopioną kałużą pod knotem.
-  b.line(0, 8, 0, 36, 4.2, 4.2, WAX)
-  b.rect(-4.2, 30, 4.2, 38.6, { ...WAX, edge: undefined }, 0.2)
-  b.line(0, 30, 0, 36, 4.2, 4.2, WAX)
-  for (const [ax, top, end, r] of [[-3.5, 38.4, 27.6, 1.15], [2.9, 38.6, 31.4, 1.2], [0.4, 38.8, 34.6, 1], [-1.6, 38.6, 32.6, 0.8]]) {
-    b.line(ax, top, ax * 1.04, end, r * 0.8, r * 1.25, WAX)
-  }
-  b.ellipse(0, 38.8, 4.5, 1.7, WAX)
-  b.ellipse(0, 39, 3, 1, { ramp: tones(4, '#d9a066', '#fbe08a', '#fff7c8'), grain: 0.5 }, 0.3)
-  b.line(0, 39, 0.4, 42, 0.42, 0.36, { ramp: tones(3, '#0c0607', '#3a1f1c') }, 0.2)
-
-  // Palce zaciśnięte na świecy.
-  for (let i = 0; i < 4; i++) {
-    const y = 22 - i * 4.4
-    b.line(10.5, y - 1.3, 2.4, y + 0.4, 2.7, 2.5, skin)
-    b.line(2.4, y + 0.4, -4.5, y - 0.2, 2.5, 2.1, skin)
-    b.line(-3, y + 0.9, 1.6, y + 1.4, 0.45, 0.3, { ...NAIL, edge: undefined }, 0.4)
-    b.line(3, y + 1.9, 3.3, y - 0.6, 0.16, 0.12, { ramp: tones(2, '#8f563b', '#8f563b') }, 0.2)
-  }
-  // Kciuk z paznokciem.
-  b.line(14, 17, 8.6, 23.4, 3.4, 2.9, skin)
-  b.line(8.6, 23.4, 3.8, 27, 2.9, 2.3, skin)
-  b.ellipse(3.9, 27.5, 1.6, 1.15, NAIL)
 }

@@ -2,7 +2,8 @@ import { DURATION } from '../game/config.ts'
 import { phaseDuration } from '../game/reducer.ts'
 import type { MonsterKind, Phase } from '../game/types.ts'
 import { smooth } from './camera.ts'
-import { drawWeaponHand, type Outfit } from './hands.ts'
+import { seenAt } from './closeup.ts'
+import { bladePoint, drawWeaponHand, type Outfit } from './hands.ts'
 import { C, tones } from './palette.ts'
 import { Brush, hash2, type Ink, type PixelBuffer, type Surface } from './spray.ts'
 import { BLADE_SPAN, type Blade } from './weapons.ts'
@@ -181,13 +182,16 @@ export interface BladePose {
   turn: number
 }
 
+/** Tak wysoko pięść czeka na cios: nad panelem walki, żeby było ją widać. */
+const REST_Y = 47
+
 /** Kolejne chwile cięcia: zamach, przejście przez środek i koniec ruchu. */
 const SLASH: readonly (readonly [number, BladePose])[] = [
-  [0, { x: -72, y: 8, turn: -0.3 }],
-  [0.42, { x: -88, y: 26, turn: 0.62 }],
-  [0.72, { x: -34, y: 32, turn: -0.6 }],
-  [1, { x: 16, y: 26, turn: -1.4 }],
-  [1.35, { x: 22, y: 8, turn: -1.7 }],
+  [0, { x: -66, y: REST_Y, turn: -0.3 }],
+  [0.42, { x: -86, y: 54, turn: 0.62 }],
+  [0.72, { x: -34, y: 54, turn: -0.6 }],
+  [1, { x: 16, y: 46, turn: -1.4 }],
+  [1.35, { x: 22, y: 26, turn: -1.7 }],
 ]
 
 function slashAt(t: number): BladePose {
@@ -209,7 +213,7 @@ export const SECOND_CUT = 0.42
 
 /** Dokąd zmierza ręka z bronią; `quick` – ruch dokładny, bez wygładzania. */
 export function bladeTarget(phase: Phase, elapsed: number, time: number, reach: number, delay = 0): BladePose & { quick: boolean } {
-  const rest = { x: -reach, y: 8 + Math.sin(time * 1.9) * 0.8, turn: -0.3 + Math.sin(time * 1.3) * 0.02 }
+  const rest = { x: -reach + 7, y: REST_Y + Math.sin(time * 1.9) * 0.8, turn: -0.3 + Math.sin(time * 1.3) * 0.02 }
   const calm = (pose: Partial<BladePose> = {}) => ({ ...rest, ...pose, quick: false })
   const cut = slashClock(phase, elapsed, delay)
   if (cut >= 0 && cut < 1.35) return { ...slashAt(cut), quick: true }
@@ -217,14 +221,14 @@ export function bladeTarget(phase: Phase, elapsed: number, time: number, reach: 
     case 'event':
       return calm(elapsed < 760 ? { y: -70 } : {})
     case 'dodgeResult':
-      return calm(phase.outcome === 'dodged' ? {} : { x: -reach - 8, y: -8, turn: 0 })
+      return calm(phase.outcome === 'dodged' ? {} : { x: -reach - 4, y: 26, turn: 0 })
     case 'playerRolling':
-      return calm({ y: 14, turn: -0.12 + Math.sin(time * 26) * 0.03 })
+      return calm({ y: 52, turn: -0.12 + Math.sin(time * 26) * 0.03 })
     case 'foeRolling':
     case 'foeStrike':
-      return calm({ x: -reach + 8, y: 14, turn: -0.85 })
+      return calm({ x: -reach + 12, y: 50, turn: -0.85 })
     case 'foeHit':
-      return calm(phase.face > 0 && elapsed < 380 ? { x: -reach - 14, y: -14, turn: 0.25 } : {})
+      return calm(phase.face > 0 && elapsed < 380 ? { x: -reach - 10, y: 18, turn: 0.25 } : {})
     default:
       return calm()
   }
@@ -251,7 +255,7 @@ export function drawBlade(buffer: Screen, outfit: Outfit, blade: Blade, pose: Bl
   const midX = buffer.width / 2
   const { height } = buffer
   const [rootAt, tipAt] = BLADE_SPAN[blade]
-  const sun = [second ? -0.66 : 0.66, 0.42, 0.62] as const
+  const sun = [second ? -0.74 : 0.74, 0.5, 0.42] as const
   drawWeaponHand(buffer, { x: midX + pose.x * scale, y: height - pose.y * scale, scale, seed: 37, turn: pose.turn, light, sun }, outfit, blade)
   const now = slashClock(phase, elapsed, second ? SECOND_CUT : 0)
   if (now <= 0.44 || now >= 1.6) return
@@ -262,7 +266,10 @@ export function drawBlade(buffer: Screen, outfit: Outfit, blade: Blade, pose: Bl
   const edges = Array.from({ length: TRAIL_PARTS + 1 }, (_, i) => {
     const age = i / TRAIL_PARTS
     const past = slashAt(Math.max(0.44, last - age * TRAIL))
-    const reach = (r: number): [number, number] => [past.x - Math.sin(past.turn) * r, past.y + Math.cos(past.turn) * r]
+    const reach = (r: number): [number, number] => {
+      const [x, y, z] = bladePoint(past.turn, r)
+      return seenAt([past.x + x, past.y + y, z])
+    }
     return { age, tip: reach(tipAt), root: reach(rootAt + (tipAt - rootAt - 1) * age ** 0.7) }
   })
   for (let i = 0; i < TRAIL_PARTS; i++) {

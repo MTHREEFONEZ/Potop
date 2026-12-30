@@ -1,31 +1,45 @@
 import type { HeroKind } from '../game/types.ts'
-import { CREASE, GOLD, LEATHER, NAIL, PIT, SKIN } from './inks.ts'
+import { HELD } from './armory.ts'
+import { drawCloseUp } from './closeup.ts'
+import { GOLD, LEATHER, PIT } from './inks.ts'
+import { add, between, dye, dyeOf, flat, jointOf, type Dye, type Model, type Vec } from './model.ts'
 import { C, tones, type Color, type PlayerLook } from './palette.ts'
 import { Brush, type BrushOptions, type Ink, type Surface } from './spray.ts'
-import { paintBlade, type Blade } from './weapons.ts'
+import type { Blade } from './weapons.ts'
 
-// Wolna ręka gracza: podnosi przedmioty, chowa je do kieszeni i walczy bronią.
+// Ręce gracza widziane jego oczami: modele 3D z tych samych materiałów co cała postać.
+// Osie: x w prawo, y w górę, z do widza; jednostki opisuje closeup.ts.
 
 /** Co gracz widzi, gdy patrzy na siebie: ubranie, skórę i mankiety w swoim kolorze. */
 export interface Outfit {
-  /** Odróżnia zapamiętane rysunki dłoni. */
-  key: string
+  /** Poły ubrania przy kieszeni, rysowane pędzlem. */
   cloth: readonly Color[]
-  cuff: readonly Color[]
-  skin: Ink
+  sleeve: Dye
+  cuff: Dye
+  skin: Dye
+  nail: Dye
   /** Odkryte ramiona z tatuażami zamiast rękawów. */
   bare: boolean
 }
 
 const CRIMSON = tones(9, '#22060d', '#4f101c', '#862032', '#b8313c', '#e8695f')
 const TURQUOISE = tones(9, '#062227', '#0d4850', '#157a76', '#2ab8a8', '#7df0dc')
-const BRONZE: Ink = { ...SKIN, ramp: tones(10, '#331720', '#6d3c2f', '#a5663f', '#cc8c5c', '#f2c08c') }
-const TATTOO: Ink = { ramp: tones(3, '#141b40', '#1f2a5c', '#2c3a78'), alpha: 0.85, grain: 0.6 }
+const RED_CLOTH = dye('#d8464a', '#a5252f', '#631321')
+const PALE = dye('#ffd9b3', '#ecb189', '#bb7562')
+const BRONZE = dye('#eaae7c', '#cb8457', '#86503d')
+const BRASS = dye('#ffe58a', '#dba425', '#8a5a1c')
+const BEADS = dye('#62e8d2', '#27b5a6', '#0f6e74')
+const WAX = dye('#fff6da', '#eacb9a', '#b98a5c')
+const MOLTEN = dye('#fffbd8', '#fbe08a', '#d9a066')
+const TATTOO = flat('#1f2a5c')
+const WICK = flat('#1c1012')
 
-export const outfitOf = (hero: HeroKind, { name, cloth }: PlayerLook): Outfit =>
-  hero === 'kmicic'
-    ? { key: `${name}|${hero}`, cloth: CRIMSON, cuff: cloth, skin: SKIN, bare: false }
-    : { key: `${name}|${hero}`, cloth: TURQUOISE, cuff: cloth, skin: BRONZE, bare: true }
+export const outfitOf = (hero: HeroKind, { light, main, dark }: PlayerLook): Outfit => {
+  const cuff = dyeOf([light, main, dark])
+  return hero === 'kmicic'
+    ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), bare: false }
+    : { cloth: TURQUOISE, sleeve: BRONZE, cuff, skin: BRONZE, nail: dye('#ffdcb8', '#f0ba8c', '#b0714e'), bare: true }
+}
 
 /** Tkanina ubrania: drobny splot biegnący w kierunku `turn`. */
 const clothOf = (outfit: Outfit, turn: number): Ink => ({
@@ -33,18 +47,132 @@ const clothOf = (outfit: Outfit, turn: number): Ink => ({
   edge: C.black,
   streak: { turn, wide: 0.55, long: 5, depth: 0.16 },
 })
-const cuffOf = ({ cuff }: Outfit): Ink => ({ ramp: cuff, edge: C.black })
 
-/** Odkryte przedramię od nadgarstka (a) w stronę łokcia (b), opasane tatuażami. */
-export function drawBareArm(b: Brush, { skin }: Outfit, ax: number, ay: number, bx: number, by: number, wrist: number, elbow: number): void {
-  b.line(ax, ay, bx, by, wrist, elbow, skin)
-  const long = Math.hypot(bx - ax, by - ay) || 1
-  const [nx, ny] = [(by - ay) / long, (ax - bx) / long]
-  for (const [at, thick] of [[0.2, 1.1], [0.25, 0.5], [0.4, 0.5], [0.46, 1.4], [0.52, 0.5]]) {
-    const half = (wrist + (elbow - wrist) * at) * 0.86
-    const [x, y] = [ax + (bx - ax) * at, ay + (by - ay) * at]
-    b.line(x - nx * half, y - ny * half, x + nx * half, y + ny * half, thick, thick, TATTOO, 0.3)
+/** Przedramię od nadgarstka do łokcia: rękaw z wywiniętym mankietem albo goła ręka z tatuażami i bransoletą. */
+function forearm(m: Model, { bare, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
+  const at = (t: number) => between(wrist, elbow, t)
+  const ring = (from: number, to: number, radius: number, material: Dye) => m.tube([at(from), at(to)], [radius], material, { sides: 8 })
+  if (bare) {
+    m.tube([wrist, at(0.45), elbow], [5.4, 8.2, 9.6], skin, { sides: 8 })
+    ring(0.1, 0.2, 6.7, cuff)
+    ring(0.2, 0.235, 7, BRASS)
+    for (const [from, to] of [[0.3, 0.33], [0.36, 0.42], [0.45, 0.48]]) ring(from, to, 6.5 + to * 5.6, TATTOO)
+    ring(0.6, 0.64, 9.8, BEADS)
+    return
   }
+  // Fałdy: rękaw na przemian zwęża się i nabiera powietrza.
+  m.tube([at(0), at(0.12), at(0.24), at(0.36), at(0.5), at(0.64), at(1)], [7.6, 8.8, 9.2, 12, 9.8, 13.8, 13], sleeve, { sides: 8 })
+  m.tube([wrist, at(0.06)], [5.4, 6], skin, { sides: 6 })
+  m.tube([at(0.02), at(0.15)], [8.8, 11], cuff, { sides: 8 })
+  ring(0.15, 0.18, 11.4, BRASS)
+}
+
+/**
+ * Pięść zaciśnięta na czymś, co stoi wzdłuż osi y i ma promień `round`. `way` 1 to prawa
+ * ręka, −1 lewa. Zwraca nadgarstek.
+ */
+function fist(m: Model, { skin, nail }: Outfit, way: 1 | -1, round: number, middle: number): Vec {
+  const on = (x: number, y: number, z: number): Vec => [x * way, middle + y, z]
+  m.ball(on(round + 5.4, -0.6, -1.2), [5.8, 9.4, 6.2], skin, 8)
+  for (let i = 0; i < 4; i++) {
+    const y = 6.4 - i * 4.3
+    const long = i === 3 ? 0.86 : 1
+    m.tube(
+      [on(round + 7, y - 1.4, -0.6), on(round + 4.6, y - 0.6, round + 2.2), on(0.6, y, round + 3), on(-round * long - 1.4, y - 0.4, round * 0.7), on(-round * long - 0.6, y - 0.5, -round * 0.5)],
+      [2.7, 2.9, 2.6, 2.3, 1.7],
+      skin,
+      { sides: 6 },
+    )
+  }
+  // Kciuk leży na wierzchu, na ukos przez palce.
+  m.tube([on(round + 8, 1.4, 3), on(round + 5, 8, round + 2.8), on(1.4, 12, round + 2.4), on(-1.6, 13.2, round + 1.6)], [3.5, 3.3, 2.7, 1.8], skin, { sides: 6 })
+  m.patch([on(0.8, 10.9, round + 4.9), on(-2, 11.9, round + 4), on(-2, 14, round + 3.7), on(0.6, 13.6, round + 4.6)], nail)
+  const wrist = on(round + 8.6, -9, 3)
+  m.tube([on(round + 5.4, -4, 0), wrist], [6.6, 5.6], skin, { sides: 7 })
+  return wrist
+}
+
+/** Świeca z zaciekami i roztopionym woskiem pod knotem. */
+function candle(m: Model): void {
+  m.loft([{ y: 2, rx: 4.2, rz: 4.2 }, { y: 31, rx: 4.2, rz: 4.2 }, { y: 37.4, rx: 4.5, rz: 4.5 }, { y: 38.8, rx: 3.9, rz: 3.9 }], 8, WAX)
+  m.merged(() => {
+    for (const [angle, end, thick] of [[-0.9, 27, 1.2], [0.15, 33.4, 1], [0.8, 30, 1.3], [-0.35, 35, 0.9]]) {
+      const [x, z] = [Math.sin(angle) * 4.3, Math.cos(angle) * 4.3]
+      m.tube([[x, 38, z], [x, end + 2, z], [x * 1.05, end, z * 1.05]], [thick * 0.8, thick, thick * 1.15], WAX, { sides: 5 })
+    }
+  })
+  m.loft([{ y: 38.6, rx: 3, rz: 3 }, { y: 39.2, rx: 2.8, rz: 2.8 }], 8, MOLTEN)
+  m.tube([[0, 38.8, 0], [0.3, 42, 0]], [0.55], WICK, { sides: 4 })
+}
+
+type Screen = Surface & { width: number; height: number }
+
+/** Prawa dłoń ze świecą; płomień rysuje się osobno, w punkcie (0.2, 40.4). */
+export const drawCandleHand = (buffer: Screen, options: BrushOptions, outfit: Outfit): void =>
+  drawCloseUp(buffer, { sun: [-0.3, 0.72, 0.62], ...options }, buffer, (m) => {
+    candle(m)
+    const wrist = fist(m, outfit, 1, 4.2, 14)
+    forearm(m, outfit, wrist, [40, -52, 46])
+  })
+
+/** O tyle ostrze pochyla się w głąb i obraca wokół siebie, żeby było widać obie płaszczyzny. */
+const LEAN = -0.42
+const TWIST = 0.4
+
+/** Punkt ostrza odległy o `far` od środka pięści, gdy nadgarstek jest obrócony o `turn`. */
+export const bladePoint = (turn: number, far: number): Vec => [-Math.sin(turn) * Math.cos(LEAN) * far, Math.cos(turn) * Math.cos(LEAN) * far, Math.sin(LEAN) * far]
+
+/**
+ * Lewa pięść z bronią; punkt (0, 0) to jej środek. `turn` obraca nadgarstek z ostrzem,
+ * a łokieć podąża za nim tylko trochę.
+ */
+export function drawWeaponHand(buffer: Screen, options: BrushOptions, outfit: Outfit, blade: Blade): void {
+  const { turn = 0 } = options
+  drawCloseUp(buffer, options, buffer, (m) => {
+    let wrist: Vec = [0, 0, 0]
+    m.within([0, 0, 0], [0, 0, turn], () => {
+      m.within([0, 0, 0], [LEAN, TWIST, 0], () => HELD[blade](m))
+      wrist = fist(m, outfit, -1, 2.6, 0)
+    })
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+    const spun: Vec = [wrist[0] * cos - wrist[1] * sin, wrist[0] * sin + wrist[1] * cos, wrist[2]]
+    const swing = Math.max(-0.75, turn * 0.42 - 0.12)
+    forearm(m, outfit, spun, [-20 * Math.cos(swing) + 68 * Math.sin(swing), -20 * Math.sin(swing) - 68 * Math.cos(swing), 46])
+  })
+}
+
+/**
+ * Lewa ręka wysunięta z dołu po lewej. Punkt (0, 0) to miejsce, w którym stykają
+ * się palce. `grip` 0 – palce rozwarte, 1 – zaciśnięte. `held` lepi przedmiot między
+ * kciukiem a palcami.
+ */
+export function drawFreeHand(buffer: Screen, options: BrushOptions, outfit: Outfit, grip: number, held?: (m: Model) => void): void {
+  const { skin, nail } = outfit
+  const spread = 1 - grip
+  drawCloseUp(buffer, { sun: [0.5, 0.56, 0.66], ...options }, buffer, (m) => {
+    const wrist: Vec = [-24, -27, 2]
+    forearm(m, outfit, wrist, [-66, -86, 48])
+    m.tube([wrist, [-17, -19, 0]], [5.8, 7.4], skin, { sides: 7 })
+    m.ball([-14.5, -17.5, -0.4], [8.6, 8.4, 5.4], skin, 8)
+    // Kciuk jest pod przedmiotem, reszta palców na nim.
+    const thumb: Vec = [-1.8 - spread * 5, 0.8 + spread * 3, -2.4]
+    m.tube([[-18, -13, 0], [-11 - spread * 3, -4 + spread, -2.4], thumb], [3.6, 3, 2], skin, { sides: 6 })
+    if (held) held(m)
+    const fingers: readonly (readonly [number, number, number, number])[] = [
+      [-9, -12, 1.5, -1],
+      [-7.4, -15.8, 4, -4.8],
+      [-7.6, -19.6, 4, -9.4],
+      [-9, -23, 1.5, -13.8],
+    ]
+    fingers.forEach(([x, y, toX, toY], i) => {
+      const base: Vec = [x, y, 1.4]
+      const tip: Vec = [toX + spread * (5 - i * 0.6), toY + spread * (3.5 - i * 1.6), 2.6]
+      const knuckle = jointOf(base, tip, 8.2, 7.4, [0.25, 0.1, 1])
+      m.tube([base, knuckle, tip], [3, 2.7, 1.9], skin, { sides: 6 })
+      const along = between(knuckle, tip, 0.72)
+      m.patch([add(along, [-0.9, 0.9, 2.3]), add(along, [1, 1.1, 2.1]), add(tip, [1.1, 0.5, 1.7]), add(tip, [-0.7, 0.9, 1.9])], nail)
+    })
+  })
 }
 
 /** Fałdy materiału: miękki cień, a obok niego jaśniejszy grzbiet. Każda to [x1, y1, x2, y2, grubość]. */
@@ -58,88 +186,6 @@ function drawFolds(b: Brush, { cloth }: Outfit, folds: readonly (readonly [numbe
     b.line(ax + nx, ay + ny, bx + nx, by + ny, wide * 0.8, 0.2, ridge, 0.9)
     b.line(ax, ay, bx, by, wide, 0.25, shade, 0.9)
   }
-}
-
-/** Rękaw z fałdami na dłoni ze świecą. */
-export function drawCandleSleeve(b: Brush, outfit: Outfit): void {
-  if (outfit.bare) {
-    drawBareArm(b, outfit, 13, 6, 38, -66, 8.4, 14)
-    return
-  }
-  b.poly([[5, -62], [68, -62], [24.5, 9], [3, 5]], clothOf(outfit, 2.1))
-  drawFolds(b, outfit, [[8, 3, 15, -22, 1.4], [16, 5, 28, -20, 1.5], [22, 6, 38, -18, 1.3], [16, -20, 24, -54, 1.6], [32, -24, 48, -56, 1.5]])
-}
-
-/**
- * Lewa ręka wysunięta z dołu po lewej. Punkt (0, 0) to miejsce, w którym stykają
- * się palce. `grip` 0 – palce rozwarte, 1 – zaciśnięte. `held` rysuje trzymany
- * przedmiot, tak żeby palce znalazły się na jego wierzchu.
- */
-export function drawFreeHand(buffer: Surface, options: BrushOptions, outfit: Outfit, grip: number, held?: () => void): void {
-  const b = new Brush(buffer, { sun: [0.6, 0.5, 0.62], ...options })
-  const spread = 1 - grip
-  const { skin } = outfit
-  // Rękaw sięga daleko poza ekran, żeby nigdy nie było widać jego końca.
-  if (outfit.bare) drawBareArm(b, outfit, -24, -27, -84, -126, 9.4, 15)
-  else {
-    b.poly([[-108, -116], [-60, -132], [-13, -34], [-34, -25]], clothOf(outfit, 0.95))
-    drawFolds(b, outfit, [[-33, -34, -52, -66, 1.6], [-19, -40, -29, -58, 1.3], [-46, -50, -70, -92, 1.9], [-37, -72, -46, -96, 1.7]])
-  }
-  b.line(-24, -27, -20, -22, 8.6, 9, skin)
-  b.poly([[-38, -29], [-11, -40], [-7.4, -32.4], [-33.4, -20.6]], cuffOf(outfit), 0.4, 0.14)
-  b.ellipse(-18, -20.6, 10.4, 9, skin)
-  b.ellipse(-13, -16, 7.6, 6.6, { ...skin, edge: undefined })
-
-  // Kciuk jest pod przedmiotem, reszta palców na nim.
-  b.line(-19, -15, -7 - spread * 5, -2 + spread * 2, 3.1, 2.4, skin)
-  b.line(-7 - spread * 5, -2 + spread * 2, -1.5 - spread * 4, 1 + spread * 3, 2.4, 1.9, skin)
-  b.ellipse(-1.9 - spread * 4, 1.6 + spread * 3, 1.3, 1, NAIL, 0.3)
-  held?.()
-  const fingers: readonly (readonly [number, number, number, number])[] = [
-    [-10, -13, 1.5, -1],
-    [-8, -16.5, 4, -4.5],
-    [-8, -20, 4, -9],
-    [-9, -23.5, 1.5, -13.5],
-  ]
-  fingers.forEach(([ax, ay, bx, by], i) => {
-    const tipX = bx + spread * (5 - i * 0.6)
-    const tipY = by + spread * (3.5 - i * 1.6)
-    const midX = (ax + tipX) / 2 + 0.6
-    const midY = (ay + tipY) / 2 + 1.2
-    b.line(ax, ay, midX, midY, 2.8, 2.5, skin)
-    b.line(midX, midY, tipX, tipY, 2.5, 2, skin)
-    b.line(midX - 0.9, midY + 1.6, midX + 0.8, midY - 1, 0.16, 0.12, CREASE, 0.2)
-    b.ellipse(tipX - 0.2, tipY + 0.4, 1.3, 1.1, NAIL, 0.3)
-  })
-}
-
-/**
- * Pięść z bronią. Punkt (0, 0) to środek pięści, a ostrze idzie w górę.
- * `turn` obraca nadgarstek z ostrzem, a przedramię podąża za nim tylko trochę.
- */
-export function drawWeaponHand(buffer: Surface, options: BrushOptions, outfit: Outfit, blade: Blade): void {
-  const sun = [0.66, 0.42, 0.62] as const
-  const { skin } = outfit
-  const arm = new Brush(buffer, { sun, ...options, turn: Math.max(-0.75, (options.turn ?? 0) * 0.42 - 0.12) })
-  if (outfit.bare) drawBareArm(arm, outfit, 0, -10, 0, -130, 7.6, 14)
-  else {
-    arm.poly([[-9, -8], [9, -8], [20, -130], [-20, -130]], clothOf(outfit, 1.5))
-    drawFolds(arm, outfit, [[-6, -16, -9, -42, 1.4], [3, -16, 2, -34, 1.2], [8, -20, 12, -52, 1.5], [-3, -40, -7, -76, 1.8]])
-  }
-  arm.line(0, -10, 0, -4, 7.4, 7.4, skin)
-  arm.poly([[-11, -15], [11, -15], [10, -7.6], [-10, -7.6]], cuffOf(outfit), 0.4, 0.12)
-  const b = new Brush(buffer, { sun, ...options })
-  paintBlade(b, blade)
-
-  b.ellipse(0, -1.4, 8.4, 7.8, skin)
-  for (let i = 0; i < 4; i++) {
-    const y = 4.6 - i * 3.7
-    b.line(7, y - 0.6, -0.6, y, 2.3, 2.2, skin)
-    b.line(-0.6, y, -5.8, y - 0.5, 2.2, 1.9, skin)
-    b.line(-0.4, y + 1.8, -0.2, y - 0.4, 0.16, 0.12, CREASE, 0.2)
-  }
-  b.line(-7.4, 0.6, -1.6, 5.8, 2.7, 2.2, skin)
-  b.ellipse(-1.2, 6.2, 1.3, 1.1, NAIL, 0.3)
 }
 
 /** Miejsce kieszeni na rysunku ubrania: tu celuje dłoń. */

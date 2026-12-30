@@ -126,6 +126,8 @@ export interface RenderOptions {
   /** 0–1: jaka część ziaren jest w ogóle rysowana (rozsypywanie się w pył). */
   solid?: number
   hurt?: boolean
+  /** Skąd pada światło: w prawo, w górę i od widza. */
+  sun?: Vec
   /** Kolorowe brzegi sylwetki: z lewej i z prawej. */
   fringe?: readonly [Color, Color]
   /** Czy punkt w tej odległości od oka jest odsłonięty (mury zasłaniają modele). */
@@ -176,6 +178,7 @@ export class Model {
   // Rogi po rzucie: w prawo, w górę i w głąb od oka, a potem miejsce na ekranie.
   private spots = new Float32Array(0)
   private lens: Lens = { x: 0, y: 0, h: 0, fx: 0, fy: -1, focal: 1, horizon: 0, center: 0 }
+  private sun = SUN
   private placement: Placement = { x: 0, y: 0, facing: 0, unit: 1 }
 
   /** Czysty stół. `scale` to wielkość jednostki na ekranie: nic nie może być cieńsze od piksela. */
@@ -373,9 +376,10 @@ export class Model {
   }
 
   /** Rzuca model na ekran i maluje go na `target`. */
-  paint(target: Surface, lens: Lens, placement: Placement, { light = 1, solid = 1, hurt = false, fringe, visible }: RenderOptions = {}): void {
+  paint(target: Surface, lens: Lens, placement: Placement, { light = 1, solid = 1, hurt = false, sun = SUN, fringe, visible }: RenderOptions = {}): void {
     this.lens = lens
     this.placement = placement
+    this.sun = unit(sun)
     const count = this.corners.length / 3
     if (this.spots.length < count * 3) this.spots = new Float32Array(count * 3 + 300)
     const { corners, spots, faces } = this
@@ -425,7 +429,7 @@ export class Model {
   }
 
   private drawFace(at: number, colors: readonly Color[], anchorX: number, anchorY: number): void {
-    const { faces, spots, lens } = this
+    const { faces, spots, lens, sun } = this
     const vertex = (n: number): Vec => {
       const i = faces[at + n] * 3
       return [spots[i], spots[i + 1], spots[i + 2]]
@@ -437,7 +441,7 @@ export class Model {
     const away = dot(normal, a) > 0
     if (away && part > 0) return
     const way = away ? -1 : 1
-    const lit = 0.5 + 0.5 * way * (normal[0] * SUN[0] + normal[1] * SUN[1] - normal[2] * SUN[2])
+    const lit = 0.5 + 0.5 * way * (normal[0] * sun[0] + normal[1] * sun[1] - normal[2] * sun[2])
     const ink = faces[at + 4] * TONES
     for (const corners of faces[at + 2] === faces[at + 3] ? [[a, b, c]] : [[a, b, c], [a, c, d]]) {
       const cut = corners.every((p) => p[2] >= NEAR) ? corners : clip(corners)
