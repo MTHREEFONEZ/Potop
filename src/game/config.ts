@@ -1,8 +1,11 @@
 // Wszystkie liczby, którymi stroi się grę. Zmień i zapisz – Vite od razu odświeży grę.
+import type { ItemKind, MonsterKind, WeaponKind } from './types.ts'
 
 export const MOVES_PER_TURN = 4
 export const PLAYER_MAX_HP = 5
 export const INVENTORY_SLOTS = 4
+/** Osobne miejsca na broń. Premie z obu się sumują. */
+export const WEAPON_SLOTS = 2
 
 /** Szansa, że wylosowana płytka będzie komnatą (reszta to korytarze). */
 export const CHAMBER_CHANCE = 0.45
@@ -10,52 +13,139 @@ export const CHAMBER_CHANCE = 0.45
 export const LIT_CHANCE = { corridor: 0.35, chamber: 0.15 } as const
 /** Szansa, że w ciemnej komnacie hula wiatr, który zdmuchuje świecę. */
 export const WIND_CHANCE = 0.25
-/** Wydarzenie w komnacie: szansa na szczura (reszta to skrzynia skarbów). */
-export const RAT_CHANCE = 0.55
+/** Wydarzenie w komnacie: szansa na potwora (reszta to skrzynia skarbów). */
+export const MONSTER_CHANCE = 0.6
 
-export const RAT_HP = 6
-/** Szczur wyprowadza losowo od 1 do 5 ataków, których trzeba uniknąć. */
-export const RAT_ATTACKS_MIN = 1
-export const RAT_ATTACKS_MAX = 5
-/** Kostka gracza: zadaje tyle obrażeń, ile wypadnie. */
+/**
+ * Szansa, że wylosowana komnata jest niezwykła: ma źródło uzdrowienia (spokojna,
+ * zawsze jasna) albo teleport w ścianie.
+ */
+export const WONDER_CHANCE = { spring: 0.12, portal: 0.25 } as const
+
+/** Kostka gracza: zadaje tyle obrażeń, ile wypadnie, plus premia z broni. */
 export const PLAYER_DIE = [1, 2, 3, 4, 5, 6] as const
-/** Kostka szczura: od 1 do 2 obrażeń i dwa miejsca na pudło (0). */
-export const RAT_DIE = [0, 0, 1, 1, 2, 2] as const
+/** O tyle każda broń podnosi obrażenia gracza. */
+export const WEAPON_BONUS: Record<WeaponKind, number> = { daggers: 1, sword: 2, axe: 3 }
 
-/** Przy tylu punktach strachu zaczyna się totalny lęk: każdy ruch w ciemności zabiera życie. */
+interface Fighter {
+  /** Najmniej i najwięcej ataków w jednej sekwencji uników. */
+  attacks: readonly [number, number]
+  /** Jak często unik wymaga jednego, dwóch i trzech klawiszy naraz (liczby porównywane ze sobą). */
+  chords: readonly [number, number, number]
+}
+
+interface MonsterRules extends Fighter {
+  hp: number
+  /** Sześć ścianek kostki potwora; 0 to pudło. */
+  die: readonly [number, number, number, number, number, number]
+  /** Co wypada z potwora po walce. */
+  drop: ItemKind
+  /** Jak często się trafia: im większa liczba w porównaniu z resztą, tym częściej. */
+  weight: number
+}
+
+export const MONSTERS: Record<MonsterKind, MonsterRules> = {
+  rat: { hp: 6, die: [0, 0, 1, 1, 2, 2], attacks: [1, 5], chords: [1, 0, 0], drop: 'daggers', weight: 7 },
+  keeper: { hp: 8, die: [0, 1, 1, 1, 2, 2], attacks: [3, 5], chords: [65, 35, 0], drop: 'key', weight: 7 },
+  swordsman: { hp: 9, die: [0, 0, 1, 1, 2, 3], attacks: [2, 5], chords: [45, 45, 10], drop: 'sword', weight: 3 },
+  axeman: { hp: 10, die: [0, 0, 0, 2, 2, 3], attacks: [2, 4], chords: [30, 45, 25], drop: 'axe', weight: 3 },
+}
+
+/**
+ * Czas na unik (w milisekundach): przed potworem o `hp` punktach życia jest to `ms`,
+ * a każdy punkt życia więcej zabiera `perHp`. Im twardszy potwór, tym mniej czasu.
+ */
+export const REACTION = { hp: 6, ms: 2000, perHp: 175 } as const
+
+/** O tyle pól powalony Kmicic może się przeczołgać (raz na każde powalenie). */
+export const CRAWL_STEPS = 3
+/** Druga kostka Kmicica, gdy walczy dwiema szablami. */
+export const FENCER_DIE = [1, 2, 3, 4] as const
+/** Tyle płytek do wyboru wróży sobie Szamanka. */
+export const FORESEEN_TILES = 2
+/** Światło Szamanki sięga o tyle pól w każdą stronę, także na ukos. */
+export const GLOW_REACH = 1
+
+/** Najmniej i najwięcej pól, o które potwór przechodzi w swojej turze. */
+export const PROWL_STEPS = [1, 3] as const
+
+/** Przy tylu punktach strachu zaczyna się totalny lęk: z ciemności wyskakują zjawy. */
 export const FEAR_MAX = 10
+/** Tyle zabiera pełny strach z każdego rzutu gracza kostką. */
+export const FEAR_PENALTY = 1
+/**
+ * Panika, drugi pasek: ładuje się dopiero, gdy strach jest pełny, po `PANIC_STEP` za każdy
+ * ruch w ciemności. Wejście w światło zeruje ją od razu.
+ */
+export const PANIC_MAX = 10
+export const PANIC_STEP = 2
 /** O tyle spada strach za każdy ruch, który kończy się w świetle pochodni. */
 export const FEAR_RELIEF = 3
-/** Tyle życia zabiera ruch w totalnym lęku. */
-export const PANIC_DAMAGE = 1
+/** Szansa na zjawę po każdym ruchu w ciemności, gdy strach jest pełny. */
+export const SCARE_CHANCE = 0.2
+/**
+ * Czas na spojrzenie na migający wykrzyknik i na unik przed zjawą (w milisekundach): przy
+ * pustym pasku paniki i przy pełnym. Pomiędzy nimi czas skraca się równomiernie. Sam obrót
+ * klawiszem do zjawy za plecami trwa ok. 1,2 s, więc krótsze ostrzeżenie nie daje już szans.
+ */
+export const SCARE_TIME = { warning: [2000, 1700], dodge: [2000, 1000] } as const
+/** Tyle życia zabiera zjawa, jeśli gracz jej nie zauważy albo nie zrobi uniku. */
+export const SCARE_DAMAGE = 1
+/**
+ * Zasięg spojrzenia: o tyle stopni od środka ekranu, w każdą stronę, coś może być
+ * odsunięte i wciąż się liczy. `exit` dotyczy przejść (tam prowadzi W), a `scare`
+ * wykrzyknika, który trzeba zauważyć.
+ */
+export const GAZE = { exit: 35, scare: 35 } as const
+/** Szybkość chodzenia do przodu i do tyłu, w płytkach na sekundę. */
+export const WALK_SPEED = { ahead: 0.95, back: 0.6 } as const
+/** Szybkość obracania się klawiszami A i D, w stopniach na sekundę. */
+export const TURN_SPEED = 130
+/** Mysz: przesunięcie o tę część szerokości okna obraca o 90 stopni. */
+export const MOUSE_QUARTER = 0.36
 
-/** Czas na wciśnięcie klawisza uniku. */
-export const DODGE_TIME_MS = 2000
-/** Klawisze, które mogą się pojawić przy uniku – wszystkie pod lewą ręką. */
-export const DODGE_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'] as const
+/** Uniki przed zjawą: tyle samo co przed szczurem i też po jednym klawiszu. */
+export const SCARE: Fighter = { attacks: [1, 5], chords: [1, 0, 0] }
+
+/** Klawisze uników: cały dolny rząd, więc nie mylą się z chodzeniem. */
+export const DODGE_KEYS = ['Z', 'X', 'C', 'V', 'B'] as const
 
 /** Jak długo trwają etapy, które kończą się same (w milisekundach). */
 export const DURATION = {
   turnIntro: 1700,
-  walk: 620,
-  walkNewTile: 1150,
-  eventRat: 1700,
+  /** Przejście przez próg na sąsiednią płytkę; na nową gracz rusza, gdy ta wyłoni się z ciemności. */
+  walk: 760,
+  walkNewTile: 1240,
+  eventMonster: 1700,
   eventChest: 1300,
   dodgeResult: 520,
   dodgeFailed: 1100,
   dodgeWon: 1000,
   diceRoll: 850,
-  /** Zamach gracza i skok szczura: obrażenia wchodzą dopiero na ich końcu. */
+  /** Zamach gracza i cios potwora: obrażenia wchodzą dopiero na ich końcu. */
   playerStrike: 430,
-  ratStrike: 520,
+  foeStrike: 520,
   diceResult: 1250,
-  ratDead: 1300,
+  foeDead: 1300,
   retreatStep: 700,
   fall: 1100,
   pickup: 2300,
   unlock: 1150,
   chestOpen: 2100,
-  panic: 1500,
   gust: 2400,
   relight: 1900,
+  glow: 1300,
+  crawl: 1300,
+  heal: 2000,
+  /** Wejście w teleport i wyjście z drugiego. */
+  portalIn: 1000,
+  portalOut: 900,
+  /** Tura potworów: chwila na znalezienie ich na mapie, jeden krok i chwila na koniec. */
+  prowlIntro: 900,
+  prowlStep: 420,
+  prowlEnd: 600,
+  /** Zjawa wyskakuje na gracza, rani go albo rozwiewa się w dym. */
+  scareLeap: 950,
+  scareHit: 1500,
+  scareGone: 1200,
 } as const

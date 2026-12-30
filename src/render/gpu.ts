@@ -6,7 +6,7 @@ import { COVER_VERTEX, DATA, MAX_HALOS, PRESENT_FRAGMENT, PUFF_FRAGMENT, PUFF_VE
 import { hash2, type PixelBuffer } from './spray.ts'
 import { largestView, type View } from './view.ts'
 
-/** Poświata wokół płomienia, w pikselach widoku. */
+/** Poświata wokół płomienia, w pikselach widoku. Ujemna moc to zimny blask teleportu. */
 export interface Halo {
   x: number
   y: number
@@ -42,6 +42,12 @@ export interface Mood {
   /** 0 – czerń, 1 – cały obraz. */
   shown: number
   gale: number
+  /** Mrok wlewający się od brzegu ekranu: kierunek (w prawo, w dół) i siła 0–1. */
+  lurk: readonly [number, number, number]
+  /** Wir teleportu zakrywający ekran (0–1). */
+  warp: number
+  /** Przejście między płytkami: do 1 ekran ciemnieje, od 1 do 2 się rozjaśnia. */
+  passage: number
 }
 
 // Odcienie od ciemności do pełnego światła. Każdy materiał ma dwie odmiany,
@@ -90,6 +96,10 @@ const RAMPS: Record<keyof typeof MAT, readonly [string, string]> = {
   paint: [
     '#000000 #1a060a #3c0c12 #64131a #8e1d20 #b62a28 #d83e32 #f0603f #ff9560',
     '#000000 #180609 #360b11 #5a1118 #801a1d #a62624 #c8382d #e2563a #f88a5a',
+  ],
+  rift: [
+    '#000000 #03100f #06211f #0a3a36 #0f5c52 #188a76 #34bd98 #86ecc0 #e8fff0',
+    '#000000 #03100f #06211f #0a3a36 #0f5c52 #188a76 #34bd98 #86ecc0 #e8fff0',
   ],
 }
 
@@ -244,6 +254,9 @@ export class Gpu {
     gl.uniform4f(present.at.uTurn, Math.cos(mood.roll), Math.sin(mood.roll), mood.waves, mood.time % 1024)
     gl.uniform4f(present.at.uFog, mood.tunnel, mood.red, mood.violet, mood.shown)
     gl.uniform1f(present.at.uGale, mood.gale)
+    gl.uniform3f(present.at.uLurk, ...mood.lurk)
+    gl.uniform1f(present.at.uWarp, mood.warp)
+    gl.uniform1f(present.at.uPass, mood.passage)
     gl.bindVertexArray(this.emptyArray)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
@@ -264,7 +277,7 @@ export class Gpu {
     const grid = { x: Math.round(eye.x) - (gridSide >> 1), y: Math.round(eye.y) - (gridSide >> 1) }
     for (let slot = 0; slot < gridSide * gridSide; slot++) put(0, slot, -1)
 
-    tiles.slice(0, DATA.maxTiles).forEach(({ tile, lights, ambient, reveal, veils, shades }, index) => {
+    tiles.slice(0, DATA.maxTiles).forEach(({ tile, lights, ambient, reveal, veils, shades, awake }, index) => {
       const row = DATA.tileRow + index
       const gx = tile.x - grid.x
       const gy = tile.y - grid.y
@@ -272,11 +285,12 @@ export class Gpu {
       const count = Math.min(lights.length, DATA.maxLights)
       put(row, 0, tile.x, tile.y, tile.kind === 'chamber' ? 1 : 0, reveal)
       put(row, 1, ambient, count, veils.length, shades.length)
-      put(row, 2, tile.x === 0 && tile.y === 0 ? 1 : 0, tile.exits.reduce((bits, open, dir) => (open ? bits | (1 << dir) : bits), 0))
+      const openings = tile.exits.reduce((bits, open, dir) => (open || tile.portal === dir ? bits | (1 << dir) : bits), 0)
+      put(row, 2, tile.x === 0 && tile.y === 0 ? 1 : 0, openings, awake ? 1 : 0)
       for (let i = 0; i < count; i++) {
-        const { x, y, h, power, core, reach, shadows } = lights[i]
+        const { x, y, h, power, core, reach, shadows, warmth } = lights[i]
         put(row, DATA.lights + i * 2, x, y, h, power)
-        put(row, DATA.lights + i * 2 + 1, core, reach, shadows ? this.shadowRow(shadows) : -1, shadows ? 1 : 0.35)
+        put(row, DATA.lights + i * 2 + 1, core, reach, shadows ? this.shadowRow(shadows) : -1, warmth)
       }
       veils.forEach(({ border }, i) => {
         put(row, DATA.veils + i * 2, (border.ax + border.bx) / 2, (border.ay + border.by) / 2, border.nx, border.ny)

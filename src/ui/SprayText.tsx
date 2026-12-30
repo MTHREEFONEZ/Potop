@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { blend, dim, pack, sheer } from '../render/palette.ts'
 import { hash2, PixelBuffer } from '../render/spray.ts'
-import { useDensity } from './hooks.ts'
 
 const LINE = 14
 const BASELINE = 10
@@ -10,14 +9,13 @@ const MARGIN = 3
 interface Props {
   text: string
   color: string
-  /** Bok jednego „klocka" litery w jednostkach interfejsu. */
+  /** Bok jednego „klocka" litery w pikselach gry. */
   size: number
 }
 
 /** Napis zrobiony sprayem: litery z pikselowej czcionki z poszarpanym brzegiem. */
-export function SprayText({ text, color, size: units }: Props) {
+export function SprayText({ text, color, size }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const size = Math.max(2, Math.round(units * useDensity()))
 
   useEffect(() => {
     let timer = 0

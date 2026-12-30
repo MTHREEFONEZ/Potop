@@ -1,6 +1,6 @@
-import { CHAMBER_CHANCE } from './config.ts'
-import { random, type Roll } from './rng.ts'
-import type { Cell, Dir, Exits, Tile, TileKind, Tiles, TileShape, TileSpec } from './types.ts'
+import { CHAMBER_CHANCE, GLOW_REACH, WONDER_CHANCE } from './config.ts'
+import { pickWeighted, type Roll } from './rng.ts'
+import type { Card, Cell, Dir, Exits, Placement, Tile, TileForm, Tiles, TileSpec } from './types.ts'
 
 export const DIRS: readonly Dir[] = [0, 1, 2, 3]
 
@@ -25,25 +25,36 @@ export const tileAt = (tiles: Tiles, cell: Cell): Tile | undefined => tiles[cell
 
 export const sameCell = (a: Cell, b: Cell): boolean => a.x === b.x && a.y === b.y
 
-/** Wyjścia kształtu względem kierunku marszu (poza wejściem, które jest zawsze). */
-const SHAPE_TURNS: Record<TileShape, readonly number[]> = {
-  straight: [0],
-  left: [-1],
-  right: [1],
-  cross: [-1, 0, 1],
-  fork: [-1, 1],
+interface FormRules {
+  /** Wyjścia przed obrotem i ślepa ściana, w której mieści się teleport. */
+  exits: Exits
+  blind: Dir | null
+  /** Jak często wypada ten kształt. */
+  weight: number
 }
 
-const SHAPE_WEIGHTS: Record<TileShape, number> = { straight: 3, left: 2, right: 2, cross: 2, fork: 2 }
-const SHAPES = Object.keys(SHAPE_TURNS) as TileShape[]
-const KINDS: readonly TileKind[] = ['corridor', 'chamber']
-
-export function exitsFor(shape: TileShape, heading: Dir): Exits {
-  const exits = [false, false, false, false] as [boolean, boolean, boolean, boolean]
-  exits[turnDir(heading, 2)] = true
-  for (const quarters of SHAPE_TURNS[shape]) exits[turnDir(heading, quarters)] = true
-  return exits
+const FORMS: Record<TileForm, FormRules> = {
+  straight: { exits: [true, false, true, false], blind: 1, weight: 3 },
+  corner: { exits: [true, true, false, false], blind: 2, weight: 4 },
+  fork: { exits: [true, true, false, true], blind: 2, weight: 2 },
+  cross: { exits: [true, true, true, true], blind: null, weight: 2 },
 }
+
+/** Wszystkie płytki, jakie mogą wypaść, i to, jak często. */
+const DECK: readonly { spec: TileSpec; weight: number }[] = (Object.keys(FORMS) as TileForm[]).flatMap((form) => {
+  const { weight, blind } = FORMS[form]
+  const portal = blind === null ? 0 : WONDER_CHANCE.portal
+  const chamber = (wonder: TileSpec['wonder'], share: number) => ({
+    spec: { kind: 'chamber', form, wonder } as const,
+    weight: weight * CHAMBER_CHANCE * share,
+  })
+  return [
+    { spec: { kind: 'corridor', form, wonder: null }, weight: weight * (1 - CHAMBER_CHANCE) },
+    chamber('spring', WONDER_CHANCE.spring),
+    chamber('portal', portal),
+    chamber(null, 1 - WONDER_CHANCE.spring - portal),
+  ]
+})
 
 /**
  * Co widać w danym kierunku:
@@ -58,6 +69,18 @@ export function passageAt(tiles: Tiles, cell: Cell, dir: Dir): Passage {
   const next = tileAt(tiles, neighbour(cell, dir))
   if (!next) return 'dark'
   return next.exits[turnDir(dir, 2)] ? 'open' : 'rubble'
+}
+
+/**
+ * Jak płytka łączy się z sąsiednim polem: road – droga w nieznane, link – przejście
+ * do odkrytej płytki, blocked – wyjście, które z jednej strony trafia w ścianę.
+ */
+export type Join = 'road' | 'link' | 'blocked' | 'wall'
+
+export function joinAt(tiles: Tiles, cell: Cell, dir: Dir): Join {
+  const passage = passageAt(tiles, cell, dir)
+  if (passage !== 'wall') return ({ dark: 'road', open: 'link', rubble: 'blocked' } as const)[passage]
+  return passageAt(tiles, neighbour(cell, dir), turnDir(dir, 2)) === 'rubble' ? 'blocked' : 'wall'
 }
 
 /**
@@ -87,34 +110,56 @@ export function keepsDungeonOpen(tiles: Tiles, cell: Cell, exits: Exits): boolea
   return all.some((tile) => DIRS.some((dir) => tile.exits[dir] && outside.has(cellKey(neighbour(tile, dir)))))
 }
 
-/** Losuje dwie różne płytki, z których żadna nie zamknie całego lochu. */
-export function drawOffer(tiles: Tiles, target: Cell, heading: Dir, rng: number): Roll<readonly [TileSpec, TileSpec]> {
-  const pool = SHAPES.filter((shape) => keepsDungeonOpen(tiles, target, exitsFor(shape, heading))).flatMap((shape) =>
-    KINDS.map((kind) => ({
-      spec: { kind, shape } satisfies TileSpec,
-      weight: SHAPE_WEIGHTS[shape] * (kind === 'chamber' ? CHAMBER_CHANCE : 1 - CHAMBER_CHANCE),
-    })),
-  )
-  const drawn: TileSpec[] = []
-  while (drawn.length < 2) {
-    const total = pool.reduce((sum, entry) => sum + entry.weight, 0)
-    const roll = random(rng)
-    rng = roll.rng
-    let left = roll.value * total
-    let index = pool.findIndex((entry) => (left -= entry.weight) < 0)
-    if (index < 0) index = pool.length - 1
-    drawn.push(pool.splice(index, 1)[0].spec)
+/**
+ * Ustawienia płytki, do których da się wejść, idąc w kierunku `heading`; każde
+ * następne jest obrócone w prawo. Takie, które zamknęłyby cały loch, odpadają.
+ */
+export function placementsOf(spec: TileSpec, tiles: Tiles, target: Cell, heading: Dir): Placement[] {
+  const { exits: base, blind } = FORMS[spec.form]
+  const out: Placement[] = []
+  for (const quarters of DIRS) {
+    const at = (dir: Dir) => base[turnDir(dir, -quarters)]
+    const exits: Exits = [at(0), at(1), at(2), at(3)]
+    const portal = spec.wonder === 'portal' ? turnDir(blind!, quarters) : null
+    const known = out.some((other) => other.portal === portal && DIRS.every((dir) => other.exits[dir] === exits[dir]))
+    if (exits[turnDir(heading, 2)] && !known && keepsDungeonOpen(tiles, target, exits)) out.push({ exits, portal })
   }
-  return { value: [drawn[0], drawn[1]], rng }
+  return out
 }
 
-/** Ile płytek (idąc przejściami) dzieli pole od najbliższych pochodni; 0 = pole jest oświetlone. */
-export function distanceToLight(tiles: Tiles, from: Cell): number {
+/** Losuje `count` różnych płytek, które da się położyć na polu `target`, razem ze wszystkimi ustawieniami. */
+export function drawTiles(tiles: Tiles, target: Cell, heading: Dir, count: number, rng: number): Roll<Card[]> {
+  let deck = DECK.map(({ spec, weight }) => ({ spec, weight, options: placementsOf(spec, tiles, target, heading) })).filter(
+    ({ options }) => options.length > 0,
+  )
+  const cards: Card[] = []
+  while (cards.length < count && deck.length > 0) {
+    const drawn = pickWeighted(rng, deck, ({ weight }) => weight)
+    const { spec, options } = drawn.value
+    cards.push({ spec, options })
+    rng = drawn.rng
+    deck = deck.filter((card) => card.spec !== spec)
+  }
+  return { value: cards, rng }
+}
+
+/** Płytki z teleportem, w kolejności odkrywania. */
+export const portalsOf = (tiles: Tiles): Tile[] => Object.values(tiles).filter((tile) => tile.portal !== null)
+
+/** Teleport działa dopiero, gdy ma dokąd prowadzić. */
+export const portalsAwake = (tiles: Tiles): boolean => portalsOf(tiles).length > 1
+
+/** Czy pole jest w zasięgu światła, które Szamanka wzbudziła na polu `glow`. */
+export const inGlow = (glow: Cell | null, { x, y }: Cell): boolean =>
+  glow !== null && Math.max(Math.abs(x - glow.x), Math.abs(y - glow.y)) <= GLOW_REACH
+
+/** Ile płytek (idąc przejściami) dzieli pole od najbliższego światła; 0 = pole jest oświetlone. */
+export function distanceToLight(tiles: Tiles, from: Cell, glow: Cell | null): number {
   const steps = new Map<string, number>([[cellKey(from), 0]])
   const queue: Cell[] = [from]
   for (const cell of queue) {
     const step = steps.get(cellKey(cell))!
-    if (tileAt(tiles, cell)?.lit) return step
+    if (tileAt(tiles, cell)?.lit || inGlow(glow, cell)) return step
     for (const dir of DIRS) {
       const next = neighbour(cell, dir)
       if (steps.has(cellKey(next)) || passageAt(tiles, cell, dir) !== 'open') continue
@@ -125,6 +170,35 @@ export function distanceToLight(tiles: Tiles, from: Cell): number {
   return steps.size
 }
 
+/**
+ * Drogi, którymi potwór może pójść z pola `from`: najwyżej `most` kroków, bez zawracania,
+ * tylko po odkrytych polach bez pochodni, skrzyni i innego potwora. Pole ze stojącym
+ * graczem kończy drogę (będzie walka), a przez pole z leżącym można tylko przejść.
+ */
+export function prowlPaths(tiles: Tiles, from: Cell, most: number, standing: ReadonlySet<string>, lying: ReadonlySet<string>): Cell[][] {
+  const out: Cell[][] = []
+  const walk = (path: readonly Cell[]) => {
+    const here = path[path.length - 1]
+    for (const dir of DIRS) {
+      const next = neighbour(here, dir)
+      if (passageAt(tiles, here, dir) !== 'open' || path.some((cell) => sameCell(cell, next))) continue
+      const tile = tileAt(tiles, next)!
+      if (tile.lit || tile.monster || tile.chest || !tile.visited) continue
+      const longer = [...path, next]
+      const key = cellKey(next)
+      if (!lying.has(key)) out.push(longer)
+      if (!standing.has(key) && longer.length <= most) walk(longer)
+    }
+  }
+  walk([{ x: from.x, y: from.y }])
+  return out
+}
+
+/** Czy z pola `cell` da się w `steps` krokach wyczołgać tam, gdzie nie ma potwora? */
+export const canCrawlOut = (tiles: Tiles, cell: Cell, steps: number): boolean =>
+  !tileAt(tiles, cell)!.monster ||
+  (steps > 0 && DIRS.some((dir) => passageAt(tiles, cell, dir) === 'open' && canCrawlOut(tiles, neighbour(cell, dir), steps - 1)))
+
 /** Najkrótsza droga na najbliższe pole bez potwora, licząc od pola `from`. */
 export function pathToSafety(tiles: Tiles, from: Cell, preferred: Dir): Cell[] {
   const order = [preferred, ...DIRS.filter((dir) => dir !== preferred)]
@@ -132,7 +206,7 @@ export function pathToSafety(tiles: Tiles, from: Cell, preferred: Dir): Cell[] {
   const queue: Cell[] = [from]
   for (let i = 0; i < queue.length; i++) {
     const cell = queue[i]
-    if (i > 0 && !tileAt(tiles, cell)?.rat) {
+    if (i > 0 && !tileAt(tiles, cell)?.monster) {
       const path = [cell]
       for (let prev = cameFrom.get(cellKey(cell)); prev; prev = cameFrom.get(cellKey(prev))) path.unshift(prev)
       return path

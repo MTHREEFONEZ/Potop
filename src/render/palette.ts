@@ -27,6 +27,7 @@ export const HEX = {
   blueLight: '#639bff',
   navy: '#3f3f74',
   purple: '#76428a',
+  teal: '#34bd98',
 } as const
 
 export type ColorName = keyof typeof HEX

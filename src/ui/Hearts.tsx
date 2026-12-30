@@ -1,12 +1,13 @@
-import type { PixelBuffer } from '../render/spray.ts'
-import { drawHeart } from './icons.ts'
-import { PixelCanvas } from './PixelCanvas.tsx'
+import { drawIcon, HEARTS } from './icons.ts'
+import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
 
-const full = (b: PixelBuffer) => drawHeart(b, true)
-const empty = (b: PixelBuffer) => drawHeart(b, false)
+const PAINT: Record<keyof typeof HEARTS, { full: Paint; empty: Paint }> = {
+  large: { full: drawIcon(HEARTS.large.full), empty: drawIcon(HEARTS.large.empty) },
+  small: { full: drawIcon(HEARTS.small.full), empty: drawIcon(HEARTS.small.empty) },
+}
 
 interface Props {
-  size: readonly [number, number]
+  size: keyof typeof HEARTS
   hp: number
   max: number
   /** Ile serc właśnie przepadło: pękają na oczach gracza. */
@@ -14,7 +15,9 @@ interface Props {
 }
 
 /** Rząd serc. Utracone serce odpada na wierzchu pustego, więc rząd nie zmienia rozmiaru. */
-export function Hearts({ size: [width, height], hp, max, lost }: Props) {
+export function Hearts({ size, hp, max, lost }: Props) {
+  const { width, height } = HEARTS[size]
+  const { full, empty } = PAINT[size]
   return (
     <div className="row">
       {Array.from({ length: max }, (_, i) => (

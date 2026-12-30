@@ -1,230 +1,437 @@
-import { cellKey, DIRS, exitsFor, neighbour, passageAt } from '../game/dungeon.ts'
-import { currentPlayer } from '../game/reducer.ts'
-import type { Cell, Dir, GameState, Tile, Tiles, TileSpec } from '../game/types.ts'
-import { CORRIDOR, DOOR, geometryOf, ROOM } from './geometry.ts'
-import { C, PLAYER_LOOKS, tones, type Color } from './palette.ts'
-import { Brush, hash2, type Ink, type PixelBuffer } from './spray.ts'
+import { DURATION } from '../game/config.ts'
+import { cellKey, DIRS, inGlow, joinAt, neighbour, passageAt, portalsAwake, sameCell, tileAt, turnDir } from '../game/dungeon.ts'
+import { currentPlayer, isWeapon, plannedTile } from '../game/reducer.ts'
+import type { Cell, Dir, GameState, MonsterKind, Phase, Tile, Tiles } from '../game/types.ts'
+import { bitmap, drawBitmap, drawCentered, enlarge, recolor, rotate, type Bitmap } from './bitmap.ts'
+import { C, pack, PLAYER_LOOKS, type Color } from './palette.ts'
+import { hash2, type PixelBuffer } from './spray.ts'
 
-/** Linia sprayem na płaskim rysunku. */
-export function sprayLine(buffer: PixelBuffer, ax: number, ay: number, bx: number, by: number, color: Color, seed: number): void {
-  const count = Math.ceil(Math.hypot(bx - ax, by - ay) * 1.15)
-  for (let i = 0; i <= count; i++) {
-    const t = count ? i / count : 0
-    const noise = hash2(i, seed)
-    if (noise < 0.14) continue
-    const jx = hash2(i, seed + 9) < 0.16 ? 1 : 0
-    const jy = hash2(i, seed + 19) < 0.16 ? 1 : 0
-    buffer.set(Math.round(ax + (bx - ax) * t) + jx, Math.round(ay + (by - ay) * t) + jy, color)
+// Plany z lotu ptaka: mapa i podgląd nowej płytki. Każda płytka to wyraźny kwadrat z równych pikseli.
+
+interface TileColors {
+  floor: Color
+  /** Fugi między płytami podłogi (widać je na większych płytkach). */
+  seam: Color
+  wall: Color
+  /** Lita skała wokół korytarza. */
+  rock: Color
+}
+
+const colors = (floor: string, seam: string, wall: string, rock: string): TileColors => ({
+  floor: pack(floor),
+  seam: pack(seam),
+  wall: pack(wall),
+  rock: pack(rock),
+})
+
+const LIT = colors('#c98f58', '#a5703f', '#6abe30', '#33251f')
+const DARK = colors('#3d2631', '#2c1b26', '#39522a', '#15111a')
+const WINDY = colors('#2f3d60', '#232e4a', '#4a6884', '#15111a')
+/** Płytki, które Szamanka oświetliła na tę turę. */
+const GLOW = colors('#4f9f98', '#357a75', '#9ff2dc', '#142a2d')
+const CARD = colors('#8f563b', '#663931', '#99e550', '#1b2016')
+/** Teleport w ścianie: działający i uśpiony. */
+const RIFT = { awake: [pack('#5fe0b8'), pack('#e8fff0')], asleep: [pack('#0f5c52'), pack('#1f9a82')] } as const
+
+/** Połowa szerokości przejścia na płytce o danym boku. */
+const laneOf = (side: number): number => Math.max(1, Math.round(side * 0.15))
+
+type Plan = Pick<Tile, 'kind' | 'exits' | 'portal'>
+
+/** Rysuje płytkę z lewym górnym rogiem w (left, top). Bok musi być nieparzysty. */
+function drawTile(buffer: PixelBuffer, tile: Plan, left: number, top: number, side: number, ink: TileColors, awake = false): void {
+  const middle = (side - 1) / 2
+  const lane = laneOf(side)
+  const thick = side >= 21 ? 2 : 1
+  const room = tile.kind === 'chamber' ? middle - thick : lane
+  const slab = side >= 40 ? 8 : side >= 15 ? 4 : 0
+  const isFloor = (dx: number, dy: number): boolean => {
+    if (Math.abs(dx) > middle || Math.abs(dy) > middle) return false
+    if (Math.abs(dx) <= room && Math.abs(dy) <= room) return true
+    if (Math.abs(dx) <= lane) return tile.exits[dy < 0 ? 0 : 2]
+    return Math.abs(dy) <= lane && tile.exits[dx > 0 ? 1 : 3]
+  }
+  const nearFloor = (dx: number, dy: number): boolean => {
+    for (let y = -thick; y <= thick; y++) for (let x = -thick; x <= thick; x++) if (isFloor(dx + x, dy + y)) return true
+    return false
+  }
+  for (let dy = -middle; dy <= middle; dy++) {
+    for (let dx = -middle; dx <= middle; dx++) {
+      let color = ink.rock
+      if (isFloor(dx, dy)) {
+        const row = Math.floor((dy + middle) / slab)
+        const seam = slab > 0 && ((dy + middle) % slab === 0 || (dx + middle + (row % 2) * (slab / 2)) % slab === 0)
+        color = seam ? ink.seam : ink.floor
+      } else if (nearFloor(dx, dy)) color = ink.wall
+      buffer.set(left + middle + dx, top + middle + dy, color)
+    }
+  }
+  if (tile.portal === null) return
+  // Teleport świeci we wnęce muru.
+  const step = neighbour(ORIGIN, tile.portal)
+  const [glow, core] = RIFT[awake ? 'awake' : 'asleep']
+  for (let deep = room; deep <= middle; deep++) {
+    for (let across = -lane; across <= lane; across++) {
+      const x = step.x * deep + (step.x === 0 ? across : 0)
+      const y = step.y * deep + (step.y === 0 ? across : 0)
+      buffer.set(left + middle + x, top + middle + y, Math.abs(across) < lane / 2 && deep < middle ? core : glow)
+    }
   }
 }
 
-const EARTH = tones(9, '#1e1213', '#4a2c26', '#734530', '#9c6a44')
-const LIT_EARTH = tones(9, '#5b3a24', '#a06c3c', '#d9a066', '#f3cf96')
-const HEDGE: Ink = { ramp: tones(7, '#1f3a18', '#3f6f27', '#6abe30', '#b2ee6a'), edge: tones(2, '#0d1a0b', '#0d1a0b')[0], grain: 1.4 }
-const ENTRY: Ink = { ramp: tones(6, '#b98a1c', '#fbf236', '#fffbd0'), edge: C.black, grain: 0.5 }
-const EXIT: Ink = { ramp: tones(6, '#3f7a24', '#99e550', '#e2ffc0'), edge: C.black, grain: 0.5 }
+const ORIGIN: Cell = { x: 0, y: 0 }
 
-/** Podgląd płytki na karcie wyboru: widok z góry, gracz wchodzi od dołu. */
-export function drawTileCard(buffer: PixelBuffer, spec: TileSpec): void {
-  const at: Cell = { x: 1000, y: 1000 }
-  const tile: Tile = {
-    ...at,
-    kind: spec.kind,
-    exits: exitsFor(spec.shape, 0),
-    lit: false,
-    windy: false,
-    visited: true,
-    rat: null,
-    chest: null,
-    items: [],
-  }
-  const tiles: Tiles = { [cellKey(at)]: tile }
-  const { walls } = geometryOf(tiles, tile)
-  const size = Math.min(buffer.width, buffer.height) * 0.9
-  const midX = buffer.width / 2
-  const midY = buffer.height / 2
+const ENTRY_ARROW = bitmap('...kkk...', '..kkYkk..', '.kkYYYkk.', 'kkYYYYYkk', 'kYYYYYYYk', 'kkkYYYkkk', '..kYYYk..', '..kYyYk..', '..kyyyk..', '..kkkkk..')
 
-  const room = spec.kind === 'chamber' ? ROOM : CORRIDOR
-  const lane = spec.kind === 'chamber' ? DOOR : CORRIDOR
-  for (let y = 0; y < buffer.height; y++) {
-    for (let x = 0; x < buffer.width; x++) {
-      const dx = (x + 0.5 - midX) / size
-      const dy = (y + 0.5 - midY) / size
-      const ax = Math.abs(dx)
-      const ay = Math.abs(dy)
-      if (ax > 0.5 || ay > 0.5) continue
-      const inRoom = ax < room && ay < room
-      const inLane = (ax < lane && tile.exits[dy < 0 ? 0 : 2]) || (ay < lane && tile.exits[dx > 0 ? 1 : 3])
-      if (!inRoom && !inLane) continue
-      // Płyty podłogi: każda ma swój odcień, a między nimi biegną ciemne fugi.
-      const row = Math.floor((dy + 0.5) * 9)
-      const u = (dx + 0.5) * 7 + (row % 2) * 0.5
-      const seam = Math.min(u - Math.floor(u), (dy + 0.5) * 9 - row) < 0.14
-      const level = 0.3 + hash2(Math.floor(u) + row * 31, 64) * 0.34 + (hash2(x + y * 97, 61) - 0.5) * 0.24 + (0.5 - Math.max(ax, ay)) * 0.3
-      buffer.set(x, y, EARTH[Math.max(0, Math.min(8, Math.floor((seam ? level * 0.45 : level) * 9)))])
+/** Znaki na granicach nowej płytki: droga w nieznane, połączenie i zawał. */
+export const JOIN_MARKS = {
+  road: bitmap('....k....', '...kGk...', '..kGGGk..', '.kGGGGGk.', 'kGGGGGGGk', 'kkkkkkkkk'),
+  link: bitmap('....k....', '...kCk...', '..kCCCk..', '.kCCCCCk.', '.kkCCCkk.', '.kkCCCkk.', '.kCCCCCk.', '..kCCCk..', '...kCk...', '....k....'),
+  blocked: bitmap('.kk...kk.', 'kRRk.kRRk', 'kRRRkRRRk', '.kRRRRRk.', '..kRRRk..', '.kRRRRRk.', 'kRRRkRRRk', 'kRRk.kRRk', '.kk...kk.'),
+} as const
+
+type Choosing = Extract<Phase, { name: 'choose' }>
+
+/** Bok płytki razem z odstępem na podglądzie i bok całego podglądu: trzy na trzy płytki. */
+const NEAR_CELL = 40
+export const NEARBY_SIZE = NEAR_CELL * 3 + 1
+
+/**
+ * Nowa płytka i osiem pól wokół niej, widziane w stronę marszu: gracz stoi na
+ * dole i patrzy w górę.
+ */
+export function drawPlacement(buffer: PixelBuffer, state: GameState, phase: Choosing): void {
+  const { target, dir: heading } = phase
+  const tiles: Tiles = { ...state.tiles, [cellKey(target)]: plannedTile(phase) }
+  const awake = portalsAwake(tiles)
+  const side = NEAR_CELL - 1
+  const middle = (side - 1) / 2
+  const [ahead, right] = [neighbour(ORIGIN, heading), neighbour(ORIGIN, turnDir(heading, 1))]
+  for (let row = -1; row <= 1; row++) {
+    for (let column = -1; column <= 1; column++) {
+      const cell = { x: target.x + right.x * column - ahead.x * row, y: target.y + right.y * column - ahead.y * row }
+      const left = 1 + (column + 1) * NEAR_CELL
+      const top = 1 + (row + 1) * NEAR_CELL
+      const tile = tileAt(tiles, cell)
+      if (!tile) {
+        drawUnknown(buffer, left, top, side)
+        continue
+      }
+      const fresh = row === 0 && column === 0
+      const ink = fresh ? CARD : inkOf(tile, state.glow)
+      const turned: Plan = {
+        kind: tile.kind,
+        exits: [tile.exits[heading], tile.exits[turnDir(heading, 1)], tile.exits[turnDir(heading, 2)], tile.exits[turnDir(heading, 3)]],
+        portal: tile.portal === null ? null : turnDir(tile.portal, -heading),
+      }
+      const midX = left + middle
+      const midY = top + middle
+      drawTile(buffer, turned, left, top, side, ink, awake)
+      if (sameCell(tile, ORIGIN)) drawCircle(buffer, midX, midY, side)
+      if (!fresh) drawGaps(buffer, tiles, tile, heading, midX, midY, side, ink)
+      const mark = marksOf(tile, LARGE) ?? placeOf(tile, LARGE)
+      const own = sameCell(cell, currentPlayer(state).cell)
+      if (tile.windy) drawBitmap(buffer, enlarge(LARGE.wind), left + 3, top + 3)
+      if (own) drawCentered(buffer, enlarge(PLAYER_MARKS[state.current].large.facing[0]), midX + 0.5 - (mark ? 7 : 0), midY + 2.5)
+      if (mark) drawCentered(buffer, enlarge(mark), midX + 0.5 + (own ? 8 : 0), midY + 0.5 + (own ? 5 : 0))
     }
   }
-  const b = new Brush(buffer, { x: midX, y: midY, scale: size, seed: 7 })
-  for (const wall of walls) {
-    b.line(wall.ax - at.x, at.y - wall.ay, wall.bx - at.x, at.y - wall.by, 0.021, 0.021, HEDGE, 0.6)
-  }
-
-  // Żółta strzałka pokazuje, którędy wchodzi gracz, a zielone groty – wyjścia.
-  const arrow = new Brush(buffer, { x: midX, y: midY, scale: size, seed: 7 })
-  arrow.rect(-0.03, -0.46, 0.03, -0.34, ENTRY, 0.2)
-  arrow.poly([[-0.095, -0.35], [0.095, -0.35], [0, -0.23]], ENTRY, 0.2)
+  // Na wierzchu: jak nowa płytka łączy się z każdym z czterech sąsiadów.
+  const middleOfAll = (NEARBY_SIZE - 1) / 2
   for (const dir of DIRS) {
-    if (dir === 2 || !tile.exits[dir]) continue
-    new Brush(buffer, { x: midX, y: midY, scale: size, seed: 7, turn: (-dir * Math.PI) / 2 }).poly([[-0.085, 0.37], [0.085, 0.37], [0, 0.48]], EXIT, 0.2)
+    const join = joinAt(tiles, target, turnDir(dir, heading))
+    const step = neighbour(ORIGIN, dir)
+    const reach = join === 'road' ? middle - 3 : middle + 1
+    if (dir === 2) drawCentered(buffer, ENTRY_ARROW, middleOfAll + 0.5, middleOfAll + middle + 1.5)
+    else if (join !== 'wall') drawCentered(buffer, rotate(JOIN_MARKS[join], dir), middleOfAll + 0.5 + step.x * reach, middleOfAll + 0.5 + step.y * reach)
   }
+}
+
+/** Nieodkryte pole: rzadkie kropki w mroku. */
+function drawUnknown(buffer: PixelBuffer, left: number, top: number, side: number): void {
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) if (hash2(left + x, top + y) < 0.05) buffer.set(left + x, top + y, DARK.seam)
+  }
+}
+
+interface MarkSet {
+  monsters: Record<MonsterKind, Bitmap>
+  chest: Bitmap
+  key: Bitmap
+  weapon: Bitmap
+  wind: Bitmap
+  heart: Bitmap
+  portal: Bitmap
+  /** Gracz patrzący na północ i gracz leżący na ziemi; biel zastąpi kolor płaszcza. */
+  player: Bitmap
+  fallen: Bitmap
+}
+
+const SMALL_SKULL = ['.III.', 'IkIkI', 'IIIII', '.III.', '.I.I.']
+const LARGE_SKULL = ['..kkkkk..', '.kIIIIIk.', 'kIIIIIIIk', 'kIkkIkkIk', 'kIkkIkkIk', 'kIIIkIIIk', '.kIIIIIk.', '.kIkIkIk.', '..kkkkk..']
+const tint = (rows: readonly string[], from: string, to: string): string[] => rows.map((row) => row.replaceAll(from, to))
+
+const SMALL: MarkSet = {
+  monsters: {
+    rat: bitmap('P...P', 'RRRRR', 'RkRkR', '.RRR.', '..P..'),
+    keeper: bitmap('VVVVV', ...tint(SMALL_SKULL.slice(1, 4), 'I', 'Y'), '.Y.Y.'),
+    swordsman: bitmap(...tint(SMALL_SKULL, 'I', 'w')),
+    axeman: bitmap('R...R', ...tint(SMALL_SKULL.slice(1), 'I', 'O')),
+  },
+  chest: bitmap('.....', 'BBBBB', 'yyYyy', 'BBYBB', 'BBBBB'),
+  key: bitmap('.YYY.', '.Y.Y.', '.YYY.', '..Y..', '..YY.'),
+  weapon: bitmap('....w', '...w.', 'y.w..', '.y...', 'B.y..'),
+  wind: bitmap('CCC', '..C'),
+  heart: bitmap('.R.R.', 'RPRRR', 'RRRRr', '.RRr.', '..r..'),
+  portal: bitmap('.TTT.', 'Tt.tT', 'T.w.T', 'Tt.tT', '.TTT.'),
+  player: bitmap('..k..', '.kwk.', 'kwwwk', 'wwwww', 'kwkwk'),
+  fallen: bitmap('kkkkk', 'wwwww', 'kkkkk'),
+}
+
+const LARGE: MarkSet = {
+  monsters: {
+    rat: bitmap('kk.....kk', 'kPkkkkkPk', 'kRRRRRRRk', 'kRkRRRkRk', 'kRRRRRRRk', '.kRRRRRk.', '..kRRRk..', '...kPk...', '....k....'),
+    keeper: bitmap('.kkkkkkk.', 'kVVVVVVVk', 'kVkkkkkVk', 'kVIkIkIVk', 'kVIIIIIVk', 'kVkIkIkVk', 'kVkkkkYYk', 'kVVkkYkYk', '.kkk.kYYk'),
+    swordsman: bitmap(...LARGE_SKULL),
+    axeman: bitmap('kRk...kRk', 'kRkkkkkRk', 'kIIIIIIIk', 'kIRRIRRIk', 'kIRRIRRIk', 'kIIIkIIIk', '.kIIIIIk.', '.kIkIkIk.', '..kkkkk..'),
+  },
+  chest: bitmap('.kkkkkkk.', 'kBBBBBBBk', 'kBBBBBBBk', 'kyyyYyyyk', 'kbbbYbbbk', 'kbbbbbbbk', 'kbbbbbbbk', 'kkkkkkkkk'),
+  key: bitmap('.kkkkk.', 'kYYYYYk', 'kYkkkYk', 'kYYYYYk', '.kkYkk.', '..kYkk.', '..kYYYk', '..kYkk.', '..kYYYk'),
+  weapon: bitmap('......kkk', '.....kwwk', '....kwwk.', 'kk.kwwk..', 'kykwwk...', '.kywk....', '.kyyk....', 'kBkkyk...', 'kk..kk...'),
+  wind: bitmap('CCCCC.', '.....C', '.CCCC.', 'CCC...', '...C..'),
+  heart: bitmap('.kkk.kkk.', 'kPPRkRRRk', 'kPRRRRRRk', 'kRRRRRRrk', '.kRRRRrk.', '..kRRrk..', '...krk...', '....k....'),
+  portal: bitmap('..TTTTt..', '.TthhhtT.', 'Tthkkkhtt', 'ThktTthkT', 'ThkTwTkhT', 'TkhtTtkhT', 'tthkkkhtT', '.TthhhtT.', '..tTTTT..'),
+  player: bitmap('....k....', '...kwk...', '...kwk...', '..kwwwk..', '..kwwwk..', '.kwwwwwk.', '.kwwkwwk.', 'kwwk.kwwk', 'kkk...kkk'),
+  fallen: bitmap('.kkkkkkk.', 'kwwwwwwwk', 'kwwwwwwwk', '.kkkkkkk.'),
 }
 
 export interface MapView {
-  /** Bok płytki w pikselach (nieparzysty). */
+  /** Bok płytki razem z odstępem, w pikselach (parzysty). */
   cell: number
   center: Cell
   /** Czas w sekundach – miga nim znacznik aktywnego gracza. */
   time: number
 }
 
-/** Od tego boku płytka ma dość miejsca na rysunki zamiast kropek. */
-const ROOMY = 11
+/** Ponumerowane pola, z których gracz wybiera jedno. */
+export interface MapChoice {
+  cells: readonly Cell[]
+  chosen: number
+}
+
+const inkOf = (tile: Tile, glow: Cell | null): TileColors => (tile.lit ? LIT : inGlow(glow, tile) ? GLOW : tile.windy ? WINDY : DARK)
+
+/** Najważniejsza rzecz na płytce: potwór, skrzynia albo to, co leży na ziemi. */
+function marksOf(tile: Tile, marks: MarkSet): Bitmap | null {
+  if (tile.monster) return marks.monsters[tile.monster.kind]
+  if (tile.chest) return marks.chest
+  if (tile.items.length > 0) return tile.items.some(isWeapon) ? marks.weapon : marks.key
+  return null
+}
+
+/** Czym jest sama płytka: miejscem uzdrowienia albo teleportem. */
+const placeOf = (tile: Tile, marks: MarkSet): Bitmap | null => (tile.healing ? marks.heart : tile.portal !== null ? marks.portal : null)
+
+/** Szczeliny między płytkami: przejście je zamyka, zawał jest szary, a nieznane wejście świeci. */
+function drawGaps(buffer: PixelBuffer, tiles: Tiles, tile: Tile, heading: Dir, midX: number, midY: number, side: number, ink: TileColors): void {
+  const middle = (side - 1) / 2
+  const lane = laneOf(side)
+  for (const dir of DIRS) {
+    const passage = passageAt(tiles, tile, turnDir(dir, heading))
+    if (passage === 'wall') continue
+    const step = neighbour(ORIGIN, dir)
+    const reach = passage === 'rubble' ? middle : middle + 1
+    for (let across = -lane; across <= lane; across++) {
+      const x = midX + step.x * reach + (step.x === 0 ? across : 0)
+      const y = midY + step.y * reach + (step.y === 0 ? across : 0)
+      buffer.set(x, y, passage === 'open' ? ink.seam : passage === 'rubble' ? C.grey : C.pale)
+    }
+  }
+}
+
+/** Od tego boku płytka ma dość miejsca na większe znaczki. */
+const ROOMY = 16
 
 /** Mapa lochu z lotu ptaka. */
-export function drawMap(buffer: PixelBuffer, state: GameState, view: MapView): void {
+export function drawMap(buffer: PixelBuffer, state: GameState, view: MapView, choice?: MapChoice): void {
   const { cell, center, time } = view
-  const middle = (cell - 1) / 2
-  const lane = cell >= 9 ? Math.max(1, Math.floor(middle * 0.3)) : 0
+  const side = cell - 1
+  const middle = (side - 1) / 2
+  const marks = cell >= ROOMY ? LARGE : SMALL
   const originX = Math.floor(buffer.width / 2) - middle
   const originY = Math.floor(buffer.height / 2) - middle
-  const left = (tile: Cell) => originX + (tile.x - center.x) * cell
-  const top = (tile: Cell) => originY + (tile.y - center.y) * cell
+  const awake = portalsAwake(state.tiles)
+  const moves = state.phase.name === 'prowl' ? state.phase.moves : []
+  const away = new Set(moves.map(({ path }) => cellKey(path[0])))
+  buffer.clear()
 
-  buffer.clear(C.black)
-
+  const occupied = new Set(state.players.map((player) => cellKey(player.cell)))
   for (const tile of Object.values(state.tiles)) {
-    const x0 = left(tile)
-    const y0 = top(tile)
-    if (x0 + cell < 0 || y0 + cell < 0 || x0 > buffer.width || y0 > buffer.height) continue
-    const room = tile.kind === 'chamber' ? middle - 1 : lane
-    const inside = (dx: number, dy: number): boolean => {
-      if (Math.abs(dx) <= room && Math.abs(dy) <= room) return true
-      if (Math.abs(dx) <= lane && Math.abs(dy) <= middle) return tile.exits[dy < 0 ? 0 : 2]
-      if (Math.abs(dy) <= lane && Math.abs(dx) <= middle) return tile.exits[dx > 0 ? 1 : 3]
-      return false
-    }
-    const start = tile.x === 0 && tile.y === 0
-    for (let dy = -middle; dy <= middle; dy++) {
-      for (let dx = -middle; dx <= middle; dx++) {
-        const x = x0 + middle + dx
-        const y = y0 + middle + dy
-        if (inside(dx, dy)) {
-          const grain = hash2(x0 * 31 + dx, y0 * 17 + dy)
-          const ramp = tile.lit ? LIT_EARTH : EARTH
-          buffer.set(x, y, ramp[2 + Math.floor(grain * 3)])
-          // Czerwony krąg na płytce startowej.
-          const r = Math.hypot(dx, dy) / cell
-          if (start && cell >= ROOMY && r > 0.24 && r < 0.33) buffer.set(x, y, grain < 0.8 ? C.red : C.rose)
-        } else if (inside(dx - 1, dy) || inside(dx + 1, dy) || inside(dx, dy - 1) || inside(dx, dy + 1)) {
-          buffer.set(x, y, hash2(x, y) < 0.3 ? C.greenDark : C.green)
-        }
-      }
-    }
-    for (const dir of DIRS) {
-      const passage = passageAt(state.tiles, tile, dir)
-      if (passage !== 'rubble' && passage !== 'dark') continue
-      const step = neighbour({ x: 0, y: 0 }, dir)
-      for (let side = -lane; side <= lane; side++) {
-        const x = x0 + middle + step.x * middle + (step.x === 0 ? side : 0)
-        const y = y0 + middle + step.y * middle + (step.y === 0 ? side : 0)
-        // Szary = zawał, kropka = nieodkryta droga.
-        if (passage === 'rubble') buffer.set(x, y, C.greyMid)
-        else if (side === 0 || (cell >= 15 && Math.abs(side) === 1)) buffer.set(x, y, C.steel)
-      }
-    }
-    if (cell >= ROOMY) drawMarks(buffer, tile, x0 + middle + 0.5, y0 + middle + 0.5, cell / 11)
-    else drawDots(buffer, tile, x0 + middle, y0 + middle)
+    const left = originX + (tile.x - center.x) * cell
+    const top = originY + (tile.y - center.y) * cell
+    if (left + cell < 0 || top + cell < 0 || left > buffer.width || top > buffer.height) continue
+    const midX = left + middle
+    const midY = top + middle
+    const ink = inkOf(tile, state.glow)
+    drawTile(buffer, tile, left, top, side, ink, awake)
+    if (sameCell(tile, ORIGIN)) drawCircle(buffer, midX, midY, side)
+    drawGaps(buffer, state.tiles, tile, 0, midX, midY, side, ink)
+
+    // Gdy na płytce stoi gracz, znaczki ustępują mu miejsca.
+    const taken = occupied.has(cellKey(tile))
+    const shift = taken ? Math.round(side / 5) : 0
+    const mark = marksOf(away.has(cellKey(tile)) ? { ...tile, monster: null } : tile, marks)
+    const place = placeOf(tile, marks)
+    if (tile.windy) drawBitmap(buffer, marks.wind, left + 2, top + 2)
+    if (mark) drawCentered(buffer, mark, midX + 0.5 + shift, midY + 0.5 + shift)
+    else if (place && !taken) drawCentered(buffer, place, midX + 0.5, midY + 0.5)
+    if (taken && tile.healing && cell >= ROOMY) drawBitmap(buffer, SMALL.heart, left + side - 8, top + 3)
   }
 
-  const shared = cellKey(state.players[0].cell) === cellKey(state.players[1].cell)
-  state.players.forEach((player, index) => {
-    const active = index === state.current
-    if (active && time % 0.8 > 0.6) return
-    const look = PLAYER_LOOKS[index]
-    const shift = shared && cell >= 9 ? Math.round(cell / 4) * (index === 0 ? -1 : 1) : 0
-    const x = left(player.cell) + middle + shift
-    const y = top(player.cell) + middle
-    if (cell >= ROOMY) drawArrow(buffer, x + 0.5, y + 0.5, cell / 11, player.dir, look.cloth, player.downed)
-    else for (let dy = 0; dy < (cell >= 7 ? 2 : 1); dy++) for (let dx = 0; dx < (cell >= 7 ? 2 : 1); dx++) buffer.set(x + dx, y + dy, look.light)
+  const [one, two] = state.players
+  const shared = cellKey(one.cell) === cellKey(two.cell)
+  // Aktywny gracz jest zawsze na wierzchu.
+  for (const index of state.current === 0 ? [1, 0] : [0, 1]) {
+    const player = state.players[index]
+    if (index === state.current && time % 1.6 > 1.44) continue
+    const crowded = !shared && hasMark(state, player.cell)
+    const shift = Math.round(side / 5)
+    const offX = shared ? (index === 0 ? -shift : shift) : crowded ? -shift : 0
+    const x = originX + (player.cell.x - center.x) * cell + middle + offX
+    const y = originY + (player.cell.y - center.y) * cell + middle + (crowded ? -shift : 0)
+    const art = PLAYER_MARKS[index][cell >= ROOMY ? 'large' : 'small']
+    drawCentered(buffer, player.downed ? art.fallen : art.facing[player.dir], x + 0.5, y + 0.5)
+  }
+
+  // Potwory w drodze: najpierw miga pole, z którego ruszają, a potem idą krok po kroku.
+  const at = (point: Cell): readonly [number, number] => [originX + (point.x - center.x) * cell, originY + (point.y - center.y) * cell]
+  const walked = Math.max(0, time * 1000 - DURATION.prowlIntro) / DURATION.prowlStep
+  for (const { monster, path } of moves) {
+    const last = path.length - 1
+    const step = Math.min(last, Math.floor(walked))
+    const next = path[Math.min(last, step + 1)]
+    const t = Math.min(1, (walked - step) * 1.4)
+    for (let i = 0; i < last && i <= step; i++) {
+      const [left, top] = at(path[i])
+      if (i < step || t > 0.5) buffer.set(Math.round(left + middle), Math.round(top + middle), C.rose)
+    }
+    const [left, top] = at({ x: path[step].x + (next.x - path[step].x) * t, y: path[step].y + (next.y - path[step].y) * t })
+    if (walked === 0 && time % 0.3 < 0.18) drawOutline(buffer, left - 1, top - 1, side + 2, C.rose)
+    drawCentered(buffer, marks.monsters[monster.kind], Math.round(left + middle) + 0.5, Math.round(top + middle) + 0.5)
+  }
+
+  choice?.cells.forEach((target, index) => {
+    const left = originX + (target.x - center.x) * cell
+    const top = originY + (target.y - center.y) * cell
+    const chosen = index === choice.chosen
+    if (chosen && time % 0.6 < 0.42) drawOutline(buffer, left - 2, top - 2, side + 4, C.yellow)
+    drawNumber(buffer, index + 1, left + side + 2, top - 3, chosen ? C.black : C.white, chosen ? C.yellow : C.black)
   })
 }
 
-const SNOUT: Ink = { ramp: tones(5, '#a53a47', '#d95763', '#ffb0a8'), grain: 0.4 }
-const PLANK: Ink = { ramp: tones(4, '#8a5a2c', '#c98a48'), grain: 0.4 }
-const BRASS: Ink = { ramp: tones(4, '#dba425', '#fbf236'), grain: 0.3 }
-const DARK: Ink = { ramp: [C.black] }
-const BREEZE: Ink = { ramp: tones(3, '#9fb8dc', '#e6f0ff') }
-
-/** Znaczki na płytce; płytka ma tu bok 11 jednostek. */
-function drawMarks(buffer: PixelBuffer, tile: Tile, x: number, y: number, scale: number): void {
-  const b = new Brush(buffer, { x, y, scale, seed: 5 })
-  if (tile.windy) {
-    // Trzy smugi wiatru w rogu komnaty.
-    for (const [row, long] of [[0, 3.2], [1, 4.2], [2, 2.6]]) b.line(-4, 3.8 - row * 1.3, -4 + long, 3.8 - row * 1.3, 0.3, 0.24, BREEZE, 0.1)
+/** Pole mapy pod punktem (x, y) płótna. */
+export function mapCellAt({ cell, center }: Omit<MapView, 'time'>, width: number, height: number, x: number, y: number): Cell {
+  const middle = (cell - 2) / 2
+  return {
+    x: center.x + Math.floor((x - Math.floor(width / 2) + middle) / cell),
+    y: center.y + Math.floor((y - Math.floor(height / 2) + middle) / cell),
   }
-  if (tile.rat) {
-    // Najpierw czarny obrys, potem pyszczek z uszami.
-    for (const [ink, grow] of [[DARK, 0.8], [SNOUT, 0]] as const) {
-      for (const s of [-1, 1]) b.ellipse(s * 1.9, 2, 1.3 + grow, 1.3 + grow, ink, 0.1)
-      b.poly([[-2.7 - grow, 1.6 + grow], [2.7 + grow, 1.6 + grow], [0, -3 - grow * 1.6]], ink, 0.1)
+}
+
+/** Gruba na dwa piksele ramka. */
+function drawOutline(buffer: PixelBuffer, left: number, top: number, side: number, color: Color): void {
+  for (let i = 0; i < side; i++) {
+    for (const edge of [0, 1, side - 2, side - 1]) {
+      buffer.set(left + i, top + edge, color)
+      buffer.set(left + edge, top + i, color)
     }
-    for (const s of [-1, 1]) b.ellipse(s * 0.95, 0.4, 0.45, 0.45, DARK, 0.05)
-  }
-  if (tile.chest) {
-    b.rect(-3.6, -2.8, 3.6, 3, DARK, 0.1)
-    b.rect(-2.8, -2, 2.8, 0.6, PLANK, 0.1)
-    b.rect(-2.8, 1.1, 2.8, 2.3, PLANK, 0.1, 0.25)
-    b.rect(-0.8, -0.8, 0.8, 1.4, BRASS, 0.1)
-  }
-  if (tile.items.length > 0) {
-    b.ellipse(-1.4, -2.6, 1.3, 1.3, BRASS, 0.1)
-    b.line(-0.4, -2.6, 2.8, -2.6, 0.5, 0.5, BRASS, 0.1)
-    b.line(2.4, -2.6, 2.4, -4, 0.45, 0.45, BRASS, 0.1)
   }
 }
 
-/** Na bardzo małej mapie znaczki to tylko kropki. */
-function drawDots(buffer: PixelBuffer, tile: Tile, x: number, y: number): void {
-  const color = tile.rat ? C.rose : tile.chest ? C.yellow : tile.items.length > 0 ? C.orange : tile.windy ? C.pale : null
-  if (color !== null) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) buffer.set(x + dx, y + dy, color)
+const DIGITS = ['www,w.w,w.w,w.w,www', '.w.,ww.,.w.,.w.,www', 'www,..w,www,w..,www', 'www,..w,.ww,..w,www', 'w.w,w.w,www,..w,..w', 'www,w..,www,..w,www', 'www,w..,www,w.w,www', 'www,..w,.w.,.w.,.w.', 'www,w.w,www,w.w,www', 'www,w.w,www,..w,www'].map((rows) => bitmap(...rows.split(',')))
+
+/** Tabliczka z numerem; (right, top) to jej prawy górny róg. */
+function drawNumber(buffer: PixelBuffer, value: number, right: number, top: number, ink: Color, back: Color): void {
+  const digits = [...String(value)]
+  const width = digits.length * 4 + 1
+  for (let y = 0; y < 7; y++) for (let x = 0; x < width; x++) buffer.set(right - width + 1 + x, top + y, back)
+  digits.forEach((digit, i) => drawBitmap(buffer, recolor(DIGITS[Number(digit)], () => ink), right - width + 2 + i * 4, top + 1))
 }
 
-/** Grot skierowany tam, gdzie patrzy gracz; leżący gracz to pozioma kreska. */
-function drawArrow(buffer: PixelBuffer, x: number, y: number, scale: number, dir: Dir, cloth: readonly Color[], downed: boolean): void {
-  const ink: Ink = { ramp: cloth.slice(6), grain: 0.2 }
-  const b = new Brush(buffer, { x, y, scale, seed: 5, turn: downed ? 0 : (-dir * Math.PI) / 2, sun: [0, 0, 1] })
-  if (downed) {
-    b.line(-2.4, 0, 2.4, 0, 1.9, 1.9, DARK, 0.1)
-    b.line(-2.4, 0, 2.4, 0, 1.1, 1.1, ink, 0.1)
-    return
+const hasMark = (state: GameState, cell: Cell): boolean => marksOf(tileAt(state.tiles, cell)!, SMALL) !== null
+
+/** Czerwony krąg na płytce startowej. */
+function drawCircle(buffer: PixelBuffer, midX: number, midY: number, side: number): void {
+  const reach = Math.round(side * 0.3)
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      if (Math.round(Math.hypot(dx, dy)) === reach) buffer.set(midX + dx, midY + dy, hash2(dx, dy) < 0.2 ? C.rose : C.red)
+    }
   }
-  b.poly([[0, 5.4], [-4.2, -3.8], [4.2, -3.8]], DARK, 0.1)
-  b.poly([[0, 3.8], [-2.9, -2.8], [0, -1.5]], ink, 0.1, 0.4)
-  b.poly([[0, 3.8], [0, -1.5], [2.9, -2.8]], ink, 0.1, 0.1)
 }
 
-/** Dobiera bok płytki tak, żeby cała mapa zmieściła się w okienku. */
-export function fitMap(state: GameState, width: number, height: number): Omit<MapView, 'time'> {
+/** Boki płytek, między którymi przełączają się klawisze + i −. */
+export const ZOOM_LEVELS = [8, 12, 16, 22] as const
+export const DEFAULT_ZOOM = 1
+
+/** Dobiera bok płytki tak, żeby cała mapa zmieściła się w okienku. Jeśli się nie da, pokazuje okolice pola `focus`. */
+export function fitMap(state: GameState, width: number, height: number, focus: Cell = currentPlayer(state).cell): Omit<MapView, 'time'> {
   const all = Object.values(state.tiles)
   const minX = Math.min(...all.map((t) => t.x))
   const maxX = Math.max(...all.map((t) => t.x))
   const minY = Math.min(...all.map((t) => t.y))
   const maxY = Math.max(...all.map((t) => t.y))
-  for (const cell of [33, 29, 25, 21, 17, 15, 13, 11, 9, 7, 5]) {
-    // Środek zaokrąglamy do całej płytki, stąd zapas jednej płytki.
-    if ((maxX - minX + 2) * cell <= width && (maxY - minY + 2) * cell <= height) {
-      return { cell, center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) } }
-    }
-  }
-  return { cell: 5, center: currentPlayer(state).cell }
+  // Środek zaokrąglamy do całej płytki, stąd zapas jednej płytki.
+  const cell = ZOOM_LEVELS.findLast((size) => (maxX - minX + 2) * size <= width && (maxY - minY + 2) * size <= height)
+  if (!cell) return { cell: ZOOM_LEVELS[0], center: focus }
+  return { cell, center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) } }
 }
+
+/** Biały z palety rysunków („w"). */
+const WHITE = pack('#f2f6fa')
+
+type PlayerMarks = Record<'small' | 'large', { facing: Record<Dir, Bitmap>; fallen: Bitmap }>
+const PLAYER_MARKS: readonly PlayerMarks[] = PLAYER_LOOKS.map((look) => {
+  const dressed = ({ player, fallen }: MarkSet) => {
+    const dress = (art: Bitmap) => recolor(art, (ink) => (ink === WHITE ? look.light : ink))
+    const north = dress(player)
+    return { facing: { 0: north, 1: rotate(north, 1), 2: rotate(north, 2), 3: rotate(north, 3) }, fallen: dress(fallen) }
+  }
+  return { small: dressed(SMALL), large: dressed(LARGE) }
+})
+
+const swatch = (ink: TileColors) => (buffer: PixelBuffer) =>
+  drawTile(buffer, { kind: 'chamber', exits: [false, false, false, false], portal: null }, 1, 1, buffer.width - 2, ink)
+const mark = (art: Bitmap) => (buffer: PixelBuffer) => drawCentered(buffer, art, buffer.width / 2, buffer.height / 2)
+const strip = (color: Color) => (buffer: PixelBuffer) => {
+  for (let x = 2; x < buffer.width - 2; x++) for (let y = 4; y < 6; y++) buffer.set(x, y, color)
+}
+
+const MONSTER_MARKS: Record<MonsterKind, (buffer: PixelBuffer) => void> = {
+  rat: mark(LARGE.monsters.rat),
+  keeper: mark(LARGE.monsters.keeper),
+  swordsman: mark(LARGE.monsters.swordsman),
+  axeman: mark(LARGE.monsters.axeman),
+}
+
+/** Znaczek potwora do list obok mapy. */
+export const monsterMark = (kind: MonsterKind): ((buffer: PixelBuffer) => void) => MONSTER_MARKS[kind]
+
+/** Objaśnienie znaków na mapie. */
+export const LEGEND: readonly { name: string; draw: (buffer: PixelBuffer) => void }[] = [
+  { name: 'szczur', draw: monsterMark('rat') },
+  { name: 'klucznik', draw: monsterMark('keeper') },
+  { name: 'szkielet', draw: monsterMark('swordsman') },
+  { name: 'topornik', draw: monsterMark('axeman') },
+  { name: 'skrzynia', draw: mark(LARGE.chest) },
+  { name: 'klucz', draw: mark(LARGE.key) },
+  { name: 'broń', draw: mark(LARGE.weapon) },
+  { name: 'uzdrowienie', draw: mark(LARGE.heart) },
+  { name: 'teleport', draw: mark(LARGE.portal) },
+  { name: 'światło', draw: swatch(LIT) },
+  { name: 'czary', draw: swatch(GLOW) },
+  { name: 'ciemność', draw: swatch(DARK) },
+  { name: 'wiatr', draw: swatch(WINDY) },
+  { name: 'nieodkryte', draw: strip(C.pale) },
+  { name: 'zawał', draw: strip(C.grey) },
+]

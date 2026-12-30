@@ -1,114 +1,187 @@
-import { useState, type CSSProperties } from 'react'
-import { turnDir } from './game/dungeon.ts'
-import { currentPlayer, isCombat } from './game/reducer.ts'
+import { useRef, useState, type CSSProperties } from 'react'
+import { DODGE_KEYS } from './game/config.ts'
+import { canCrawl, currentPlayer, HEROES, isCombat, isIntro } from './game/reducer.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
+import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
-import { DensityContext, useGame, useKeyboard, useScale } from './ui/hooks.ts'
+import { DEFAULT_ZOOM, ZOOM_LEVELS } from './render/plan.ts'
+import { HeroChoice } from './ui/HeroChoice.tsx'
+import { isKey, turnOf, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
-import { Banner, DamageNumber, MapWindow, TitleScreen, Unsupported } from './ui/Overlays.tsx'
+import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
+import { Banner, DamageNumber, ScareWarning, TitleScreen, Unsupported } from './ui/Overlays.tsx'
 import { SceneView } from './ui/SceneView.tsx'
 import { TileChoice } from './ui/TileChoice.tsx'
+import { WeaponSwap } from './ui/WeaponSwap.tsx'
 
-/** Czy wciśnięto dany klawisz – według nadrukowanej litery albo jego miejsca na klawiaturze. */
-const isKey = (event: KeyboardEvent, letter: string): boolean =>
-  event.key.toUpperCase() === letter || event.code === `Key${letter}`
+/** Klawisze + i −, także te z klawiatury numerycznej i bez Shifta. */
+const zoomStep = (event: KeyboardEvent): 1 | -1 | 0 =>
+  event.key === '+' || event.key === '=' ? 1 : event.key === '-' || event.key === '_' ? -1 : 0
+
+/** Klawisz uniku; reszta klawiatury w tym czasie się nie liczy, więc trzymane W nie psuje uniku. */
+const dodgeKeyOf = (event: KeyboardEvent): string | undefined => DODGE_KEYS.find((key) => isKey(event, key))
 
 const isConfirm = (event: KeyboardEvent): boolean => event.key === 'Enter' || event.code === 'Space'
 
 export default function App() {
   const [state, dispatch] = useGame()
   const scale = useScale()
-  const [focusedCard, setFocusedCard] = useState<{ phaseId: number; index: 0 | 1 }>({ phaseId: -1, index: 0 })
+  const [focusedCard, setFocusedCard] = useState({ phaseId: -1, index: 0 })
+  const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM)
   const [mapOpen, setMapOpen] = useState(false)
   const [supported] = useState(canDraw)
+  const [camera] = useState(() => new Camera())
+  const mainRef = useRef<HTMLElement>(null)
   const { phase, phaseId } = state
 
-  // Podświetlenie karty dotyczy tylko bieżącego wyboru; nowy zaczyna od lewej.
+  // Podświetlenie broni dotyczy tylko bieżącej zamiany; nowa zaczyna od lewej.
   const focused = focusedCard.phaseId === phaseId ? focusedCard.index : 0
-  const focusCard = (index: 0 | 1) => setFocusedCard({ phaseId, index })
+  const focusCard = (index: number) => setFocusedCard({ phaseId, index })
+  const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
   const mapVisible = mapOpen && phase.name === 'explore'
+  const windowOpen = mapVisible || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
+  const [grabbed, grab] = useMouseGrab(mainRef, windowOpen)
+  useMoving(camera, !mapVisible)
+
+  const start = () => dispatch({ type: 'start' })
+  const pickHero = () => {
+    dispatch({ type: 'pickHero' })
+    // Drugi wybór zaczyna grę, więc od razu chwytamy kursor.
+    if (phase.name === 'heroes' && phase.player === 1) grab()
+  }
 
   useKeyboard((event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.code === 'Space' || event.key.startsWith('Arrow')) event.preventDefault()
     if (event.repeat) return
+    changeZoom(zoomStep(event))
 
     if (mapVisible) {
       if (isKey(event, 'M') || event.key === 'Escape') setMapOpen(false)
       return
     }
 
-    const left = isKey(event, 'A') || event.key === 'ArrowLeft'
-    const right = isKey(event, 'D') || event.key === 'ArrowRight'
+    const left = turnOf(event) === -1
+    const right = turnOf(event) === 1
 
     switch (phase.name) {
       case 'title':
-        if (isConfirm(event)) dispatch({ type: 'start' })
+        if (isConfirm(event)) start()
+        break
+      case 'heroes':
+        if (left || right) dispatch({ type: 'aimHero', hero: HEROES[right ? 1 : 0] })
+        else if (event.key === '1' || event.key === '2') dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
+        else if (isConfirm(event)) pickHero()
+        else if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
       case 'explore':
-        if (isKey(event, 'W') || event.key === 'ArrowUp') dispatch({ type: 'forward' })
-        else if (left || right) dispatch({ type: 'face', dir: turnDir(currentPlayer(state).dir, right ? 1 : -1) })
-        else if (isKey(event, 'E')) dispatch({ type: 'interact' })
+        if (isKey(event, 'E')) dispatch({ type: 'interact' })
+        else if (isKey(event, 'F')) dispatch({ type: 'castLight' })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (isKey(event, 'M')) setMapOpen(true)
         break
-      case 'walk':
-        if (left || right) dispatch({ type: 'face', dir: turnDir(currentPlayer(state).dir, right ? 1 : -1) })
-        break
       case 'choose':
-        if (event.key === '1' || event.key === '2') dispatch({ type: 'pickTile', index: event.key === '1' ? 0 : 1 })
+        if (left || right) dispatch({ type: 'rotate', step: right ? 1 : -1 })
+        else if (event.key === '1' || event.key === '2') dispatch({ type: 'switchCard', card: Number(event.key) - 1 })
+        else if (isConfirm(event)) dispatch({ type: 'placeTile' })
+        break
+      case 'portal': {
+        const { choice, options } = phase
+        const back = left || isKey(event, 'W') || event.key === 'ArrowUp'
+        const next = right || isKey(event, 'S') || event.key === 'ArrowDown'
+        if (back || next) dispatch({ type: 'aimPortal', index: (choice + (next ? 1 : options.length - 1)) % options.length })
+        else if (/^[1-9]$/.test(event.key)) dispatch({ type: 'aimPortal', index: Number(event.key) - 1 })
+        else if (isConfirm(event)) dispatch({ type: 'travel' })
+        else if (event.key === 'Escape') dispatch({ type: 'cancel' })
+        break
+      }
+      case 'swap':
+        if (event.key === '1' || event.key === '2') dispatch({ type: 'swapWeapon', slot: Number(event.key) - 1 })
         else if (left || right) focusCard(right ? 1 : 0)
-        else if (isConfirm(event)) dispatch({ type: 'pickTile', index: focused })
+        else if (isConfirm(event)) dispatch({ type: 'swapWeapon', slot: focused })
+        else if (event.key === 'Escape' || isKey(event, 'E')) dispatch({ type: 'cancel' })
         break
-      case 'dodge':
-        if (isKey(event, phase.key)) dispatch({ type: 'dodgeKey', key: phase.key })
-        else if (/^\p{L}$/u.test(event.key)) dispatch({ type: 'dodgeKey', key: event.key.toUpperCase() })
+      case 'dodge': {
+        const key = dodgeKeyOf(event)
+        if (key) dispatch({ type: 'dodgeKey', key })
         break
+      }
       case 'playerRoll':
         if (isConfirm(event)) dispatch({ type: 'roll' })
         break
       case 'downed':
       case 'rest':
-        if (isKey(event, 'T') || isConfirm(event)) dispatch({ type: 'endTurn' })
+        if (isKey(event, 'W') || event.key === 'ArrowUp') dispatch({ type: 'forward' })
+        // Kto może się jeszcze czołgać, nie odda tury przypadkową spacją.
+        else if (isKey(event, 'T') || (isConfirm(event) && !canCrawl(state))) dispatch({ type: 'endTurn' })
         break
     }
+  })
+
+  useKeyRelease((event) => {
+    const key = dodgeKeyOf(event)
+    if (key && phase.name === 'dodge') dispatch({ type: 'dodgeRelease', key })
   })
 
   if (!supported) return <Unsupported />
 
   return (
-    <DensityContext value={scale.unit / scale.pixel}>
-      <main
-        className="game"
-        data-phase={phase.name}
-        style={{ '--px': `${scale.pixel}px`, '--u': `${scale.unit}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
-      >
-        <SceneView
+    <main
+      ref={mainRef}
+      className="game"
+      data-phase={phase.name}
+      data-dir={currentPlayer(state).dir}
+      style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
+    >
+      <SceneView state={state} camera={camera} width={scale.width} height={scale.height} grabbed={grabbed} onGrab={grab} dispatch={dispatch} />
+      {phase.name === 'title' && <TitleScreen onStart={start} />}
+      {phase.name === 'heroes' && (
+        <HeroChoice state={state} phase={phase} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
+      )}
+      {!isIntro(phase) && (
+        <Hud
           state={state}
-          width={scale.width}
-          height={scale.height}
-          onFace={(dir) => dispatch({ type: 'face', dir })}
-          onInteract={() => dispatch({ type: 'interact' })}
+          zoom={zoom}
+          onZoom={changeZoom}
+          onUseItem={(slot) => dispatch({ type: 'useItem', slot })}
+          onOpenMap={() => setMapOpen(true)}
         />
-        {phase.name === 'title' ? (
-          <TitleScreen onStart={() => dispatch({ type: 'start' })} />
-        ) : (
-          <Hud state={state} onUseItem={(slot) => dispatch({ type: 'useItem', slot })} onOpenMap={() => setMapOpen(true)} />
-        )}
-        <HintBar state={state} onEndTurn={() => dispatch({ type: 'endTurn' })} />
-        <Banner state={state} />
-        <DamageNumber state={state} />
-        {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
-        {phase.name === 'choose' && (
-          <TileChoice
-            options={phase.options}
-            focused={focused}
-            onFocus={focusCard}
-            onPick={(index) => dispatch({ type: 'pickTile', index })}
-          />
-        )}
-        {mapVisible && <MapWindow state={state} onClose={() => setMapOpen(false)} />}
-      </main>
-    </DensityContext>
+      )}
+      <HintBar state={state} grabbed={grabbed} onEndTurn={() => dispatch({ type: 'endTurn' })} />
+      <Banner state={state} />
+      <DamageNumber state={state} />
+      {phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
+      {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
+      {phase.name === 'choose' && (
+        <TileChoice
+          state={state}
+          phase={phase}
+          onSwitch={(card) => dispatch({ type: 'switchCard', card })}
+          onRotate={(step) => dispatch({ type: 'rotate', step })}
+          onPlace={() => dispatch({ type: 'placeTile' })}
+        />
+      )}
+      {phase.name === 'portal' && (
+        <PortalWindow
+          state={state}
+          phase={phase}
+          onAim={(index) => dispatch({ type: 'aimPortal', index })}
+          onTravel={() => dispatch({ type: 'travel' })}
+          onCancel={() => dispatch({ type: 'cancel' })}
+        />
+      )}
+      {phase.name === 'prowl' && <ProwlWindow state={state} phase={phase} />}
+      {phase.name === 'swap' && (
+        <WeaponSwap
+          found={phase.item}
+          weapons={currentPlayer(state).weapons}
+          focused={focused}
+          onFocus={focusCard}
+          onSwap={(slot) => dispatch({ type: 'swapWeapon', slot })}
+          onCancel={() => dispatch({ type: 'cancel' })}
+        />
+      )}
+      {mapVisible && <MapWindow state={state} onClose={() => setMapOpen(false)} />}
+    </main>
   )
 }

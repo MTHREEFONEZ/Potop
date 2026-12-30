@@ -5,7 +5,7 @@ import { Brush, hash2, type BrushOptions, type Ink, type Surface } from './spray
 // Zwidy: rzeczy, które widzi tylko przerażony gracz. Nie wpływają na zasady gry.
 
 /** Wielkość strachu (0–1), od której pojawiają się kolejne zwidy. */
-export const DREAD = { eyes: 0.28, scurry: 0.42, waves: 0.45, watcher: 0.55 } as const
+export const DREAD = { eyes: 0.4, scurry: 0.6, waves: 0.6, watcher: 0.7 } as const
 
 export interface Vision {
   /** 0–1: jak wyraźnie widać zjawę w tej chwili. */

@@ -1,48 +1,88 @@
-import { useEffect, useRef, type PointerEvent } from 'react'
-import { currentPlayer } from '../game/reducer.ts'
-import type { Dir, GameState } from '../game/types.ts'
+import { useEffect, useRef, type Dispatch, type PointerEvent } from 'react'
+import { MOUSE_QUARTER } from '../game/config.ts'
+import { canCrawl, currentPlayer } from '../game/reducer.ts'
+import type { Action, GameState } from '../game/types.ts'
+import type { Camera } from '../render/camera.ts'
+import { QUARTER } from '../render/gaze.ts'
 import { SceneRenderer } from '../render/scene.ts'
 
 interface Props {
   state: GameState
+  camera: Camera
   width: number
   height: number
-  onFace: (dir: Dir) => void
-  onInteract: () => void
+  /** Czy gra trzyma kursor: wtedy sam ruch myszy obraca głowę. */
+  grabbed: boolean
+  onGrab: () => void
+  dispatch: Dispatch<Action>
 }
 
-/** Ruch myszy o mniej pikseli to kliknięcie, a nie obracanie. */
+/** Ruch myszy o mniej pikseli to kliknięcie, a nie przeciąganie. */
 const DRAG_START = 6
-/** Przesunięcie myszy o tę część szerokości okna obraca o 90 stopni. */
-const QUARTER_TURN_SPAN = 0.36
+/** Przeglądarki czasem zgłaszają jeden ogromny skok myszy; większych ruchów nie bierzemy na serio. */
+const MAX_JUMP = 250
 
-/** Widok pierwszoosobowy: płótno, pętla animacji i obracanie się myszą. */
-export function SceneView({ state, width, height, onFace, onInteract }: Props) {
+/** Widok pierwszoosobowy: płótno, pętla animacji i rozglądanie się myszą. */
+export function SceneView({ state, camera, width, height, grabbed, onGrab, dispatch }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const reticleRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<SceneRenderer | null>(null)
   const stateRef = useRef(state)
-  const pressRef = useRef<{ x: number; dragging: boolean } | null>(null)
+  const pressRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
 
   useEffect(() => {
     stateRef.current = state
   }, [state])
 
   useEffect(() => {
-    const renderer = new SceneRenderer(canvasRef.current!)
+    const canvas = canvasRef.current!
+    const renderer = new SceneRenderer(canvas, camera)
     rendererRef.current = renderer
+    /** Reguły gry wiedzą tylko tyle, na które przejście gracz patrzy, który próg przekracza i czy dostrzegł zjawę. */
+    const report = (seen: GameState) => {
+      const { name } = seen.phase
+      if (name === 'scareWarning' && camera.spotted) dispatch({ type: 'spot' })
+      else if (name === 'explore' && camera.crossing !== null) {
+        dispatch({ type: 'forward', dir: camera.crossing })
+        camera.crossed()
+      } else if ((name === 'explore' || name === 'scareWarning' || canCrawl(seen)) && camera.aim !== currentPlayer(seen).dir) dispatch({ type: 'face', dir: camera.aim })
+    }
     let frame = requestAnimationFrame(function loop(now) {
-      renderer.render(stateRef.current, now)
+      if (renderer.render(stateRef.current, now)) {
+        report(stateRef.current)
+        if (reticleRef.current) reticleRef.current.dataset.on = String(Boolean(renderer.hotspotAt(canvas.width / 2, canvas.height / 2)))
+      }
       frame = requestAnimationFrame(loop)
     })
     return () => cancelAnimationFrame(frame)
-  }, [])
+  }, [camera, dispatch])
 
   useEffect(() => {
     rendererRef.current?.resize(width, height)
   }, [width, height])
 
-  const exploring = state.phase.name === 'explore'
-  const canTurn = exploring || state.phase.name === 'walk'
+  const looking = state.phase.name === 'explore' || state.phase.name === 'walk' || state.phase.name === 'scareWarning' || canCrawl(state)
+
+  useEffect(() => {
+    if (!grabbed) return
+    const onMove = (event: MouseEvent) => {
+      const jump = (moved: number) => Math.max(-MAX_JUMP, Math.min(MAX_JUMP, moved))
+      lookBy(camera, jump(event.movementX), jump(event.movementY))
+    }
+    const onDown = () => {
+      const { width, height } = canvasRef.current!
+      const { name } = stateRef.current.phase
+      // Schwytany kursor nie trafi w przycisk rzutu, więc kośćmi rzuca każde kliknięcie.
+      if (name === 'playerRoll') dispatch({ type: 'roll' })
+      else if (name === 'explore' && rendererRef.current!.hotspotAt(width / 2, height / 2)) dispatch({ type: 'interact' })
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mousedown', onDown)
+    return () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mousedown', onDown)
+    }
+  }, [grabbed, camera, dispatch])
 
   const hotspotUnder = (event: PointerEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -53,47 +93,52 @@ export function SceneView({ state, width, height, onFace, onInteract }: Props) {
   }
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!canTurn) return
+    if (!looking || grabbed) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    pressRef.current = { x: event.clientX, dragging: false }
+    pressRef.current = { x: event.clientX, y: event.clientY, dragging: false }
   }
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     const press = pressRef.current
-    const camera = rendererRef.current!.camera
     if (!press) {
-      event.currentTarget.style.cursor = !exploring ? 'default' : hotspotUnder(event) ? 'pointer' : 'ew-resize'
+      event.currentTarget.style.cursor = !looking ? 'default' : hotspotUnder(event) ? 'pointer' : 'grab'
       return
     }
-    if (!canTurn) return
-    const moved = event.clientX - press.x
-    if (!press.dragging) {
-      if (Math.abs(moved) < DRAG_START) return
-      press.dragging = true
-      camera.startDrag()
-    }
-    const dir = camera.dragTo((moved / (window.innerWidth * QUARTER_TURN_SPAN)) * (Math.PI / 2))
-    if (dir !== currentPlayer(state).dir) onFace(dir)
+    const right = event.clientX - press.x
+    const down = event.clientY - press.y
+    if (!press.dragging && Math.hypot(right, down) < DRAG_START) return
+    event.currentTarget.style.cursor = 'grabbing'
+    lookBy(camera, right, down)
+    pressRef.current = { x: event.clientX, y: event.clientY, dragging: true }
   }
 
   const onPointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
     const press = pressRef.current
     pressRef.current = null
-    if (!press) return
-    if (press.dragging) rendererRef.current!.camera.endDrag()
-    else if (exploring && hotspotUnder(event)) onInteract()
+    if (!press || press.dragging) return
+    if (state.phase.name === 'explore' && hotspotUnder(event)) dispatch({ type: 'interact' })
+    else onGrab()
   }
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="scene pixels"
-      data-testid="scena"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onContextMenu={(event) => event.preventDefault()}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        className="scene pixels"
+        data-testid="scena"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => (pressRef.current = null)}
+        onContextMenu={(event) => event.preventDefault()}
+      />
+      {grabbed && looking && <div ref={reticleRef} className="reticle" data-testid="celownik" />}
+    </>
   )
+}
+
+/** Przesunięcie myszy o tyle pikseli obraca głowę. */
+function lookBy(camera: Camera, right: number, down: number): void {
+  const angle = QUARTER / (window.innerWidth * MOUSE_QUARTER)
+  camera.look(right * angle, down * angle)
 }

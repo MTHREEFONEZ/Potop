@@ -7,28 +7,61 @@ export interface Cell {
 }
 
 export type TileKind = 'corridor' | 'chamber'
-/** Kształt liczony od strony wejścia gracza: 'fork' to rozdroże (lewo i prawo). */
-export type TileShape = 'straight' | 'left' | 'right' | 'cross' | 'fork'
+/** Kształt niezależny od obrotu: prosto, zakręt, rozdroże (trzy wyjścia) i skrzyżowanie. */
+export type TileForm = 'straight' | 'corner' | 'fork' | 'cross'
+/** Niezwykłe komnaty: źródło uzdrowienia albo teleport w ścianie. */
+export type Wonder = 'spring' | 'portal'
 
+/** Wylosowana płytka, zanim gracz wybierze, jak ją obrócić. */
 export interface TileSpec {
   kind: TileKind
-  shape: TileShape
+  form: TileForm
+  wonder: Wonder | null
 }
 
 export type Exits = readonly [boolean, boolean, boolean, boolean]
 
-export type ItemKind = 'key'
+/** Jedno z możliwych ustawień płytki. */
+export interface Placement {
+  exits: Exits
+  /** Ściana, w której jest teleport. */
+  portal: Dir | null
+}
+
+/** Wylosowana płytka i wszystkie jej ustawienia. */
+export interface Card {
+  spec: TileSpec
+  options: readonly Placement[]
+}
+
+export type WeaponKind = 'daggers' | 'sword' | 'axe'
+export type ItemKind = 'key' | WeaponKind
+
+/** Szczur, szkielet klucznik, szkielet z mieczem i topornik. */
+export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman'
+/** Zjawy totalnego lęku: blada twarz, las rąk i wielka paszcza. */
+export type ScareKind = 'wraith' | 'hands' | 'maw'
+export type Attacker = MonsterKind | ScareKind
+
+export interface Monster {
+  kind: MonsterKind
+  hp: number
+}
 
 export interface Tile extends Cell {
   kind: TileKind
   exits: Exits
+  /** Ściana, w której jest teleport. Działa, gdy na mapie jest jeszcze jakiś inny. */
+  portal: Dir | null
+  /** Czy można się tu uzdrowić. */
+  healing: boolean
   /** Czy na płytce płoną pochodnie. */
   lit: boolean
   /** Czy hula tu wiatr: każde wejście z zapaloną świecą kończy się jej zgaśnięciem. */
   windy: boolean
   /** Czy wydarzenie w komnacie zostało już wylosowane. */
   visited: boolean
-  rat: { hp: number } | null
+  monster: Monster | null
   /** Otwarta skrzynia zostaje tylko na czas animacji, potem znika. */
   chest: 'closed' | 'open' | null
   /** Przedmioty leżące na podłodze – może je podnieść każdy gracz. */
@@ -37,64 +70,107 @@ export interface Tile extends Cell {
 
 export type Tiles = Readonly<Record<string, Tile>>
 
+/** Postacie do wyboru przed grą. */
+export type HeroKind = 'kmicic' | 'szamanka'
+
 export interface Player {
+  hero: HeroKind
   cell: Cell
+  /** Przejście albo ściana, na którą gracz patrzy. Tam pójdzie. */
   dir: Dir
+  /** W którą stronę szedł, gdy tu stanął: za plecami ma wejście, przez które wszedł. */
+  heading: Dir
   hp: number
+  /** Plecak: tu trafiają klucze. */
   items: readonly ItemKind[]
+  /** Osobne miejsca na broń (najwyżej WEAPON_SLOTS). */
+  weapons: readonly WeaponKind[]
   points: number
   /** Od 0 do FEAR_MAX. Rośnie w ciemności, spada w świetle pochodni. */
   fear: number
-  /** Czy świeca się pali. Zgaszoną można zapalić tylko na płytce startowej. */
+  /** Od 0 do PANIC_MAX. Ładuje się przy pełnym strachu, a światło od razu ją zeruje. */
+  panic: number
+  /** Czy świeca się pali. Zgaszoną można zapalić od ognia z tego samego pola (patrz `fireNearby`). */
   candle: boolean
-  /** Leży na ziemi po utracie całego życia i odda następną turę na regenerację. */
+  /** Leży na ziemi po utracie całego życia. Następną turę odda na regenerację, a wstanie dopiero w kolejnej. */
   downed: boolean
+  /** O ile pól powalony Kmicic może się jeszcze przeczołgać. */
+  crawl: number
 }
 
 export type PlayerIndex = 0 | 1
+
+/** Wędrówka jednego potwora: pola po kolei, od tego, na którym stał. */
+export interface Prowl {
+  monster: Monster
+  path: readonly Cell[]
+}
 
 export type DodgeOutcome = 'dodged' | 'wrongKey' | 'tooSlow'
 
 export type Phase =
   | { name: 'title' }
+  /** Przed grą: `player` ogląda postać `choice` i decyduje, czy nią zagra. */
+  | { name: 'heroes'; player: PlayerIndex; choice: HeroKind }
   | { name: 'turnIntro' }
   | { name: 'explore' }
-  | { name: 'choose'; target: Cell; dir: Dir; options: readonly [TileSpec, TileSpec] }
+  /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
+  | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number }
   | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean }
-  | { name: 'event'; event: 'rat' | 'chest'; again: boolean }
-  | { name: 'dodge'; attack: number; total: number; key: string }
-  | { name: 'dodgeResult'; attack: number; total: number; key: string; outcome: DodgeOutcome }
+  /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów. */
+  | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' }
+  /** Trzeba przytrzymać naraz wszystkie klawisze z `keys`; `held` to te, które już są wciśnięte. */
+  | { name: 'dodge'; by: Attacker; attack: number; total: number; keys: readonly string[]; held: readonly string[]; ms: number }
+  | { name: 'dodgeResult'; by: Attacker; attack: number; total: number; keys: readonly string[]; outcome: DodgeOutcome }
   | { name: 'playerRoll' }
-  | { name: 'playerRolling'; face: number }
-  /** Gracz tnie sztyletem; obrażenia wchodzą na końcu zamachu. */
-  | { name: 'playerStrike'; face: number }
-  | { name: 'playerHit'; face: number }
-  | { name: 'ratRolling'; face: number }
-  /** Szczur skacze na gracza. */
-  | { name: 'ratStrike'; face: number }
-  | { name: 'ratHit'; face: number }
-  | { name: 'ratDead' }
+  /** `extra` to druga, czworościenna kostka Kmicica z dwiema szablami. */
+  | { name: 'playerRolling'; face: number; extra: number | null }
+  /** Gracz tnie bronią; obrażenia wchodzą na końcu zamachu. */
+  | { name: 'playerStrike'; face: number; extra: number | null }
+  | { name: 'playerHit'; face: number; extra: number | null }
+  | { name: 'foeRolling'; face: number }
+  /** Potwór rzuca się na gracza. */
+  | { name: 'foeStrike'; face: number }
+  | { name: 'foeHit'; face: number }
+  | { name: 'foeDead'; kind: MonsterKind }
   | { name: 'retreat'; path: readonly Cell[]; step: number; dir: Dir }
   | { name: 'fall' }
   | { name: 'downed' }
   | { name: 'rest' }
-  /** Gracz podnosi przedmiot wolną ręką i chowa go do kieszeni. */
-  | { name: 'pickup'; item: ItemKind }
+  /** Powalony Kmicic czołga się na sąsiednie pole; `resting` mówi, czy to już tura odpoczynku. */
+  | { name: 'crawl'; from: Cell; to: Cell; dir: Dir; resting: boolean }
+  /** Gracz podnosi przedmiot wolną ręką i go chowa; `slot` to miejsce, w które trafi broń. */
+  | { name: 'pickup'; item: ItemKind; slot: number; dropped: WeaponKind | null }
+  /** Oba miejsca na broń są zajęte: gracz wybiera, którą wyrzuca. */
+  | { name: 'swap'; item: WeaponKind }
   /** Klucz przekręca się w zamku skrzyni. */
   | { name: 'unlock' }
   | { name: 'chestOpen' }
-  /** Ruch w totalnym lęku właśnie zabrał życie. */
-  | { name: 'panic' }
+  /** Miga wykrzyknik: gracz ma `ms` milisekund, żeby spojrzeć w stronę `from`. */
+  | { name: 'scareWarning'; scare: ScareKind; from: Dir; ms: number }
+  /** Gracz patrzy w dobrą stronę: zjawa wyskakuje, ale da się jej uniknąć. */
+  | { name: 'scareLeap'; scare: ScareKind; from: Dir }
+  | { name: 'scareHit'; scare: ScareKind; from: Dir; seen: boolean }
+  | { name: 'scareGone'; scare: ScareKind }
   /** Podmuch wiatru zdmuchuje świecę. */
   | { name: 'gust' }
-  /** Gracz zapala świecę w czerwonym kręgu na płytce startowej. */
+  /** Szamanka wzbudza światło na swoim polu i ośmiu wokół. */
+  | { name: 'glow' }
+  /** Gracz zapala świecę od kręgu na starcie, od pochodni, od świecy innego gracza albo czarami. */
   | { name: 'relight' }
+  /** Gracz odzyskuje życie przy źródle albo na starcie; kto się tam doczołgał, wstaje. */
+  | { name: 'heal' }
+  /** Gracz stoi w teleporcie i wybiera na mapie, z którego innego wyjdzie. */
+  | { name: 'portal'; options: readonly Cell[]; choice: number }
+  | { name: 'portalIn'; to: Cell }
+  | { name: 'portalOut' }
+  /** Tura potworów: ujawnione potwory przechodzą na inne ciemne pola. */
+  | { name: 'prowl'; moves: readonly Prowl[] }
 
 export type PhaseName = Phase['name']
 
-/** Krótkie podpowiedzi, które nie zmieniają stanu gry (np. „tu jest ściana"). */
+/** Krótkie podpowiedzi, które nie zmieniają stanu gry (np. „nie masz już ruchów"). */
 export type NoticeCode =
-  | 'wall'
   | 'rubble'
   | 'noMoves'
   | 'confirmEnd'
@@ -102,8 +178,20 @@ export type NoticeCode =
   | 'needKey'
   | 'keyNeedsChest'
   | 'pickedKey'
+  | 'pickedWeapon'
+  | 'fencing'
   | 'terror'
+  | 'scareGone'
   | 'candleLit'
+  | 'healed'
+  | 'portalAsleep'
+  | 'glowing'
+  | 'glowSpent'
+  | 'crawlSpent'
+  | 'crawlBlocked'
+  | 'crawlUnder'
+  | 'crawlStay'
+  | 'crawlHealed'
 
 export interface GameState {
   rng: number
@@ -111,6 +199,10 @@ export interface GameState {
   players: readonly [Player, Player]
   current: PlayerIndex
   movesLeft: number
+  /** Trwa tura potworów; po każdej walce sprawdzamy, czy ktoś jeszcze nie został zaatakowany. */
+  prowling: boolean
+  /** Pole, na którym Szamanka wzbudziła światło w tej turze. Świeci ono i osiem pól wokół. */
+  glow: Cell | null
   phase: Phase
   /** Rośnie przy każdej zmianie etapu – po nim poznajemy spóźnione odliczania. */
   phaseId: number
@@ -119,12 +211,25 @@ export interface GameState {
 
 export type Action =
   | { type: 'start' }
+  | { type: 'aimHero'; hero: HeroKind }
+  | { type: 'pickHero' }
   | { type: 'face'; dir: Dir }
-  | { type: 'forward' }
-  | { type: 'pickTile'; index: 0 | 1 }
+  /** Gracz dostrzegł zjawę, zanim ta zaatakowała. */
+  | { type: 'spot' }
+  /** Gracz przekracza próg po stronie `dir`, a leżąc – czołga się tam, gdzie patrzy. */
+  | { type: 'forward'; dir?: Dir }
+  | { type: 'rotate'; step: 1 | -1 }
+  | { type: 'switchCard'; card: number }
+  | { type: 'placeTile' }
+  | { type: 'aimPortal'; index: number }
+  | { type: 'travel' }
   | { type: 'dodgeKey'; key: string }
+  | { type: 'dodgeRelease'; key: string }
   | { type: 'roll' }
   | { type: 'interact' }
+  | { type: 'castLight' }
+  | { type: 'swapWeapon'; slot: number }
+  | { type: 'cancel' }
   | { type: 'useItem'; slot: number }
   | { type: 'endTurn' }
   | { type: 'phaseEnd'; phaseId: number }

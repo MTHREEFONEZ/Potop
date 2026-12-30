@@ -25,6 +25,14 @@ export function pick<T>(rng: number, items: readonly T[]): Roll<T> {
   return { value: items[r.value], rng: r.rng }
 }
 
+/** Losuje element z listy; im większa waga, tym częściej wypada. */
+export function pickWeighted<T>(rng: number, items: readonly T[], weightOf: (item: T) => number): Roll<T> {
+  const r = random(rng)
+  let left = r.value * items.reduce((sum, item) => sum + weightOf(item), 0)
+  const value = items.find((item) => (left -= weightOf(item)) < 0) ?? items[items.length - 1]
+  return { value, rng: r.rng }
+}
+
 export function chance(rng: number, probability: number): Roll<boolean> {
   const r = random(rng)
   return { value: r.value < probability, rng: r.rng }

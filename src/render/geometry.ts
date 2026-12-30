@@ -33,9 +33,10 @@ export interface Panel {
 export interface Wall extends Panel {
   /**
    * plain – zwykły mur, front – mur, który w punkcie b kończy się przejściem,
-   * jamb – bok przejścia, rubble – zawał w miejscu, gdzie sąsiad nie ma wyjścia.
+   * jamb – bok przejścia, rubble – zawał w miejscu, gdzie sąsiad nie ma wyjścia,
+   * portal – wir teleportu w płytkiej wnęce.
    */
-  kind: 'plain' | 'front' | 'jamb' | 'rubble'
+  kind: 'plain' | 'front' | 'jamb' | 'rubble' | 'portal'
 }
 
 /** Wyjście z płytki: łuk od strony wnętrza i granica z sąsiednią płytką. */
@@ -77,6 +78,9 @@ export interface Prop {
 export interface TileGeometry {
   walls: Wall[]
   doors: Door[]
+  /** Łuki wszystkich przejść i wnęki z teleportem. */
+  arches: Panel[]
+  portal: Panel | null
   torches: Torch[]
   stones: Stone[]
   props: Prop[]
@@ -89,8 +93,11 @@ const forwardOf = (dir: Dir): readonly [number, number] => [
   dir === 0 ? -1 : dir === 2 ? 1 : 0,
 ]
 
+/** Czy w ścianie jest otwór: przejście albo wnęka z teleportem. */
+const isOpening = (tile: Tile, dir: Dir): boolean => tile.exits[dir] || tile.portal === dir
+
 function build(tiles: Tiles, tile: Tile): TileGeometry {
-  const out: TileGeometry = { walls: [], doors: [], torches: [], stones: [], props: [] }
+  const out: TileGeometry = { walls: [], doors: [], arches: [], portal: null, torches: [], stones: [], props: [] }
   const chamber = tile.kind === 'chamber'
   const half = chamber ? ROOM : CORRIDOR
   const isStart = sameCell(tile, START)
@@ -118,7 +125,7 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
 
   for (const dir of DIRS) {
     const back = turnDir(dir, 2)
-    if (!tile.exits[dir]) {
+    if (!isOpening(tile, dir)) {
       wall('plain', dir, [half, -half], [half, half], back)
     } else {
       const front = chamber ? ROOM : FRAME
@@ -132,6 +139,12 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
         dir,
         arch: panel(dir, [front, -DOOR], [front, DOOR], back),
         border: panel(dir, [0.5, -DOOR], [0.5, DOOR], back),
+      }
+      out.arches.push(door.arch)
+      if (tile.portal === dir) {
+        out.portal = door.border
+        out.walls.push({ ...door.border, kind: 'portal' })
+        continue
       }
       out.doors.push(door)
       if (passageAt(tiles, tile, dir) === 'rubble') {
@@ -155,7 +168,7 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
       for (const dir of DIRS) {
         if (!isStart && dir % 2 !== axis) continue
         const [fx, fy] = forwardOf(dir)
-        const side = tile.exits[dir] ? DOOR + 0.13 : 0.2
+        const side = isOpening(tile, dir) ? DOOR + 0.13 : 0.2
         torch(dir, ROOM - 0.015, -side, -fx, -fy)
         torch(dir, ROOM - 0.015, side, -fx, -fy)
       }
@@ -182,7 +195,7 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
       const luck = roll(dir + 1)
       if (luck < 0.24) prop('skull', at(dir, 0.36, 0.33 + luck * 0.2), 0)
       else if (luck < 0.46) prop('bones', at(dir, 0.34, 0.24 + luck * 0.2), 0)
-      if (!tile.exits[dir] && roll(dir + 11) < 0.55) prop('chains', at(dir, ROOM - 0.012, roll(dir + 21) < 0.5 ? 0 : -0.06), 0.24)
+      if (!isOpening(tile, dir) && roll(dir + 11) < 0.55) prop('chains', at(dir, ROOM - 0.012, roll(dir + 21) < 0.5 ? 0 : -0.06), 0.24)
     })
   } else if (!chamber && roll(5) < 0.4) {
     const blind = DIRS.find((dir) => !tile.exits[dir])
@@ -192,12 +205,27 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
   return out
 }
 
+/** Jak daleko z punktu (x, y) jest do najbliższej z płaszczyzn w kierunku (dx, dy); Infinity, gdy droga jest wolna. */
+export function clearance(panels: readonly Panel[], x: number, y: number, dx: number, dy: number): number {
+  let nearest = Infinity
+  for (const { ax, ay, bx, by } of panels) {
+    const ex = bx - ax
+    const ey = by - ay
+    const cross = dx * ey - dy * ex
+    if (Math.abs(cross) < 1e-9) continue
+    const along = ((ax - x) * ey - (ay - y) * ex) / cross
+    const part = ((ax - x) * dy - (ay - y) * dx) / cross
+    if (along > 0 && along < nearest && part >= 0 && part <= 1) nearest = along
+  }
+  return nearest
+}
+
 const cache = new Map<string, TileGeometry>()
 
 /** Kształt płytki zależy tylko od niej samej i od tego, czy sąsiedzi ją zawalają. */
 export function geometryOf(tiles: Tiles, tile: Tile): TileGeometry {
   const passages = DIRS.map((dir) => (passageAt(tiles, tile, dir) === 'rubble' ? 'r' : tile.exits[dir] ? 'o' : 'w')).join('')
-  const key = `${cellKey(tile)}|${tile.kind}|${passages}|${tile.lit}`
+  const key = `${cellKey(tile)}|${tile.kind}|${passages}|${tile.portal}|${tile.lit}`
   let geometry = cache.get(key)
   if (!geometry) {
     geometry = build(tiles, tile)

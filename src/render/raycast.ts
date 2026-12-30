@@ -34,11 +34,15 @@ export interface VisibleTile {
   reveal: number
   /** Przejścia zasnute mroczną aurą. */
   veils: Door[]
+  /** Czy teleport na tej płytce działa. */
+  awake: boolean
+  /** Jak mocno świeci tu światło Szamanki (0–1). */
+  magic: number
   shades: Shade[]
 }
 
 /** Rodzaj pionowej płaszczyzny; te same numery zna shader murów. */
-export const FACE = { plain: 0, front: 1, jamb: 2, rubble: 3, arch: 4, soffit: 5, veil: 6 } as const
+export const FACE = { plain: 0, front: 1, jamb: 2, rubble: 3, arch: 4, soffit: 5, veil: 6, portal: 7 } as const
 
 /** Płaszczyzna, którą widać w tej klatce. */
 export interface Face {
@@ -110,7 +114,7 @@ export class Raycaster {
     this.tiles.forEach(({ geometry, veils }, tile) => {
       for (const wall of geometry.walls) if (this.isFacing(wall)) this.solid(wall, FACE[wall.kind], tile)
       for (const veil of veils) this.solid(veil.border, FACE.veil, tile)
-      for (const { arch } of geometry.doors) {
+      for (const arch of geometry.arches) {
         const face = this.faces.push({ panel: arch, kind: this.isFacing(arch) ? FACE.arch : FACE.soffit, tile })
         this.project(arch, (slot, z) => {
           const count = this.archCount[slot]
@@ -128,7 +132,8 @@ export class Raycaster {
     })
   }
 
-  private isFacing(panel: Panel): boolean {
+  /** Czy oko jest po tej stronie płaszczyzny, z której ją widać. */
+  isFacing(panel: Panel): boolean {
     return (this.eye.x - panel.ax) * panel.nx + (this.eye.y - panel.ay) * panel.ny > 0
   }
 
@@ -194,7 +199,7 @@ export class Raycaster {
       return
     }
     const { kind, tile } = faces[hit - 1]
-    const inDoor = kind === FACE.veil || kind === FACE.jamb || kind === FACE.rubble
+    const inDoor = kind === FACE.veil || kind === FACE.jamb || kind === FACE.rubble || kind === FACE.portal
     let tunnel = inDoor
 
     for (let i = 0; i < count; i++) {

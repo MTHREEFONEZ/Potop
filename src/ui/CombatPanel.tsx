@@ -1,85 +1,120 @@
 import { useCallback, type ReactNode } from 'react'
-import { DODGE_TIME_MS, RAT_HP } from '../game/config.ts'
-import { currentTile } from '../game/reducer.ts'
-import type { GameState, Phase } from '../game/types.ts'
+import { DODGE_KEYS, FENCER_DIE, MONSTERS } from '../game/config.ts'
+import { bestWeapon, currentPlayer, currentTile, damageOf, fearPenalty, isFencing, isScare, weaponBonus } from '../game/reducer.ts'
+import type { GameState, MonsterKind } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { drawDie, drawFrame, drawKeycap, SMALL_HEART_SIZE, type DieOwner } from './icons.ts'
+import { drawDie, drawFrame, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { damageText } from './text.ts'
+import { damageText, MONSTER_TEXT, STRIKE_NAMES } from './text.ts'
 
 const DIE = 34
+const KEY = 26
 const panelFrame = (b: PixelBuffer) => drawFrame(b, C.rose, 80)
 
 type Tone = 'plain' | 'good' | 'bad'
 
+/** Klawisz w rzędzie: niepotrzebny, do wciśnięcia, trzymany albo spóźniony. */
+type KeyState = 'idle' | 'wanted' | 'held' | 'failed'
+
 interface View {
-  /** Lewe pole o stałym rozmiarze: klawisz albo kostka. */
-  symbol: ReactNode
+  /** Lewe pole o stałym rozmiarze z kostką; uniki mają zamiast niego rząd klawiszy. */
+  symbol?: ReactNode
+  keys?: (key: string) => KeyState
   title: string
   detail: ReactNode
   tone: Tone
 }
 
-function describe(phase: Phase, ratDead: boolean): View {
+const CHORD_TEXT = ['Wciśnij klawisz!', 'Wciśnij dwa naraz!', 'Wciśnij trzy naraz!'] as const
+
+/** Sekwencja uników: przed potworem i przed zjawą wygląda tak samo, zmienia się tylko stawka. */
+function describeDodge(phase: Extract<GameState['phase'], { name: 'dodge' | 'dodgeResult' }>): View {
+  const { by, keys, attack, total } = phase
+  if (phase.name === 'dodge') {
+    return {
+      keys: (key) => (phase.held.includes(key) ? 'held' : keys.includes(key) ? 'wanted' : 'idle'),
+      title: `Unik ${attack} z ${total}`,
+      detail: CHORD_TEXT[keys.length - 1],
+      tone: 'plain',
+    }
+  }
+  const { outcome } = phase
+  const foe = isScare(by) ? null : MONSTER_TEXT[by]
+  if (outcome !== 'dodged') {
+    return {
+      keys: (key) => (keys.includes(key) ? 'failed' : 'idle'),
+      title: outcome === 'tooSlow' ? 'Za wolno!' : 'Zły klawisz!',
+      detail: foe ? `Pierwszy cios należy do ${foe.of}.` : 'Zjawa cię dosięga.',
+      tone: 'bad',
+    }
+  }
+  const last = attack === total
+  return {
+    keys: (key) => (keys.includes(key) ? 'held' : 'idle'),
+    title: last ? 'Uniki udane!' : 'Unik!',
+    detail: !last ? 'Kolejny atak już leci…' : foe ? 'To ty zaczynasz walkę.' : 'Zjawa trafia w pustkę i znika.',
+    tone: 'good',
+  }
+}
+
+function describe(state: GameState, kind: MonsterKind): View {
+  const { phase } = state
+  const foe = MONSTER_TEXT[kind]
+  const player = currentPlayer(state)
+  const bonus = weaponBonus(player)
+  const fencing = isFencing(player)
+  // Pełny strach osłabia każdy rzut.
+  const penalty = fearPenalty(player)
+  const extras = [bonus > 0 && `+${bonus} z broni`, penalty > 0 && `−${penalty} ze strachu`].filter(Boolean).join(', ')
+  const promise = extras ? `Do wyniku: ${extras}.` : 'Ile wypadnie, tyle zadasz obrażeń.'
   switch (phase.name) {
     case 'event':
       return {
-        symbol: <Keycap letter="!" color={C.rose} />,
-        title: phase.again ? 'Szczur wciąż tu jest!' : 'Atakuje cię szczur!',
-        detail: 'Szykuj się do uników. Wciskaj klawisze, które zobaczysz.',
+        keys: () => 'idle',
+        title: foe[phase.meeting],
+        detail: 'Palce na klawisze!',
         tone: 'bad',
       }
-    case 'dodge':
-      return {
-        symbol: <Keycap letter={phase.key} color={C.yellow} testId="klawisz" />,
-        title: `Unik ${phase.attack} z ${phase.total}`,
-        detail: 'Wciśnij ten klawisz, zanim minie czas!',
-        tone: 'plain',
-      }
-    case 'dodgeResult': {
-      const dodged = phase.outcome === 'dodged'
-      const last = phase.attack === phase.total
-      return {
-        symbol: <Keycap letter={phase.key} color={dodged ? C.green : C.red} />,
-        title: dodged ? (last ? 'Wszystkie uniki udane!' : 'Unik!') : phase.outcome === 'tooSlow' ? 'Za wolno!' : 'Zły klawisz!',
-        detail: dodged ? (last ? 'To ty zaczynasz walkę.' : 'Szczur atakuje dalej…') : 'Szczur zadaje cios jako pierwszy.',
-        tone: dodged ? 'good' : 'bad',
-      }
-    }
     case 'playerRoll':
       return {
         symbol: <Die owner="player" face={6} />,
         title: 'Twój atak',
         detail: (
           <>
-            <kbd>Spacja</kbd> rzuć kością
+            <kbd>Spacja</kbd> rzuć {fencing ? 'kośćmi' : 'kością'}
+            {extras && ` (${extras})`}
           </>
         ),
         tone: 'plain',
       }
     case 'playerRolling':
-      return { symbol: <Die owner="player" face={phase.face} rolling />, title: 'Rzucasz kością…', detail: 'Ile wypadnie, tyle zadasz obrażeń.', tone: 'plain' }
+      return { symbol: <Die owner="player" face={phase.face} rolling />, title: fencing ? 'Rzucasz kośćmi…' : 'Rzucasz kością…', detail: promise, tone: 'plain' }
     case 'playerStrike':
-      return { symbol: <Die owner="player" face={phase.face} />, title: 'Tniesz sztyletem!', detail: 'Ostrze już leci w stronę szczura.', tone: 'plain' }
-    case 'playerHit':
+      return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : STRIKE_NAMES[bestWeapon(player.weapons) ?? 'knife'], detail: promise, tone: 'plain' }
+    case 'playerHit': {
+      const { face, extra } = phase
+      const damage = damageOf(player, phase)
+      const dice = extra === null ? `Kostka ${face}` : `Kostki ${face} + ${extra}`
+      const sum = extras ? `${dice}${penalty > 0 ? ` − strach ${penalty}` : ''}${bonus > 0 ? ` + broń ${bonus}` : ''}. ` : ''
       return {
         symbol: <Die owner="player" face={phase.face} />,
-        title: `Zadajesz ${damageText(phase.face)}!`,
-        detail: ratDead ? 'Szczur pokonany!' : 'Teraz kolej szczura.',
-        tone: 'good',
+        title: damage > 0 ? `Zadajesz ${damageText(damage)}!` : 'Pudło ze strachu!',
+        detail: sum + (currentTile(state).monster?.hp === 0 ? foe.dead : `Teraz kolej ${foe.of}.`),
+        tone: damage > 0 ? 'good' : 'bad',
       }
-    case 'ratRolling':
-      return { symbol: <Die owner="rat" face={phase.face} rolling />, title: 'Atak szczura', detail: 'Szczur rzuca swoją kostką…', tone: 'plain' }
-    case 'ratStrike':
-      return { symbol: <Die owner="rat" face={phase.face} />, title: 'Szczur skacze!', detail: 'Rzuca się na ciebie z pazurami.', tone: 'bad' }
-    case 'ratHit':
+    }
+    case 'foeRolling':
+      return { symbol: <Die owner={kind} face={phase.face} rolling />, title: `Atak ${foe.of}`, detail: foe.rolls, tone: 'plain' }
+    case 'foeStrike':
+      return { symbol: <Die owner={kind} face={phase.face} />, title: foe.strikes, detail: foe.strikeDetail, tone: 'bad' }
+    case 'foeHit':
       return phase.face === 0
-        ? { symbol: <Die owner="rat" face={0} />, title: 'Pudło!', detail: 'Szczur kłapie zębami w powietrze.', tone: 'good' }
-        : { symbol: <Die owner="rat" face={phase.face} />, title: `Tracisz ${phase.face} HP!`, detail: `Pazury szczura zadają ci ${damageText(phase.face)}.`, tone: 'bad' }
+        ? { symbol: <Die owner={kind} face={0} />, title: 'Pudło!', detail: foe.missDetail, tone: 'good' }
+        : { symbol: <Die owner={kind} face={phase.face} />, title: `Tracisz ${phase.face} HP!`, detail: `${foe.hitDetail} Dostajesz ${damageText(phase.face)}.`, tone: 'bad' }
     default:
-      return { symbol: null, title: '', detail: '', tone: 'plain' }
+      return { title: '', detail: '', tone: 'plain' }
   }
 }
 
@@ -94,9 +129,17 @@ interface Props {
  */
 export function CombatPanel({ state, onRoll }: Props) {
   const { phase, phaseId } = state
-  const hp = currentTile(state).rat?.hp ?? 0
-  const view = describe(phase, hp === 0)
+  // Podczas uników przed zjawą na płytce nie ma potwora.
+  const { monster } = currentTile(state)
+  const dodging = phase.name === 'dodge' || phase.name === 'dodgeResult'
+  const haunted = dodging && isScare(phase.by)
+  const kind = monster?.kind ?? 'rat'
+  const view = dodging ? describeDodge(phase) : describe(state, kind)
   const waiting = phase.name === 'playerRoll'
+  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : 0
+  // Miejsce na drugą kostkę czeka przez całą walkę, więc tekst nigdy się nie przesuwa.
+  const fencing = !haunted && isFencing(currentPlayer(state))
+  const rolled = phase.name === 'playerRolling' || phase.name === 'playerStrike' || phase.name === 'playerHit' ? phase.extra : null
 
   return (
     <div
@@ -104,56 +147,82 @@ export function CombatPanel({ state, onRoll }: Props) {
       aria-labelledby="walka-tytul"
       className={waiting ? 'window window--combat window--click' : 'window window--combat'}
       data-testid="panel-walki"
+      data-foe={haunted ? phase.by : kind}
       onClick={waiting ? onRoll : undefined}
     >
-      <PixelCanvas width={196} height={64} draw={panelFrame} className="window__frame" />
+      <PixelCanvas width={212} height={64} draw={panelFrame} className="window__frame" />
       <header className="window__header" data-testid="walka-naglowek">
-        <h2 id="walka-tytul" className="label label--rat">
-          Agresywny szczur
+        <h2 id="walka-tytul" className="label label--foe">
+          {haunted ? 'Zjawa' : MONSTER_TEXT[kind].name}
         </h2>
-        <div data-testid="zycie-szczura" data-hp={hp} role="img" aria-label={`Życie szczura: ${hp} z ${RAT_HP}`}>
-          <Hearts size={SMALL_HEART_SIZE} hp={hp} max={RAT_HP} lost={phase.name === 'playerHit' ? phase.face : 0} />
-        </div>
+        {monster && !haunted && (
+          <div data-testid="zycie-potwora" data-hp={monster.hp} role="img" aria-label={`Życie potwora: ${monster.hp} z ${MONSTERS[kind].hp}`}>
+            <Hearts size="small" hp={monster.hp} max={MONSTERS[kind].hp} lost={lost} />
+          </div>
+        )}
       </header>
-      <div className="window__body combat">
-        <div className="combat__symbol">{view.symbol}</div>
+      <div className="window__body combat" data-fencing={fencing && !view.keys} data-keys={Boolean(view.keys)}>
+        {!view.keys && <div className="combat__symbol">{view.symbol}</div>}
         <div className="combat__text" data-tone={view.tone} aria-live="assertive">
           <strong data-testid="walka-wynik">{view.title}</strong>
           <span>{view.detail}</span>
         </div>
+        {view.keys && (
+          <div className="combat__keys" data-testid="klawisze" data-wanted={dodging ? phase.keys.join('') : ''}>
+            {DODGE_KEYS.map((key) => (
+              <Keycap key={key} letter={key} state={view.keys!(key)} />
+            ))}
+          </div>
+        )}
+        {fencing && !view.keys && (
+          <div className="combat__extra" data-testid="druga-kostka" data-face={rolled}>
+            {(rolled !== null || waiting) && <SmallDie face={rolled ?? FENCER_DIE.length} rolling={phase.name === 'playerRolling'} />}
+          </div>
+        )}
       </div>
       <footer className="window__footer timer" data-testid="walka-stopka">
         {phase.name === 'dodge' && (
-          <div key={phaseId} className="timer__bar" style={{ animationDuration: `${DODGE_TIME_MS}ms` }} />
+          <div key={phaseId} className="timer__bar" style={{ animationDuration: `${phase.ms}ms` }} />
         )}
       </footer>
     </div>
   )
 }
 
-function Keycap({ letter, color, testId }: { letter: string; color: Color; testId?: string }) {
-  const paint = useCallback((buffer: PixelBuffer, unit: number) => drawKeycap(buffer, unit, color), [color])
+const KEY_COLORS: Record<KeyState, Color> = { idle: C.greyDark, wanted: C.yellow, held: C.greenLight, failed: C.red }
+
+function Keycap({ letter, state }: { letter: string; state: KeyState }) {
+  const paint = useCallback((buffer: PixelBuffer) => drawKeycap(buffer, letter, KEY_COLORS[state], state === 'held'), [letter, state])
   return (
-    <div className="keycap">
-      <PixelCanvas width={DIE} height={DIE} draw={paint} />
-      <span data-testid={testId}>{letter}</span>
+    <div className="keycap" data-state={state} data-testid={`klawisz-${letter}`}>
+      <PixelCanvas width={KEY} height={KEY} draw={paint} label={letter} />
     </div>
   )
 }
 
+/** Turlanie: przypadkowe ścianki, coraz wolniej, a na końcu właściwy wynik. */
+function tumble(faces: readonly number[], face: number, time: number, seed: number): readonly [shown: number, spin: number] {
+  const t = Math.min(1, time / 0.72)
+  const step = Math.floor(18 * (1 - (1 - t) ** 2))
+  return [t >= 1 ? face : faces[Math.floor(hash2(step, seed) * faces.length)], (1 - t) ** 2 * 11]
+}
+
+function SmallDie({ face, rolling }: { face: number; rolling: boolean }) {
+  const paint = useCallback(
+    (buffer: PixelBuffer, time: number) => {
+      const [shown, spin] = rolling ? tumble(FENCER_DIE, face, time, 9) : [face, 0]
+      drawSmallDie(buffer, shown, -spin)
+    },
+    [face, rolling],
+  )
+  return <PixelCanvas width={SMALL_DIE[0]} height={SMALL_DIE[1]} draw={paint} fps={rolling ? 30 : 0} label={rolling ? undefined : `Druga kostka: ${face}`} />
+}
+
 function Die({ owner, face, rolling = false }: { owner: DieOwner; face: number; rolling?: boolean }) {
   const paint = useCallback(
-    (buffer: PixelBuffer, unit: number, time: number) => {
-      if (!rolling) {
-        drawDie(buffer, unit, owner, face, 0)
-        return
-      }
-      // Turlanie: przypadkowe ścianki, coraz wolniej, a na końcu właściwy wynik.
-      const t = Math.min(1, time / 0.72)
-      const step = Math.floor(18 * (1 - (1 - t) ** 2))
-      const faces = owner === 'player' ? 6 : 3
-      const shown = Math.floor(hash2(step, 7) * faces) + (owner === 'player' ? 1 : 0)
-      drawDie(buffer, unit, owner, t >= 1 ? face : shown, (1 - t) ** 2 * 11)
+    (buffer: PixelBuffer, time: number) => {
+      const [shown, spin] = rolling ? tumble(owner === 'player' ? [1, 2, 3, 4, 5, 6] : MONSTERS[owner].die, face, time, 7) : [face, 0]
+      drawDie(buffer, owner, shown, spin)
     },
     [owner, face, rolling],
   )

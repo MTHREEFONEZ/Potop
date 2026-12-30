@@ -1,10 +1,14 @@
-import { tileAt } from '../game/dungeon.ts'
-import { currentPlayer, isCombat } from '../game/reducer.ts'
-import type { Cell, Dir, GameState } from '../game/types.ts'
-import { DURATION } from '../game/config.ts'
+import { DURATION, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
+import { cellKey, sameCell, tileAt } from '../game/dungeon.ts'
+import { canCrawl, currentPlayer, damageOf, fireNearby, isCombat, isIntro, isScare } from '../game/reducer.ts'
+import type { Cell, Dir, GameState, HeroKind, Phase, PhaseName, PlayerIndex, Tile } from '../game/types.ts'
+import { aimAt, bearingTo, DEGREE, distance, notices, QUARTER, standingPlace, thresholdOf, turnBetween } from './gaze.ts'
+import { clearance, geometryOf, type Torch } from './geometry.ts'
+import { postOf, routeOf, settle, steer, touchedThreshold, type Route } from './walking.ts'
 
 export const EYE = 0.27
-const QUARTER = Math.PI / 2
+/** Ogniskowa rzutu na ekran, w ułamku wysokości obrazu. */
+export const FOCAL = 0.76
 /** Ile czasu nowa płytka „napsikuje się" w ciemności, zanim gracz na nią ruszy. */
 export const REVEAL_MS = 480
 
@@ -14,11 +18,37 @@ export const PICKUP = { grab: 620, lifted: 1080, pocket: 1720, stowed: 1980 } as
 export const GUST = { bends: 260, dies: 1050 } as const
 /** Zapalanie świecy: kiedy ręka sięga kręgu i kiedy knot chwyta ogień. */
 export const RELIGHT = { reach: 620, lit: 1050 } as const
+/** Uzdrowienie: dłoń sięga wody, unosi ją do ust i opada. */
+export const SIP = { dip: 520, mouth: 1150, done: 1500 } as const
+/** Magia światła: dłoń unosi iskrę, która rozbłyska i rozchodzi się po polach. */
+export const CAST = { raised: 420, burst: 640, spread: 1080 } as const
 /** Tyle trwa sięgnięcie kluczem do zamka skrzyni. */
 export const UNLOCK_REACH = 620
 
-/** Szybkość obracania głowy: im mniej, tym wolniej. */
-const TURN_RATE = 6.5
+/** Szybkość, z jaką głowa sama obraca się do celu: im mniej, tym wolniej. */
+const TURN_RATE = 9
+/** Jak daleko gracz może spojrzeć w górę i w dół, w ułamku wysokości obrazu. */
+const NOD = { up: -0.26, down: 0.34 } as const
+/** Długość dwóch kroków, w płytkach: po tylu kołysanie głowy zaczyna się od nowa. */
+const STRIDE = 0.36
+/** Tę część czasu przejścia zajmuje dojście do samego progu. */
+const TO_THRESHOLD = 0.36
+/** Przejście między płytkami: na tej części drogi przed progiem ekran ciemnieje, a potem w tyle ms się rozjaśnia. */
+const SHADE_BEFORE = 0.27
+const SHADE_AFTER = 480
+/** Bliżej siebie gracze nie stają: ten, który nie ma tury, odsuwa się na bok. */
+const PERSONAL_SPACE = 0.24
+/** Bliżej podejść się nie da: drugi gracz przepuszcza tego, kto gra. */
+const SQUEEZE = 0.15
+/** Skąd drugi gracz rusza na początku gry. */
+const WAITING: Cell = { x: -0.24, y: -0.22 }
+
+/** Etapy, w których gracz może się rozglądać. */
+const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
+/** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap'])
+/** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
+const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 export const smooth = (t: number): number => {
@@ -32,7 +62,48 @@ export function walkProgress(placed: boolean, elapsed: number): number {
   return placed ? smooth((elapsed - REVEAL_MS) / (DURATION.walkNewTile - REVEAL_MS)) : smooth(elapsed / DURATION.walk)
 }
 
-/** Oczy aktywnego gracza. Wygładza obroty, marsz, uniki i upadek. */
+/** Droga przez próg: do niego krótkie dojście, a za nim zwalniający krok w głąb płytki. */
+function crossingProgress(placed: boolean, elapsed: number, door: number): number {
+  const wait = placed ? REVEAL_MS : 0
+  const t = clamp01((elapsed - wait) / ((placed ? DURATION.walkNewTile : DURATION.walk) - wait))
+  if (t < TO_THRESHOLD) return door * (t / TO_THRESHOLD) ** 1.4
+  const past = (t - TO_THRESHOLD) / (1 - TO_THRESHOLD)
+  return door + (1 - door) * past * (1.4 - 0.4 * past)
+}
+
+/** Czołganie to trzy podciągnięcia z chwilą oddechu po każdym. */
+const PULLS = 3
+export function crawlProgress(elapsed: number): number {
+  const t = clamp01(elapsed / DURATION.crawl) * PULLS
+  return Math.min(1, (Math.floor(t) + smooth((t % 1) * 1.35)) / PULLS)
+}
+
+/** Jak wysoko nad ziemią są oczy powalonego Kmicica, gdy wstaje po uzdrowieniu: 0 – leży, 1 – stoi. */
+export const risen = (elapsed: number): number => smooth((elapsed - SIP.mouth) / (DURATION.heal - SIP.mouth - 120))
+
+/** Skąd i dokąd gracz właśnie idzie; gdy stoi, oba pola są takie same. */
+export function journeyOf(state: GameState): { from: Cell; to: Cell; heading: Dir } {
+  const { phase } = state
+  if (phase.name === 'walk' || phase.name === 'crawl') return { from: phase.from, to: phase.to, heading: phase.dir }
+  if (phase.name === 'retreat') return { from: phase.path[phase.step], to: phase.path[phase.step + 1], heading: phase.dir }
+  const { cell, heading } = currentPlayer(state)
+  return { from: cell, to: cell, heading }
+}
+
+/** Walka z potworem, a nie uniki przed zjawą. */
+export const isDuel = (phase: Phase): boolean => isCombat(phase) && !('by' in phase && isScare(phase.by))
+
+/** Gdzie na swojej płytce stoi gracz i jak patrzy. */
+export interface Pose extends Cell {
+  cell: string
+  yaw: number
+  nod: number
+}
+
+/**
+ * Oczy aktywnego gracza. Po płytce gracz chodzi, gdzie chce, i swobodnie się rozgląda.
+ * Przez próg, w walce i przy pracy rąk prowadzi go gra. Kamera pamięta też, gdzie stoi drugi gracz.
+ */
 export class Camera {
   x = 0
   y = 0
@@ -41,54 +112,148 @@ export class Camera {
   roll = 0
   /** Pochylenie głowy w dół, w ułamku wysokości obrazu. */
   tilt = 0
-  /** Przechylenie głowy na bok, gdy gracz zagląda do kieszeni. */
-  private lean = 0
+  /** Ta część pochylenia, o której nie decyduje gracz: zerknięcie na przedmiot, kieszeń albo potwora. */
+  glance = 0
   /** Faza kroków – kołysze dłonią ze świecą. */
   stride = 0
-  private targetYaw = 0
-  private dir: Dir = 0
+  /** Przejście albo ściana, na którą gracz patrzy. */
+  aim: Dir = 0
+  /** Czy gracz widzi już skradającą się zjawę. */
+  spotted = false
+  /** Próg, na który gracz właśnie wchodzi. Gdy reguły gry się o nim dowiedzą, woła się `crossed`. */
+  crossing: Dir | null = null
+  /** Przejście między płytkami: od 0 do 1 ekran ciemnieje, od 1 do 2 znów się rozjaśnia. */
+  passage = 0
+  /** Kąt, pod którym gracz widzi środek płytki; tam stoi potwór. */
+  front = 0
+  /** Drugi gracz. */
+  companion: Pose = { cell: '', x: 0, y: 0, yaw: 0, nod: 0 }
+
+  /** Pochylenie, o którym decyduje gracz. */
+  private nod = 0
+  /** Przechylenie głowy na bok, gdy gracz zagląda do kieszeni. */
+  private lean = 0
+  private free = false
+  /** Trzymany klawisz marszu, wygładzona szybkość i droga przebyta od początku gry. */
+  private walking = 0
+  private pace = 0
+  private steps = 0
+  /** Czy następne dotknięcie progu się liczy; po odmowie trzeba się cofnąć albo puścić klawisz. */
+  private armed = true
+  /** Droga na sąsiednią płytkę i miejsce, w którym się kończy. */
+  private route: Route | null = null
+  private landing: { index: PlayerIndex; pose: Pose } | null = null
+  /** Skąd gracz ruszył w tym etapie. */
+  private start: Cell = { x: 0, y: 0 }
+  /** Kiedy gracz minął próg. */
+  private passedAt = -Infinity
+  private passed = false
+  /** Trzymany klawisz obrotu i wygładzona szybkość, jaką daje (w radianach na sekundę). */
+  private turning = 0
+  private spin = 0
+  /** Dokąd głowa sama się obraca; null, gdy już tam patrzy. */
+  private goal: number | null = null
+  /** O ile w tym marszu gracz sam odwrócił wzrok od drogi. */
+  private aside = 0
+  private phaseId = -1
   private owner = -1
-  private drag: { from: number } | null = null
+  private readonly poses: Pose[] = []
 
-  /** Kierunek świata najbliższy temu, w którym teraz patrzymy. */
-  facing(): Dir {
-    return (((Math.round(this.yaw / QUARTER) % 4) + 4) % 4) as Dir
+  /** Trzymany klawisz marszu: 1 do przodu, −1 do tyłu, 0 – żaden. */
+  walk(way: -1 | 0 | 1): void {
+    this.walking = way
   }
 
-  startDrag(): void {
-    this.drag = { from: this.yaw }
+  /** Reguły gry wiedzą już o progu; ten sam nie zgłosi się drugi raz bez cofnięcia się. */
+  crossed(): void {
+    this.crossing = null
+    this.armed = false
   }
 
-  dragTo(angle: number): Dir {
-    if (this.drag) this.yaw = this.drag.from + angle
-    return this.facing()
+  /** Trzymany klawisz obrotu: −1 w lewo, 1 w prawo, 0 – żaden. */
+  turn(way: -1 | 0 | 1): void {
+    this.turning = way
   }
 
-  endDrag(): void {
-    this.drag = null
-    this.targetYaw = Math.round(this.yaw / QUARTER) * QUARTER
+  /** Ruch myszy: obrót głowy w prawo i w dół, w radianach. */
+  look(right: number, down: number): void {
+    if (!this.free) return
+    this.rotate(right)
+    this.nod = Math.max(NOD.up, Math.min(NOD.down, this.nod + down * FOCAL))
+  }
+
+  private rotate(angle: number): void {
+    this.yaw += angle
+    this.aside += angle
+    if (this.goal !== null) this.goal += angle
   }
 
   update(state: GameState, elapsed: number, dt: number, time: number): void {
     const player = currentPlayer(state)
-    const { phase } = state
-    if (this.drag && phase.name !== 'explore' && phase.name !== 'walk') this.endDrag()
+    const { phase, tiles } = state
+    const { from, to, heading } = journeyOf(state)
+    const tile = tileAt(tiles, from)!
+    const moving = !sameCell(from, to)
 
-    if (this.owner !== state.current) {
-      this.owner = state.current
-      this.drag = null
-      this.yaw = this.targetYaw = player.dir * QUARTER
-    } else if (player.dir !== this.dir) {
-      const steps = (((player.dir - this.dir) % 4) + 4) % 4
-      this.targetYaw += (steps === 3 ? -1 : steps) * QUARTER
+    const fresh = this.phaseId !== state.phaseId
+    if (fresh && this.landing) {
+      // Droga kończy się tam, dokąd prowadziła, nawet gdy przeglądarka zgubiła po drodze klatki.
+      this.poses[this.landing.index] = { ...this.landing.pose, yaw: this.yaw, nod: this.nod }
+      this.landing = null
     }
-    this.dir = player.dir
-    if (!this.drag) this.yaw += (this.targetYaw - this.yaw) * (1 - Math.exp(-dt * TURN_RATE))
+    // Nowa tura: gracz stoi i patrzy tak, jak skończył. Po wyjściu z teleportu – przed siebie.
+    const before = this.poses[state.current]
+    const pose = this.poseOf(state, state.current)
+    if (this.owner !== state.current || pose !== before) {
+      this.yaw = pose.yaw
+      this.nod = pose.nod
+      this.owner = state.current
+      this.goal = null
+      this.spin = 0
+      this.pace = 0
+    }
+    if (fresh) {
+      this.phaseId = state.phaseId
+      this.aside = 0
+      this.start = { x: pose.x, y: pose.y }
+      this.route = null
+      this.passed = false
+      if (moving) {
+        const end = standingPlace(to, heading, phase.name === 'crawl' ? LYING_STAND : undefined)
+        this.route = routeOf(tile, this.start, heading, end)
+        this.landing = { index: state.current, pose: { cell: cellKey(to), ...end, yaw: 0, nod: 0 } }
+      }
+    }
 
-    // W walce patrzymy odrobinę niżej, żeby panel nie zasłaniał szczura.
-    let look = isCombat(phase) ? 0.11 : phase.name === 'unlock' ? 0.09 : 0
+    this.free = FREE.has(phase.name) || canCrawl(state)
+    this.move(state, tile, pose, elapsed, dt, time)
+    this.makeRoom(state, tileAt(tiles, to)!, this.landing?.pose ?? pose, dt)
+    const place: Cell = pose
+    this.front = distance(pose, tile) > 0.04 ? bearingTo(pose, tile) : this.yaw
+    const speed = this.free ? this.turning * TURN_SPEED * DEGREE : 0
+    this.spin += (speed - this.spin) * (1 - Math.exp(-dt * 16))
+    if (this.free && Math.abs(this.spin) > 0.01) this.rotate(this.spin * dt)
+    if (!STILL.has(phase.name)) this.goal = this.goalOf(state, elapsed, place)
+    if (this.goal !== null) {
+      const left = turnBetween(this.yaw, this.goal)
+      this.yaw += left * (1 - Math.exp(-dt * TURN_RATE))
+      if (Math.abs(left) < 0.004 && STILL.has(phase.name)) this.goal = null
+    }
+    if (!this.free) this.nod *= Math.exp(-dt * 5)
+    pose.yaw = this.yaw
+    pose.nod = this.nod
+    if (phase.name !== 'walk' && this.free) this.aim = aimAt(tile, pose, this.yaw, player.dir)
+    this.spotted = phase.name === 'scareWarning' && notices(this.yaw, phase.from)
+
+    // W walce patrzymy niżej, żeby panel nie zasłaniał szczura; wysokim potworom patrzymy w oczy.
+    const foe = isCombat(phase) ? tileAt(state.tiles, player.cell)?.monster : null
+    let look = isCombat(phase) ? (foe && foe.kind !== 'rat' ? 0.045 : 0.11) : phase.name === 'unlock' ? 0.09 : 0
     let lean = 0
-    if (phase.name === 'relight') look = elapsed < RELIGHT.lit + 250 ? 0.27 : 0
+    // Na starcie ogień jest w kręgu na podłodze, a w komnatach – w pochodniach na murach.
+    const fire = fireNearby(state)
+    const start = fire === 'circle'
+    if (phase.name === 'relight' && elapsed < RELIGHT.lit + 250) look = start ? 0.27 : fire === 'torches' ? -0.27 : 0
+    if (phase.name === 'heal' && !player.downed) look = elapsed < SIP.mouth ? (start ? 0.27 : 0.1) : -0.02
     if (phase.name === 'pickup') {
       if (elapsed < PICKUP.grab) look = 0.24
       else if (elapsed < PICKUP.lifted) look = 0.08
@@ -97,13 +262,12 @@ export class Camera {
         lean = -0.08
       }
     }
-    this.tilt += (look - this.tilt) * (1 - Math.exp(-dt * 6.5))
+    this.glance += (look - this.glance) * (1 - Math.exp(-dt * 6.5))
+    this.tilt = this.glance + this.nod
     this.lean += (lean - this.lean) * (1 - Math.exp(-dt * 5))
 
-    // Pozycja: środek płytki, a w marszu – między płytkami.
-    let x = player.cell.x
-    let y = player.cell.y
-    let back = this.pullBack(state, player.cell)
+    const lying = LYING[player.hero]
+    let { x, y } = place
     let bob = 0
     let sway = 0
     let roll = 0
@@ -113,25 +277,21 @@ export class Camera {
     let drop = 0
     this.stride = 0
 
-    const walkBetween = (from: Cell, to: Cell, t: number, stagger: number) => {
-      x = mix(from.x, to.x, t)
-      y = mix(from.y, to.y, t)
-      back = mix(this.pullBack(state, from), this.pullBack(state, to), t)
-      this.stride = Math.sin(t * Math.PI * 2)
+    const stepping = (t: number, stagger: number) => {
+      this.stride = Math.sin(t * Math.PI * 2) * Math.min(1, stagger)
       bob = -Math.abs(this.stride) * 0.014 * stagger
       sway = this.stride * 0.008 * stagger
       roll = this.stride * 0.012 * stagger
     }
 
+    if (isIntro(phase)) this.yaw = heading * QUARTER + Math.sin(time * 0.35) * 0.1
     switch (phase.name) {
-      case 'title':
-        this.yaw = this.targetYaw + Math.sin(time * 0.35) * 0.1
-        break
+      case 'explore':
       case 'walk':
-        walkBetween(phase.from, phase.to, walkProgress(phase.placed, elapsed), 1)
+        stepping(this.steps / STRIDE, Math.min(1, Math.abs(this.pace) / (WALK_SPEED.ahead * 0.6)))
         break
       case 'retreat':
-        walkBetween(phase.path[phase.step], phase.path[phase.step + 1], elapsed / DURATION.retreatStep, 3)
+        stepping(elapsed / DURATION.retreatStep, 3)
         eye -= 0.05
         break
       case 'dodgeResult':
@@ -149,17 +309,17 @@ export class Camera {
         break
       }
       case 'playerHit': {
-        const force = 0.5 + phase.face / 6
+        const force = 0.5 + Math.min(9, damageOf(player, phase)) / 6
         lunge = 0.03 * (1 - smooth(elapsed / 420))
         roll = -0.035 * (1 - smooth(elapsed / 380)) + Math.sin(elapsed * 0.08) * 0.012 * force * Math.max(0, 1 - elapsed / 260)
         break
       }
-      case 'ratStrike':
-        // Odruchowe cofnięcie się przed skokiem.
-        lunge = -0.035 * smooth((elapsed / DURATION.ratStrike - 0.35) / 0.65)
-        if (phase.face === 0) sway = -0.07 * smooth((elapsed / DURATION.ratStrike - 0.6) / 0.4)
+      case 'foeStrike':
+        // Odruchowe cofnięcie się przed ciosem.
+        lunge = -0.035 * smooth((elapsed / DURATION.foeStrike - 0.35) / 0.65)
+        if (phase.face === 0) sway = -0.07 * smooth((elapsed / DURATION.foeStrike - 0.6) / 0.4)
         break
-      case 'ratHit':
+      case 'foeHit':
         if (phase.face > 0) {
           const shake = Math.max(0, 1 - elapsed / 520) * (0.7 + phase.face * 0.5)
           const jolt = Math.exp(-elapsed / 130)
@@ -181,49 +341,229 @@ export class Camera {
         roll = (-0.045 + Math.sin(elapsed * 0.017) * 0.015) * force
         break
       }
-      case 'panic': {
+      case 'scareWarning': {
+        // Gracz drży coraz mocniej, im bliżej jest to, co się skrada.
+        const nerves = clamp01(elapsed / phase.ms)
+        sway = Math.sin(elapsed * 0.041) * 0.004 * nerves
+        roll = Math.sin(elapsed * 0.029) * 0.01 * nerves
+        break
+      }
+      case 'scareLeap': {
+        const jump = Math.max(0, 1 - Math.abs(elapsed - DURATION.scareLeap * 0.62) / 260)
+        lunge = -0.05 * smooth((elapsed - DURATION.scareLeap * 0.42) / 160)
+        roll = Math.sin(elapsed * 0.06) * 0.05 * jump
+        drop = jump * 0.02
+        break
+      }
+      case 'scareHit': {
         const shake = Math.max(0, 1 - elapsed / 900)
+        const jolt = Math.exp(-elapsed / 150)
         sway = Math.sin(elapsed * 0.05) * 0.02 * shake
-        roll = Math.sin(elapsed * 0.037) * 0.05 * shake
+        roll = Math.sin(elapsed * 0.037) * 0.05 * shake + jolt * 0.15
+        drop = jolt * 0.03
         break
       }
       case 'fall': {
-        const t = clamp01(elapsed / (DURATION.fall * 0.62))
-        eye = mix(EYE - 0.05, LYING_EYE, t * t)
-        roll = LYING_ROLL * t * t
+        const t = clamp01(elapsed / (DURATION.fall * 0.62)) ** 2
+        eye = mix(EYE - 0.05, lying.eye, t)
+        roll = lying.roll * t
+        break
+      }
+      case 'crawl': {
+        // Raz jedna, raz druga ręka podciąga ciało do przodu.
+        const pull = (elapsed / DURATION.crawl) * PULLS * Math.PI
+        eye = lying.eye + Math.abs(Math.sin(pull)) * 0.022
+        roll = lying.roll + Math.sin(pull) * 0.11
+        sway = Math.sin(pull) * 0.012
         break
       }
     }
-    if (player.downed && phase.name !== 'fall') {
-      eye = LYING_EYE + Math.sin(time * 1.6) * 0.004
-      roll = LYING_ROLL + Math.sin(time * 0.8) * 0.015
-      back = Math.min(back, 0.3)
+    if (player.downed && phase.name !== 'fall' && phase.name !== 'crawl') {
+      const up = phase.name === 'heal' ? risen(elapsed) : 0
+      eye = mix(lying.eye + Math.sin(time * 1.6) * 0.004, EYE, up)
+      roll = (lying.roll + Math.sin(time * 0.8) * 0.015) * (1 - up)
     }
 
     const fx = Math.sin(this.yaw)
     const fy = -Math.cos(this.yaw)
-    // Za plecami jest ściana: cofnięcie w walce nie może wejść w mur.
-    const behind = lunge === 0 ? back : Math.min(0.435, back - lunge)
-    this.x = x - fx * behind - fy * sway
-    this.y = y - fy * behind + fx * sway
+    // Żaden ruch głowy nie może wejść w mur ani w ciemność nieodkrytego przejścia.
+    const { walls, doors } = geometryOf(tiles, tile)
+    const solid = [...walls, ...doors.map(({ border }) => border)]
+    const push = (dx: number, dy: number, amount: number) => {
+      const way = Math.sign(amount)
+      const room = moving ? Infinity : clearance(solid, x, y, dx * way, dy * way) - 0.025
+      const far = way * Math.min(Math.abs(amount), Math.max(0, room))
+      x += dx * far
+      y += dy * far
+    }
+    push(fx, fy, lunge)
+    push(-fy, fx, sway)
+    this.x = x
+    this.y = y
     this.eye = eye + bob - drop
     this.roll = Math.abs(this.lean) > 0.002 ? roll + this.lean : roll
   }
 
-  /**
-   * O ile cofnąć oko od środka płytki, żeby więcej widzieć. W komnacie – pod
-   * ścianę. W korytarzu – w głąb przejścia za plecami, o ile jakieś tam jest.
-   */
-  private pullBack(state: GameState, cell: Cell): number {
-    const tile = tileAt(state.tiles, cell)!
-    if (tile.kind === 'chamber') return 0.4
-    const behind = (quarter: number) => (tile.exits[(((quarter + 2) % 4) + 4) % 4] ? 0.36 : 0.14)
-    const quarter = Math.floor(this.yaw / QUARTER)
-    const wanted = mix(behind(quarter), behind(quarter + 1), smooth(this.yaw / QUARTER - quarter))
-    // Przy patrzeniu na ukos nie wolno wycofać się w róg muru.
-    return Math.min(wanted, 0.185 / Math.max(0.01, Math.min(Math.abs(Math.sin(this.yaw)), Math.abs(Math.cos(this.yaw)))))
+  /** Gdzie stoi gracz. Kto trafił na płytkę inaczej niż pieszo, zaczyna tuż za jej progiem. */
+  private poseOf(state: GameState, index: PlayerIndex): Pose {
+    const { cell, heading } = state.players[index]
+    const known = this.poses[index]
+    if (known?.cell === cellKey(cell)) return known
+    const waits = !known && index === 1 && sameCell(cell, { x: 0, y: 0 })
+    const spot = waits ? WAITING : standingPlace(cell, heading)
+    const yaw = waits ? bearingTo(WAITING, standingPlace(cell, state.players[0].heading)) : heading * QUARTER
+    return (this.poses[index] = { cell: cellKey(cell), ...spot, yaw, nod: 0 })
+  }
+
+  /** Krok gracza w tej klatce: własny, przez próg albo do tego, czym się właśnie zajmuje. */
+  private move(state: GameState, tile: Tile, pose: Pose, elapsed: number, dt: number, time: number): void {
+    const { phase, tiles } = state
+    const { route, start } = this
+    const from: Cell = { x: pose.x, y: pose.y }
+    const put = ({ x, y }: Cell) => {
+      pose.x = x
+      pose.y = y
+    }
+    this.crossing = null
+    let shade = 0
+    if (route) {
+      const t =
+        phase.name === 'walk' ? crossingProgress(phase.placed, elapsed, route.door) : phase.name === 'crawl' ? crawlProgress(elapsed) : clamp01(elapsed / DURATION.retreatStep)
+      put(route.at(t))
+      shade = 1 - (route.door - t) / Math.min(SHADE_BEFORE, route.door)
+      if (!this.passed && t >= route.door) {
+        this.passed = true
+        this.passedAt = time
+      }
+    } else if (phase.name === 'explore') {
+      this.stroll(state, tile, pose, dt)
+    } else if (phase.name === 'portalIn') {
+      // Krok prosto w wir; reszty dopełnia zawirowanie całego obrazu.
+      const t = smooth(elapsed / (DURATION.portalIn * 0.9))
+      const rift = thresholdOf(tile, tile.portal!, -0.06)
+      put({ x: mix(start.x, rift.x, t), y: mix(start.y, rift.y, t) })
+    } else {
+      const goal = this.taskPlace(state, tile, pose)
+      if (goal) {
+        // Leżący dochodzi na miejsce dopiero, gdy wstanie.
+        const rate = 1 - Math.exp(-dt * 6 * (currentPlayer(state).downed ? risen(elapsed) : 1))
+        put(settle(tiles, tile, { x: mix(pose.x, goal.x, rate), y: mix(pose.y, goal.y, rate) }))
+      }
+    }
+    const since = (time - this.passedAt) / (SHADE_AFTER / 1000)
+    this.passage = since >= 0 && since < 1 ? 1 + since : this.passed ? 0 : clamp01(shade)
+    const gone = distance(from, pose)
+    this.steps += gone
+    if (phase.name === 'walk') this.pace += (gone / Math.max(dt, 0.001) - this.pace) * (1 - Math.exp(-dt * 8))
+    else if (phase.name !== 'explore') this.pace = 0
+  }
+
+  /** Swobodny marsz: mury zatrzymują, a przekroczenie progu to już ruch na sąsiednią płytkę. */
+  private stroll(state: GameState, tile: Tile, pose: Pose, dt: number): void {
+    const { tiles } = state
+    const wish = this.walking > 0 ? WALK_SPEED.ahead : this.walking < 0 ? -WALK_SPEED.back : 0
+    this.pace += (wish - this.pace) * (1 - Math.exp(-dt * 11))
+    if (wish === 0 && Math.abs(this.pace) < 0.02) this.pace = 0
+    if (this.pace !== 0) {
+      const angle = this.pace > 0 ? steer(tile, pose, this.yaw) : this.yaw
+      const far = this.pace * dt
+      const { x, y } = settle(tiles, tile, { x: pose.x + Math.sin(angle) * far, y: pose.y - Math.cos(angle) * far })
+      // Pod ścianą krok zwalnia, więc głowa przestaje się kołysać.
+      const held = distance(pose, { x, y }) / Math.abs(far)
+      pose.x = x
+      pose.y = y
+      if (held < 0.25) this.pace *= Math.exp(-dt * 14)
+    }
+    const touched = this.walking > 0 ? touchedThreshold(tiles, tile, pose, this.yaw) : null
+    if (touched === null) this.armed = true
+    else if (this.armed) this.crossing = touched
+  }
+
+  /** Miejsce, w którym gracz staje do walki albo do pracy; null, gdy zostaje tam, gdzie jest. */
+  private taskPlace(state: GameState, tile: Tile, pose: Pose): Cell | null {
+    const { phase, tiles } = state
+    const { heading } = currentPlayer(state)
+    if (isDuel(phase) || BUSY.has(phase.name)) return postOf(tiles, tile, pose, heading)
+    if (phase.name !== 'relight') return null
+    const fire = fireNearby(state)
+    if (fire === 'circle') return postOf(tiles, tile, pose, heading)
+    const torch = fire === 'torches' ? nearestTorch(state, tile, pose) : null
+    return torch && { x: torch.x + torch.nx * 0.28, y: torch.y + torch.ny * 0.28 }
+  }
+
+  /** Drugi gracz ustępuje miejsca temu, kto właśnie gra, i schodzi z drogi potworowi. */
+  private makeRoom(state: GameState, tile: Tile, me: Cell, dt: number): void {
+    const index = state.current === 0 ? 1 : 0
+    const other = this.poseOf(state, index)
+    this.companion = other
+    if (other.cell !== cellKey(tile) || state.players[index].downed) return
+    const crowd: Cell[] = tile.monster ? [me, tile] : [me]
+    for (const near of crowd) {
+      const away = distance(near, other)
+      if (away >= PERSONAL_SPACE) continue
+      // Najpierw w bok, żeby nie iść przed graczem przez całą płytkę.
+      const [dx, dy] = away > 0.01 ? [(other.x - near.x) / away, (other.y - near.y) / away] : [0, 0]
+      const fx = Math.sin(this.yaw)
+      const fy = -Math.cos(this.yaw)
+      const side = dx * -fy + dy * fx < 0 ? -1.2 : 1.2
+      const sx = dx - fy * side
+      const sy = dy + fx * side
+      const step = Math.min(PERSONAL_SPACE - away, dt * 1.4) / (Math.hypot(sx, sy) || 1)
+      Object.assign(other, settle(state.tiles, tile, { x: other.x + sx * step, y: other.y + sy * step }))
+    }
+    // Zapędzony w róg przeciska się obok i staje za plecami, więc nigdy nie zagrodzi przejścia.
+    if (distance(me, other) < SQUEEZE) {
+      const behind = { x: me.x - Math.sin(this.yaw) * PERSONAL_SPACE, y: me.y + Math.cos(this.yaw) * PERSONAL_SPACE }
+      const place = settle(state.tiles, tile, behind)
+      if (distance(me, place) > SQUEEZE) Object.assign(other, place)
+    }
+  }
+
+  /** Kąt, do którego głowa sama się obraca w tym etapie; null – nie rusza się. */
+  private goalOf(state: GameState, elapsed: number, place: Cell): number | null {
+    const { phase, tiles } = state
+    const { from, heading } = journeyOf(state)
+    const tile = tileAt(tiles, from)!
+    /** Punkt na osi przejścia: 0 to jego próg, a dalej jest już sąsiednia płytka. */
+    const beyond = (dir: Dir, far: number): number => bearingTo(place, thresholdOf(from, dir, far))
+    switch (phase.name) {
+      case 'walk':
+        return beyond(phase.dir, 1) + this.aside
+      case 'retreat':
+        return beyond(phase.dir, 0.3 + 0.8 * clamp01((elapsed / DURATION.retreatStep) * 1.5))
+      case 'crawl':
+        return beyond(phase.dir, 0.3 + 0.8 * clamp01(crawlProgress(elapsed) * 1.3))
+      case 'choose':
+      case 'portal':
+      case 'portalIn':
+        return beyond(currentPlayer(state).dir, 0.4)
+      case 'portalOut':
+        return heading * QUARTER
+      case 'scareLeap':
+        return phase.from * QUARTER
+      case 'relight': {
+        const fire = fireNearby(state)
+        // Do czarów nie trzeba się nigdzie obracać.
+        if (fire === 'magic') return null
+        if (fire === 'player') return bearingTo(place, this.companion)
+        const torch = fire === 'torches' ? nearestTorch(state, tile, place) : null
+        return torch ? bearingTo(place, torch) : this.front
+      }
+      default:
+        return 'by' in phase && isScare(phase.by) ? this.goal : this.front
+    }
   }
 }
 
-const LYING_EYE = 0.075
-const LYING_ROLL = 1.18
+/** Pochodnia, od której gracz zapali świecę. */
+export function nearestTorch(state: GameState, tile: Tile, spot: Cell): Torch | null {
+  return geometryOf(state.tiles, tile).torches.reduce<Torch | null>((best, torch) => (!best || distance(spot, torch) < distance(spot, best) ? torch : best), null)
+}
+
+/** Jak daleko od środka płytki leży gracz. */
+const LYING_STAND = 0.3
+/** Szamanka leży na boku, a Kmicic na brzuchu, z uniesioną głową. */
+const LYING: Record<HeroKind, { eye: number; roll: number }> = {
+  kmicic: { eye: 0.1, roll: 0.09 },
+  szamanka: { eye: 0.075, roll: 1.18 },
+}

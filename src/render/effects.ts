@@ -98,9 +98,9 @@ export function drawGale(buffer: Surface & { width: number; height: number }, ti
   }
 }
 
-/** Iskry i drobny żar w punkcie, który sam unosi się w górę. */
-export function drawEmber(buffer: Surface, x: number, y: number, size: number, age: number): void {
-  const color = age < 0.35 ? EMBERS[2] : age < 0.7 ? EMBERS[1] : EMBERS[0]
+/** Iskra (albo inna drobina) w punkcie, który sam unosi się w górę. */
+export function drawEmber(buffer: Surface, x: number, y: number, size: number, age: number, colors: readonly Color[] = EMBERS): void {
+  const color = age < 0.35 ? colors[2] : age < 0.7 ? colors[1] : colors[0]
   dot(buffer, x, y, size * (1 - age * 0.6), sheer(color, clamp01(1.3 - age)))
 }
 

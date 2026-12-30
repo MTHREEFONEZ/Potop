@@ -23,8 +23,16 @@ export const DATA = {
 } as const
 
 export const MAX_HALOS = 16
-/** Tyle odcieni ma skala każdego materiału. */
-export const RAMP_STEPS = 48
+/** Tyle odcieni ma każdy materiał. Przejścia między nimi robi rozprysk, a nie płynny gradient. */
+export const RAMP_STEPS = 9
+/** Tyle „pikseli muru" przypada na bok płytki: z bliska widać je jako grube kwadraty. */
+const GRID = 56
+/** Ziarno: najmniejszy kwadrat na murze i podłodze ma tyle pikseli. Drobniejsze męczy oczy. */
+const GRAIN = 2.4
+/** Największy kwadrat, w pikselach: kto podejdzie do samego muru, zobaczy cegły, a nie same plamy. */
+const LUMP = 9
+/** Bok drobiny dymu i poświaty, w pikselach. */
+const DROPLET = 3
 
 const real = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`)
 const constants = (name: string, values: Record<string, number>): string =>
@@ -87,15 +95,26 @@ const float ROOM = ${real(ROOM)};
 const float CORRIDOR = ${real(CORRIDOR)};
 const float FRAME = ${real(FRAME)};
 const float AURA_REACH = 0.4;
-const float MID_LIGHT = 0.72;
+const float MID_LIGHT = 0.95;
+const float GRID = ${real(GRID)};
+const float GRAIN = ${real(GRAIN)};
+const float LUMP = ${real(LUMP)};
 
 float time, dread;
 
-vec4 dataAt(int row, int column) { return texelFetch(uData, ivec2(column, row), 0); }
-vec4 ramp(int mat, float level, float warm) {
-  int step = clamp(int(level * ${real(RAMP_STEPS)}), 0, ${RAMP_STEPS - 1});
-  return mix(texelFetch(uRamps, ivec2(step, mat * 2), 0), texelFetch(uRamps, ivec2(step, mat * 2 + 1), 0), warm);
+/** Ile kwadratów mieści się na boku płytki, gdy jeden piksel obejmuje 'reach' tego boku. */
+float cellsFor(float reach) {
+  float size = GRID * reach;
+  return GRID * exp2(max(0.0, ceil(-log2(LUMP * size))) - max(0.0, ceil(log2(GRAIN * size))));
 }
+vec4 dataAt(int row, int column) { return texelFetch(uData, ivec2(column, row), 0); }
+/** Kolor materiału; 'spray' (0–1) decyduje, czy piksel weźmie odcień jaśniejszy, czy ciemniejszy. */
+vec3 ramp(int mat, float level, bool warm, float spray) {
+  int tone = clamp(int(level * ${real(RAMP_STEPS)} + (spray - 0.5) * 0.85), 0, ${RAMP_STEPS - 1});
+  return texelFetch(uRamps, ivec2(tone, mat * 2 + (warm ? 1 : 0)), 0).rgb;
+}
+/** Zaokrągla do jednego z kilku stopni, a resztę oddaje rozpryskowi. */
+float steps(float value, float count, float spray) { return floor(value * count + spray) / count; }
 
 // ---------- Światło ----------
 
@@ -217,7 +236,7 @@ Skin ringAt(float side, float h) {
 
 // ---------- Mrok ----------
 
-vec3 auraColor(float level) { return ramp(MAT_AURA, level / (level + MID_LIGHT), 0.0).rgb; }
+vec3 auraColor(float level, float spray) { return ramp(MAT_AURA, level / (level + 0.72), false, spray); }
 
 /** Czarna gardziel przejścia, a przy ramie kłęby fioletowego dymu. */
 vec3 veilAt(float side, float h, float seed, float grain) {
@@ -225,8 +244,9 @@ vec3 veilAt(float side, float h, float seed, float grain) {
   float rim = clamp(r / DOOR, 0.0, 1.0);
   float swirl = smoke(vec2(side * 110.0 + sin(time * 0.7 + h * 9.0) * 9.0, h * 90.0 - time * 9.0)) * 0.6
     + smoke(vec2(side * 60.0 - time * 5.0, h * 50.0 + time * 4.0 + seed)) * 0.4;
-  float level = max(0.0, swirl * (0.2 + rim * rim * 0.9) - 0.2) * (1.1 + dread * 0.6);
-  return auraColor(level + (grain - 0.5) * 0.02);
+  float level = max(0.0, swirl * (0.2 + rim * rim * 0.9) - 0.2) * (1.3 + dread * 0.7);
+  // Pojedyncze jasne drobiny wirują w gęstym mroku.
+  return auraColor(level + (grain > 0.965 ? 0.35 * swirl : 0.0), grain);
 }
 
 /** Aura wypełza z przejścia: gasi światło na murach i podłodze wokół niego. */
@@ -243,10 +263,26 @@ vec3 creep(vec3 base, int row, vec3 at, float grain) {
     if (far >= 1.0) continue;
     float flow = smoke(vec2(side * 95.0 + at.z * 60.0 + seed, ahead * 75.0 - time * 11.0));
     float thick = clamp((1.0 - far) * 2.3 - 0.3 - flow * 1.5 + dread * 0.3, 0.0, 1.0);
-    vec3 mist = auraColor(max(0.0, 0.55 - thick) * 0.5 + max(0.0, flow - 0.3) * 0.22);
-    base = mix(base * (1.0 - thick * 0.6), mist, smoothstep(0.12, 0.62, thick + (grain - 0.5) * 0.16));
+    // Każdy piksel jest albo murem, albo dymem – nic pomiędzy.
+    if (thick * 1.35 > grain) base = auraColor(max(0.0, 0.62 - thick) * 0.55 + max(0.0, flow - 0.3) * 0.25, fract(grain * 7.0));
   }
   return base;
+}
+
+// ---------- Teleport ----------
+
+/** Wir w ścianie. Uśpiony to ciemna, nieruchoma tafla, a obudzony kręci się i świeci. */
+vec3 portalAt(float side, float h, float seed, bool awake, float grain) {
+  vec2 d = vec2(side * 1.35, h - 0.245);
+  float r = length(d) / 0.245;
+  float spin = awake ? time * 0.42 : seed * 0.13;
+  float curl = smoke(vec2(side, h) * 190.0 + spin * 26.0) - 0.5;
+  float arm = fract(atan(d.y, d.x) / 6.2831853 * 3.0 + log(r + 0.12) * 1.15 + curl * 0.35 - spin);
+  float level = pow(1.0 - abs(arm * 2.0 - 1.0), 1.4) * 0.62 + curl * 0.24;
+  if (!awake) return ramp(MAT_RIFT, max(0.13, level * 0.34 + 0.1) * smoothstep(1.35, 0.5, r), false, grain);
+  // Środek jest prawie biały, a z wiru odrywają się iskry.
+  level += smoothstep(0.42, 0.0, r) * 0.6 + 0.16 + (grain > 0.97 ? 0.4 : 0.0);
+  return ramp(MAT_RIFT, clamp(level, 0.0, 0.99), false, grain);
 }
 
 // ---------- Czerwony krąg na starcie ----------
@@ -285,8 +321,6 @@ void main() {
   vec2 ray = uLook.xy + right * (screen.x - uLook.z) / focal;
   vec3 at = vec3(uEye.xy + ray * z, uEye.z + (uLook.w - screen.y) * z / focal);
   vec3 toEye = normalize(uEye.xyz - at);
-  // Ziarno ma stałe miejsca w świecie, więc nie migocze, gdy gracz idzie.
-  float grit = exp2(round(log2(focal / z)));
 
   int row;
   Skin skin;
@@ -315,9 +349,16 @@ void main() {
     // Wzór muru ma jeden początek dla całej płaszczyzny, więc obok przejścia i nad nim to ten sam mur.
     vec2 axis = vec2(-normal.y, normal.x);
     float place = extra.x + dot(at.xy, axis);
+    // Mur składa się z kwadratów: światło, wzór i ziarno liczymy w środku każdego z nich.
+    // Mają stałe miejsca w świecie, więc nie migoczą, a z daleka łączą się w większe.
+    float cells = cellsFor(reach);
+    vec2 snapped = (floor(vec2(place, at.z) * cells) + 0.5) / cells;
+    at.xy += axis * (snapped.x - place);
+    at.z = snapped.y;
+    place = snapped.x;
     float middle = dot(at.xy - (ends.xy + ends.zw) * 0.5, axis);
     float vault = kind == FACE_JAMB ? SPRING : SPRING + RISE * sqrt(max(0.0, 1.0 - middle * middle / (DOOR * DOOR)));
-    grain = noiseOf(ivec2(floor(vec2(place, at.z) * grit)));
+    grain = noiseOf(ivec2(floor(vec2(place, at.z) * cells)));
 
     if (kind == FACE_SOFFIT || (kind >= FACE_JAMB && kind != FACE_ARCH && at.z > vault)) {
       // Spód sklepienia: widać go z ukosa, więc jest ciemny.
@@ -328,17 +369,19 @@ void main() {
     } else if (kind == FACE_VEIL) {
       color.rgb = veilAt(middle, at.z, extra.y, grain.x);
       return;
+    } else if (kind == FACE_PORTAL && dataAt(row, 0).w >= 1.0) {
+      color.rgb = portalAt(middle, at.z, extra.y, dataAt(row, 2).z > 0.5, grain.x);
+      return;
     } else {
       // Odrobina paralaksy: wnęki i fugi naprawdę leżą głębiej.
       vec2 lean = vec2(dot(uEye.xy - at.xy, axis), uEye.z - at.z) / max(0.12, dot(uEye.xy - at.xy, normal.xy));
       vec2 spot = vec2(place, at.z);
-      float lod = max(0.0, log2(TEXELS * reach));
+      float lod = log2(TEXELS / cells);
       float deep = 1.0 - textureLod(uWallRelief, spot * vec2(0.125, 1.0), lod).a;
       spot -= clamp(lean, -1.6, 1.6) * (deep - 0.3) * 0.016;
       spot.y = clamp(spot.y, 0.002, 0.998);
       vec4 relief = textureLod(uWallRelief, spot * vec2(0.125, 1.0), lod);
-      vec2 shaken = spot + (grain.yz - 0.5) * max(reach, 0.6 / TEXELS);
-      skin.mat = int(round(textureLod(uWallMats, vec2(shaken.x * 0.125, clamp(shaken.y, 0.002, 0.998)), round(lod)).r * 255.0));
+      skin.mat = int(round(textureLod(uWallMats, vec2(spot.x * 0.125, clamp(spot.y, 0.002, 0.998)), round(lod)).r * 255.0));
       skin.shade = relief.b;
       skin.slope = (relief.rg - 0.502) * 2.6;
       skin.wet = 0.1 + smoothstep(0.55, 0.8, smoke(spot * vec2(26.0, 9.0) + 17.0)) * 0.7;
@@ -361,13 +404,13 @@ void main() {
         edge = min(edge, along);
       }
       // Mech wrasta przede wszystkim w krawędzie: przy podłodze, w kątach i wokół łuków.
-      float tuft = smoke(spot * 330.0);
+      float tuft = smoke(spot * 150.0);
       float patches = smoke(spot * 70.0 + extra.x);
       float mossy = smoothstep(0.075, 0.0, edge) * 0.62 + patches * 0.55 + tuft * 0.42 - (ringed ? 0.06 : 0.0);
       if (mossy > 0.98 && skin.mat != MAT_HOLE) {
         skin.mat = MAT_MOSS;
-        skin.shade = 0.38 + tuft * 0.75 + (grain.w - 0.5) * 0.25;
-        skin.slope = vec2(smoke(spot * 330.0 + vec2(1.4, 0.0)) - tuft, smoke(spot * 330.0 + vec2(0.0, 1.4)) - tuft) * -3.4;
+        skin.shade = 0.34 + tuft * 0.8;
+        skin.slope = vec2(smoke(spot * 150.0 + vec2(1.4, 0.0)) - tuft, smoke(spot * 150.0 + vec2(0.0, 1.4)) - tuft) * -3.4;
         skin.wet = 0.25;
       }
       if (skin.mat == MAT_MOSS && dread > 0.5 && smoke(vec2(spot.x * 60.0, at.z * 16.0 + time * 2.5)) > 1.25 - dread * 0.75 + grain.y * 0.1) {
@@ -393,15 +436,14 @@ void main() {
     row = ${DATA.tileRow} + tile;
     vec4 head = dataAt(row, 0);
     normal = vec3(0.0, 0.0, ground ? 1.0 : -1.0);
-    grain = noiseOf(ivec2(floor(at.xy * grit)) + 7919);
 
-    // Podłoga ucieka w dal, więc piksel obejmuje na niej wydłużony skrawek.
-    vec2 across = right * reach;
-    vec2 deep = ray * min(z * z / (focal * abs(uEye.z - at.z)), 0.3);
-    vec4 relief = textureGrad(uFloorRelief, at.xy * 0.5, across * 0.5, deep * 0.5);
-    float lod = max(0.0, log2(TEXELS * reach) + 0.4);
-    vec2 shaken = at.xy + across * (grain.y - 0.5) + deep * (grain.z - 0.5) + (grain.zy - 0.5) * 0.6 / TEXELS;
-    skin.mat = int(round(textureLod(uFloorMats, shaken * 0.5, round(lod)).r * 255.0));
+    // Podłoga ucieka w dal, więc piksel obejmuje na niej skrawek dłuższy niż szerszy: bierzemy średnią z obu.
+    float cells = cellsFor(reach * sqrt(max(1.0, z / abs(uEye.z - at.z))));
+    grain = noiseOf(ivec2(floor(at.xy * cells)) + 7919);
+    at.xy = (floor(at.xy * cells) + 0.5) / cells;
+    float lod = log2(TEXELS / cells);
+    vec4 relief = textureLod(uFloorRelief, at.xy * 0.5, lod);
+    skin.mat = int(round(textureLod(uFloorMats, at.xy * 0.5, round(lod)).r * 255.0));
     skin.shade = relief.b;
     skin.slope = (relief.rg - 0.502) * 2.2;
     skin.wet = 0.12 + smoothstep(0.5, 0.75, smoke(at.xy * 24.0)) * 0.55;
@@ -419,7 +461,7 @@ void main() {
         skin.slope = vec2(smoke(at.xy * 150.0 + time * 3.0), smoke(at.xy * 150.0 - time * 2.6 + 31.0)) * 0.24 - 0.12;
         skin.wet = 2.6;
       } else {
-        float tuft = smoke(at.xy * 330.0);
+        float tuft = smoke(at.xy * 150.0);
         if (smoothstep(0.06, 0.0, gap) * 0.6 + smoke(at.xy * 60.0) * 0.55 + tuft * 0.42 > 0.98) {
           skin.mat = MAT_MOSS;
           skin.shade = 0.38 + tuft * 0.75;
@@ -449,40 +491,37 @@ void main() {
   }
 
   Glow glow = gather(row, at, normal, bumpy, toEye);
-  float hue = smoothstep(0.35, 0.65, smoke(broad * 34.0 + 9.0));
+  bool warm = smoke(broad * 34.0 + 9.0) + (grain.y - 0.5) * 0.06 > 0.5;
   float light = glow.sum * skin.shade * cover;
   float level = light / (light + MID_LIGHT);
-  // Lekkie ziarno i pojedyncze ubytki, jak przy sprayu z bliska.
-  float spread = skin.mat == MAT_MOSS ? 0.075 : 0.034;
-  level += (grain.x - 0.5) * spread * smoothstep(0.02, 0.12, level);
-  if (grain.w < 0.012) level *= 0.84;
-  else if (grain.w > 0.985) level *= 1.1;
-  vec3 base = ramp(skin.mat, level, hue).rgb;
-  if (paint > 0.0) {
-    base = mix(base, ramp(MAT_PAINT, level + (grain.x - 0.5) * 0.05, hue).rgb, paint);
+  vec3 base = ramp(skin.mat, level, warm, grain.x);
+  if (paint > grain.w) {
+    base = ramp(MAT_PAINT, level, warm, grain.x);
     // Gdy świeca zgasła, krąg żarzy się i wzywa z powrotem.
     float pulse = uMood.z * (0.72 + 0.28 * sin(time * 2.6 - length(at.xy - dataAt(row, 0).xy) * 22.0));
-    base += vec3(1.0, 0.2, 0.08) * pulse * paint * (0.55 + grain.y * 0.3);
+    base += vec3(1.0, 0.2, 0.08) * steps(pulse * paint * 0.7, 6.0, grain.y);
   }
   // Mokry kamień i woda odbijają płomienie.
   float shine = glow.shine * skin.wet * cover;
-  base += vec3(1.0, 0.78, 0.48) * floor(shine / (shine + 1.1) * 24.0) / 24.0 * 0.62;
-  // Ogień ociepla to, co oświetla.
-  base *= mix(vec3(1.0), vec3(1.1, 0.98, 0.84), clamp(glow.fire * 0.9, 0.0, 1.0));
+  base += vec3(1.0, 0.72, 0.4) * steps(shine / (shine + 1.1), 4.0, grain.z * 0.7) * 0.55;
+  // Ogień ociepla to, co oświetla, a teleport barwi na morsko.
+  base *= mix(vec3(1.0), vec3(1.14, 0.97, 0.78), steps(clamp(glow.fire * 0.9, 0.0, 1.0), 3.0, grain.y));
+  if (glow.fire < 0.0) base *= mix(vec3(1.0), vec3(0.4, 1.16, 1.02), steps(clamp(glow.fire * -2.2, 0.0, 1.0), 3.0, grain.y));
   // Bez świecy wzrok nawyka do mroku i łowi blade zarysy tuż przed graczem.
   if (uMood.w > 0.0) {
     float seen = uMood.w * max(0.15, dot(normalize(bumpy), toEye)) * skin.shade * cover / (1.0 + z * z * 2.2);
-    base += vec3(0.16, 0.21, 0.36) * floor(seen * 20.0 + grain.x) / 20.0;
+    base += vec3(0.15, 0.19, 0.36) * steps(seen, 8.0, grain.x);
   }
 
   base = creep(base, row, at, grain.x);
-  if (murk > 0.0) base = mix(base, auraColor(max(0.0, smoke(screen * 0.5 - vec2(0.0, time * 14.0)) - 0.35) * 0.7), murk);
+  if (murk > grain.z) base = auraColor(max(0.0, smoke(screen * 0.8 - vec2(0.0, time * 14.0)) - 0.35) * 0.8, grain.x);
 
-  // Poświata w powietrzu wokół płomieni.
+  // Poświata wokół płomieni: rozpylone drobiny, im dalej, tym rzadsze.
+  float air = noiseOf((pixel + ivec2(uCorner)) / ${DROPLET}).x;
   for (int i = 0; i < uHaloCount; i++) {
     vec4 halo = uHalos[i];
     float k = 1.0 - length(screen - halo.xy) / halo.z;
-    if (k > 0.0) base += vec3(1.0, 0.5, 0.17) * halo.w * k * k * k;
+    if (k > 0.0) base += (halo.w < 0.0 ? vec3(0.1, 0.62, 0.5) : vec3(1.0, 0.46, 0.14)) * steps(abs(halo.w) * k * k * k, 9.0, air);
   }
   color.rgb = base;
 }`
@@ -517,13 +556,14 @@ void main() {
   float far = length(d * vec2(1.0, 1.15));
   if (far >= 1.0) discard;
   float curl = smoke(d * 34.0 + vec2(vBody.y, -vBody.y * 1.7));
-  float cloud = vBody.x * (1.0 - far * far) * 1.35 - curl * 0.75;
-  if (cloud <= 0.0) discard;
-  float grain = noiseOf(pixel).x;
-  // W środku czerń, a na postrzępionym brzegu fiolet.
-  vec3 rim = mix(vec3(0.15, 0.07, 0.22), vec3(0.3, 0.14, 0.38), curl);
-  vec3 tone = mix(rim, vec3(0.012, 0.006, 0.02), smoothstep(0.02, 0.3, cloud));
-  color = vec4(tone, smoothstep(0.0, 0.26, cloud + (grain - 0.5) * 0.08) * 0.94);
+  float cloud = vBody.x * (1.0 - far * far) * 1.5 - curl * 0.7;
+  // Dym z puszki: piksel jest albo go nie ma, a na brzegu zostają pojedyncze drobiny.
+  vec4 grain = noiseOf(pixel / ${DROPLET} + ivec2(int(vBody.y) * 17, int(vPlace.w * 97.0)));
+  if (cloud * 2.6 + 0.12 < grain.x) discard;
+  // Kłąb jest bryłą: wierzch łapie resztkę światła, spód ginie w czerni, a w środku kotłują się zwoje.
+  float roll = smoke(d * 21.0 + vec2(-vBody.y * 1.3, vBody.y * 0.9));
+  float tone = roll * 0.75 + curl * 0.35 - 0.3 - d.y * 0.3 - d.x * 0.1 + (grain.y - 0.5) * 0.3;
+  color = vec4(tone > 0.62 ? vec3(0.44, 0.25, 0.52) : tone > 0.44 ? vec3(0.26, 0.13, 0.35) : tone > 0.26 ? vec3(0.13, 0.065, 0.19) : tone > 0.12 ? vec3(0.055, 0.028, 0.085) : vec3(0.012, 0.006, 0.02), 1.0);
 }`
 
 /** Składa warstwy: mury, obiekty, dłonie; dodaje przechył, falowanie i strach. */
@@ -536,8 +576,17 @@ uniform vec2 uSize;    // rozmiar widoku
 uniform vec4 uTurn;    // cosinus i sinus przechyłu, falowanie, czas
 uniform vec4 uFog;     // strach, czerwień, fiolet, odsłonięcie obrazu
 uniform float uGale;   // siła wiatru
+uniform vec3 uLurk;    // skąd wlewa się mrok i jak mocno
+uniform float uWarp;   // wir teleportu na całym ekranie
+uniform float uPass;   // przejście między płytkami: do 1 ciemnieje, do 2 się rozjaśnia
 out vec4 color;
 ${SMOKE}
+/** Jeden z czterech kolorów mroku: im gęściej, tym czarniej. */
+vec3 murk(float dark, float spray) {
+  float rim = 1.0 - dark + (spray - 0.5) * 0.5;
+  return rim > 0.92 ? vec3(0.35, 0.18, 0.44) : rim > 0.66 ? vec3(0.17, 0.08, 0.24) : rim > 0.42 ? vec3(0.07, 0.035, 0.11) : vec3(0.0);
+}
+
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uFrame.y - gl_FragCoord.y);
   vec2 d = p - uFrame.xy * 0.5;
@@ -555,7 +604,7 @@ void main() {
   c = mix(c, object.rgb, object.a);
 
   ivec2 pixel = ivec2(p);
-  vec4 grain = noiseOf(pixel + ivec2(int(time * 11.0) * 37, 0));
+  vec4 grain = noiseOf(pixel / ${DROPLET} + ivec2(int(time * 7.0) * 37, 0));
   vec2 q = (p - uFrame.xy * 0.5) / (uFrame.xy * 0.5);
   float rim = length(q * vec2(0.92, 0.95));
 
@@ -564,15 +613,43 @@ void main() {
     float dust = smoke(vec2(p.x * 0.09 - time * 95.0, p.y * 0.42 + sin(p.x * 0.012 + time) * 7.0));
     float veil = smoke(vec2(p.x * 0.05 - time * 44.0, p.y * 0.12));
     float thick = smoothstep(0.62, 1.0, dust) * 0.5 + smoothstep(0.35, 1.0, veil) * 0.3;
-    c = mix(c, vec3(0.34, 0.33, 0.4), thick * uGale * (0.55 + dot(c, vec3(0.5))));
+    // Drobiny lecą poziomo, więc każda jest krótką kreską.
+    vec4 fleck = noiseOf(ivec2(int(floor((p.x - time * 420.0 * (0.7 + 0.3 * sin(p.y * 1.7))) / 7.0)), pixel.y));
+    if (thick * uGale * (0.35 + dot(c, vec3(0.6))) > fleck.z) c = fleck.y > 0.6 ? vec3(0.42, 0.41, 0.49) : vec3(0.22, 0.21, 0.28);
   }
 
   // Strach zawęża pole widzenia: ciemność pełznie od brzegów.
   if (uFog.x > 0.0) {
     float curl = smoke(vec2(q.x * 46.0 + time * 2.0, q.y * 34.0 - time * 3.4)) - 0.5;
     float edge = mix(1.72, 0.66, uFog.x);
-    float dark = smoothstep(edge, edge + 0.52, rim + curl * 0.42 + sin(time * 2.4) * 0.02 * uFog.x);
-    c = mix(c, mix(vec3(0.0), vec3(0.1, 0.035, 0.14), clamp(1.4 - dark * 1.5, 0.0, 1.0)), dark);
+    float dark = smoothstep(edge, edge + 0.52, rim + curl * 0.5 + sin(time * 2.4) * 0.02 * uFog.x);
+    if (dark > grain.x) c = murk(dark, grain.y);
+  }
+  // Coś się skrada: kłęby mroku wlewają się z jednej strony ekranu.
+  if (uLurk.z > 0.0) {
+    float curl = smoke(vec2(p.x * 0.34 - uLurk.x * time * 16.0, p.y * 0.34 - uLurk.y * time * 16.0)) - 0.5;
+    float deep = dot(q, uLurk.xy) - 1.0 + uLurk.z * 0.8 + curl * 0.9;
+    if (deep * 2.2 > grain.w) c = murk(clamp(deep * 1.6, 0.0, 1.0), grain.y);
+  }
+
+  // Próg: czarny łuk rośnie, aż zakryje loch, a potem w drugim łuku widać już nową płytkę.
+  if (uPass > 0.0) {
+    vec2 a = vec2(q.x * uFrame.x / uFrame.y, q.y + 0.12);
+    float round = a.y > 0.0 ? abs(a.x) : length(a);
+    float curl = smoke(p * 0.34 + vec2(0.0, time * 6.0)) - 0.5;
+    bool opens = uPass > 1.0;
+    float t = opens ? uPass - 1.0 : uPass;
+    float wide = 0.06 + pow(t, opens ? 1.5 : 1.25) * 2.75;
+    float off = round + curl * 0.16 + (grain.x - 0.5) * 0.12 - wide;
+    if (!opens && off < 0.0) c = murk(clamp(-off * 5.0, 0.0, 1.0), grain.y);
+    if (opens && off > 0.0) {
+      // Kamienie łuku, pod którym gracz właśnie przechodzi.
+      float ring = off / (0.12 + wide * 0.34);
+      float block = a.y > 0.0 ? floor(a.y / (0.1 + wide * 0.3)) + 40.0 : floor(atan(a.x, -a.y) * 3.2 + 20.0);
+      float joint = a.y > 0.0 ? fract(a.y / (0.1 + wide * 0.3)) : fract(atan(a.x, -a.y) * 3.2 + 20.0);
+      float tone = noiseOf(ivec2(int(block), a.x < 0.0 ? 3 : 9)).x * 0.5 + grain.y * 0.4 + 0.2 - ring * 0.55;
+      c = ring > 1.0 || joint < 0.1 ? vec3(0.0) : tone > 0.62 ? vec3(0.3, 0.19, 0.17) : tone > 0.4 ? vec3(0.19, 0.115, 0.125) : tone > 0.18 ? vec3(0.1, 0.06, 0.085) : vec3(0.035, 0.02, 0.04);
+    }
   }
 
   vec4 front = texelFetch(uFront, pixel, 0);
@@ -581,15 +658,27 @@ void main() {
   // Rozbryzgi na brzegach: krew po ciosie, fiolet w panice.
   float splash = smoke(q * vec2(40.0, 26.0) + 11.0) * 0.55 + smoke(q * vec2(150.0, 96.0)) * 0.3 + grain.x * 0.15;
   float red = smoothstep(1.0, 1.32, rim * rim * uFog.y + splash * min(1.0, uFog.y * 1.4));
-  c = mix(c, mix(vec3(0.68, 0.1, 0.12), vec3(0.3, 0.03, 0.06), smoothstep(0.5, 1.3, rim)), red * 0.9);
+  if (red > grain.z) c = rim + grain.y * 0.4 > 1.15 ? vec3(0.24, 0.03, 0.06) : vec3(0.56, 0.09, 0.12);
   c = mix(c, c * vec3(1.0, 0.42, 0.4), clamp(uFog.y, 0.0, 1.0) * 0.4);
   float violet = smoothstep(1.0, 1.4, rim * rim * uFog.z + splash * min(1.0, uFog.z * 1.4));
-  c = mix(c, vec3(0.3, 0.13, 0.4), violet * 0.85);
+  if (violet > grain.w) c = murk(clamp(rim - 0.55, 0.0, 1.0), grain.y);
+
+  // Teleport: wir wlewa się od brzegów i na chwilę zakrywa wszystko.
+  if (uWarp > 0.0) {
+    vec2 round = q * vec2(uFrame.x / uFrame.y, 1.0);
+    float r = length(round);
+    float curl = smoke(p * 0.32 + time * 9.0) - 0.5;
+    if (uWarp * 2.7 - 1.45 + min(r, 1.3) * 0.8 + curl * 0.6 > grain.x) {
+      float arm = fract(atan(round.y, round.x) / 6.2831853 * 3.0 + log(r + 0.1) * 1.1 + curl * 0.3 + time * 0.9);
+      float tone = 1.0 - abs(arm * 2.0 - 1.0) + curl * 0.5 + (grain.y - 0.5) * 0.3 + smoothstep(0.5, 0.0, r) * 0.5;
+      c = tone > 1.05 ? vec3(0.91, 1.0, 0.94) : tone > 0.85 ? vec3(0.53, 0.93, 0.75) : tone > 0.62 ? vec3(0.2, 0.74, 0.6)
+        : tone > 0.4 ? vec3(0.09, 0.5, 0.43) : tone > 0.2 ? vec3(0.05, 0.3, 0.27) : vec3(0.02, 0.13, 0.12);
+    }
+  }
 
   // Początek tury: obraz wyłania się z czerni kłębami.
   if (uFog.w < 1.0) {
-    float front2 = smoke(p * 0.32) * 0.7 + grain.y * 0.3;
-    c *= smoothstep(front2, front2 + 0.16, uFog.w * 1.16);
+    if (smoke(p * 0.5) * 0.62 + grain.y * 0.38 > uFog.w * 1.02) c = vec3(0.0);
   }
   color = vec4(c, 1.0);
 }`

@@ -1,6 +1,6 @@
 # Potop
 
-Prototyp gry o odkrywaniu lochów dla dwóch osób przy jednym komputerze: pseudo-3D z pierwszej osoby, pixelart „ze sprayu". React + Vite, działa lokalnie w przeglądarce.
+Prototyp gry o odkrywaniu lochów dla dwóch osób przy jednym komputerze: pseudo-3D z pierwszej osoby, pixelart „ze sprayu", a w lochach pikselowe postacie i potwory w prawdziwym 3D. React + Vite, działa lokalnie w przeglądarce.
 
 ## Uruchomienie
 
@@ -15,38 +15,126 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 
 | Klawisz | Co robi |
 | --- | --- |
-| `W` / `↑` | krok przed siebie, a w ciemność: wybór płytki |
-| `A` `D` / `←` `→` | obrót |
-| mysz | przytrzymaj przycisk i przesuń, żeby się obrócić; klucz i skrzynię można kliknąć |
-| `1` `2` | wybór jednej z dwóch płytek; nie da się go cofnąć |
-| klawisz z ekranu | unik przed szczurem, 2 sekundy na reakcję |
-| `Spacja` / `Enter` | rzut kostką |
-| `E` | podnieś klucz, otwórz skrzynię, zapal świecę w czerwonym kręgu |
-| `T` | oddaj turę |
+| mysz | rozglądanie się; pierwsze kliknięcie chwyta kursor, `Esc` go zwalnia (bez chwytania: przytrzymaj przycisk i przesuń) |
+| `A` `D` / `←` `→` | przytrzymaj, żeby się obrócić |
+| `W` `S` / `↑` `↓` | przytrzymaj, żeby iść w przód lub w tył; `W` prowadzi też przez przejścia na sąsiednie płytki i w teleport |
+| `E` albo kliknięcie rzeczy na środku ekranu | podnieś przedmiot, zamień broń, otwórz skrzynię, zapal świecę, uzdrów się |
+| `F` | światło Szamanki |
+| `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz |
+| `Spacja` / `Enter` / kliknięcie | rzut kostką |
+| `T` | oddaj turę (gdy zostały ruchy, naciśnij dwa razy) |
 | `M` | mapa lochu |
+| `+` `−` | przybliż lub oddal małą mapę |
+
+W oknach:
+
+| Okno | Klawisze |
+| --- | --- |
+| wybór postaci | `A` `D` zmienia postać, `Enter` ją bierze, `Esc` wraca |
+| nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
+| zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
+| teleport | `A` `D`, cyfra albo kliknięcie na mapie wybiera cel, `Enter` przenosi, `Esc` rezygnuje |
 
 ## Zasady
 
-- Tura to najwyżej 4 kroki. Obracanie się nic nie kosztuje.
-- W nowej komnacie czeka szczur albo skrzynia skarbów.
-- Szczur atakuje od 1 do 5 razy. Unikniesz wszystkiego: zaczynasz walkę. Pomylisz klawisz albo nie zdążysz: zaczyna szczur. Potem rzucacie na zmianę.
-- Pokonany szczur zostawia klucz. Klucz otwiera skrzynię, a skrzynia daje 1 punkt zwycięstwa i znika.
+### Postacie
+
+Przed grą każdy wybiera postać. Obaj gracze mogą wziąć tę samą.
+
+**Kmicic**
+
+- *Czołganie.* Gdy padnie, może przeczołgać się po odkrytych płytkach o 3 pola, nawet pod potworem. Musi tylko spod niego wyjść. Na polu uzdrowienia od razu wstaje z pełnym życiem i w następnej turze gra normalnie. Jeśli nie dojdzie, odzyskuje siły jak każdy.
+- *Fechmistrz.* Gdy ma miecz, odkłada świecę i w drugiej ręce trzyma drugi miecz. Do każdego ataku dorzuca kostkę czworościenną (1–4). Bez miecza wraca do niego świeca, ale zgaszona.
+
+**Szamanka**
+
+- *Wróżba.* W ciemności losuje dwie płytki i wybiera, którą położy.
+- *Magia światła.* Zgaszoną świecę zapala sama w dowolnym miejscu. Raz na turę (`F`) rozświetla swoje pole i osiem wokół. Strach od razu spada o 3, a do końca tury te pola działają jak miejsca z pochodniami. Nie kosztuje to ruchu.
+
+### Tura i loch
+
+- Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy.
+- Na sąsiednią płytkę wychodzi się tylko przodem. Ekran na moment ciemnieje na progu, a potem widać nowe miejsce.
+- Wejście w ciemność losuje płytkę. Ty decydujesz, jak ją obrócić, byle dało się do niej wejść. Podgląd pokazuje, jak łączy się z sąsiednimi.
+- W nowej komnacie czeka potwór albo skrzynia skarbów. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
+- Wzrok sięga dwóch płytek w przód. Trzecią kryje mroczna aura, chyba że coś tam świeci: pochodnie, czary, czynny teleport albo świeca drugiego gracza.
+- Bez życia uciekasz na najbliższe pole bez potwora i padasz. Następną turę oddajesz, żeby odzyskać 1 punkt życia, a wstajesz w kolejnej. Strach spada wtedy do zera.
+
+### Uzdrowienie i teleporty
+
+- Na płytce startowej i przy źródle `E` przywraca całe życie. Nie kosztuje to ruchu.
+- Teleport jest w ścianie komnaty. Budzi się, gdy w lochu są co najmniej dwa.
+- Wejście w teleport otwiera mapę z wyborem celu. Podróż kosztuje 1 ruch.
+
+### Tura potworów
+
+- Gdy obaj gracze skończą, ruszają się potwory, które już się ujawniły. Ich tura robi się sama.
+- Każdy przechodzi 1–3 pola po ciemnych, odkrytych płytkach. Omija światło pochodni i pola ze skrzynią.
+- Gdy wejdzie na pole gracza, który stoi, zaczyna się walka. Przez pole leżącego może przejść, ale się na nim nie zatrzyma.
+
+### Potwory
+
+| Potwór | Życie | Kostka (✕ to pudło) | Ataki do uniknięcia | Czas na unik | Klawisze naraz | Zostawia |
+| --- | --- | --- | --- | --- | --- | --- |
+| Szczur | 6 | ✕ ✕ 1 1 2 2 | 1–5 | 2 s | 1 | sztylety |
+| Szkielet klucznik | 8 | ✕ 1 1 1 2 2 | 3–5 | 1,65 s | 1–2 | klucz |
+| Szkielet z mieczem | 9 | ✕ ✕ 1 1 2 3 | 2–5 | 1,48 s | 1–3 | miecz |
+| Topornik | 10 | ✕ ✕ ✕ 2 2 3 | 2–4 | 1,3 s | 1–3 | topór |
+
+Im więcej życia ma potwór na początku walki, tym mniej czasu na unik. Rany go nie przyspieszają ani nie spowalniają.
+
+Unikniesz wszystkich ataków: zaczynasz walkę. Pomylisz klawisz albo nie zdążysz: zaczyna potwór. Potem rzucacie na zmianę.
+
+### Broń
+
+- Sztylety dodają do rzutu 1, miecz 2, a topór 3.
+- Są na nią dwa osobne miejsca. Premie z obu się sumują.
+- Gdy oba są zajęte, `E` nad bronią otwiera okno zamiany. Wyrzucona broń zostaje na ziemi i każdy może ją podnieść.
+
+### Światło i świeca
+
 - Komnaty są przeważnie ciemne: pochodnie płoną mniej więcej w co siódmej, a w korytarzach w co trzecim.
-- W niektórych ciemnych komnatach wieje silny wiatr i gasi świecę. Zapalisz ją tylko w czerwonym kręgu na płytce startowej. Nie kosztuje to ruchu.
-- Wzrok sięga dwóch płytek w przód. Trzecią kryje mroczna aura, chyba że coś tam świeci: pochodnie albo świeca drugiego gracza.
-- Strach (0–10) rośnie po każdym kroku w ciemność o tyle, ile płytek dzieli Cię od najbliższych pochodni. Krok w miejsce z pochodniami zabiera 3 punkty strachu.
+- W niektórych ciemnych komnatach wieje silny wiatr i gasi świecę.
+- Zapalisz ją na płytce startowej, w każdej komnacie z pochodniami i od płonącej świecy gracza, który stoi na tym samym polu. Nie kosztuje to ruchu.
+
+### Strach, panika i zjawy
+
+- Strach (0–10) rośnie po każdym przejściu na ciemną płytkę o tyle, ile płytek dzieli Cię od najbliższych pochodni. Wejście na płytkę z pochodniami zabiera 3 punkty strachu.
 - Im większy strach, tym więcej zwidów. Nic nie robią, tylko straszą.
-- Przy 10 punktach zaczyna się totalny lęk: każdy następny krok w ciemność zabiera 1 punkt życia.
-- Bez życia uciekasz na najbliższe pole bez potwora, padasz i tracisz następną turę, żeby odzyskać 1 punkt życia. Strach spada wtedy do zera.
+- Przy 10 punktach każdy Twój atak jest słabszy o 1, zanim doliczysz premię z broni. Jedynka bez broni w ręce to pudło.
+- Dopiero wtedy ładuje się też drugi pasek, panika: o jedną piątą za każde przejście na ciemną płytkę. Wejście w światło od razu go opróżnia.
+- Przy pełnym strachu mniej więcej co piąte takie przejście zwabia zjawę. Najpierw miga wykrzyknik: z lewej, z prawej albo za Tobą.
+- Masz 2 sekundy, żeby na niego spojrzeć, a przy pełnej panice 1,7 sekundy. Wystarczy, że będzie najwyżej 35 stopni od środka ekranu. Jeśli nie zdążysz, tracisz 1 punkt życia.
+- Jeśli zdążysz, zjawa i tak wyskoczy, ale możesz zrobić uniki jak przed szczurem. Czas na każdy skraca się wraz z paniką z 2 sekund do 1. Udane: nic Ci nie robi. Nieudane: tracisz 1 punkt życia.
+
+### Mapa
+
+Jasne płytki to miejsca z pochodniami, ciemne to miejsca bez światła, niebieskie to komnaty, w których wieje, a turkusowe to pola rozświetlone przez Szamankę. Na mapie widać też graczy, żywe potwory, skrzynie, leżące przedmioty, źródła i teleporty. Legenda jest w dużej mapie pod `M`.
 
 ## Strojenie
 
-Wszystkie liczby (życie szczura, kostki, strach, szanse na komnaty, światło i wiatr, czas na unik, długość animacji) są w `src/game/config.ts`.
+Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
+
+| Stała | Co zmienia |
+| --- | --- |
+| `MONSTERS`, `WEAPON_BONUS` | życie, kostki, uniki i liczba klawiszy naraz oraz premie z broni |
+| `REACTION` | ile czasu na unik daje potwór i ile zabiera każdy punkt jego życia |
+| `PANIC_STEP`, `SCARE_TIME`, `FEAR_PENALTY` | jak szybko rośnie panika, ile daje czasu i o ile strach osłabia ataki |
+| `LIT_CHANCE`, `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się światło, wiatr, źródło i teleport |
+| `SCARE_CHANCE` | jak często w totalnym lęku pojawia się zjawa |
+| `PROWL_STEPS` | o ile pól chodzą potwory |
+| `CRAWL_STEPS`, `FENCER_DIE`, `FORESEEN_TILES`, `GLOW_REACH` | umiejętności Kmicica i Szamanki |
+| `WALK_SPEED`, `TURN_SPEED`, `MOUSE_QUARTER`, `GAZE` | szybkość chodzenia i kamery oraz zasięg spojrzenia |
+| `DURATION` | długość animacji |
+
+Ziarno sprayu ustawia się w `src/render/shaders.ts`: `GRAIN` na murach i podłodze, `DROPLET` w dymie. Większa liczba to grubsze ziarno.
 
 Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wyborach zawsze ten sam loch i te same rzuty. Przydaje się do powtarzania sytuacji.
 
 ## Gdzie co jest
 
 - `src/game/` – zasady gry, bez grafiki
-- `src/render/` – kamera, mury, światło, walka, zwidy i rysunki; programy karty graficznej są w `shaders.ts`
+- `src/render/` – kamera, mury, światło, walka, zjawy i rysunki; programy karty graficznej są w `shaders.ts`
 - `src/ui/` – okna i elementy ekranu
+
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Rysuje je `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.

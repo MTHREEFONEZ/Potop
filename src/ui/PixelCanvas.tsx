@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { PixelBuffer } from '../render/spray.ts'
-import { useDensity } from './hooks.ts'
 
-/** Funkcja rysująca: `unit` to liczba pikseli na jednostkę interfejsu, `time` to sekundy od pojawienia się elementu. */
-export type Paint = (buffer: PixelBuffer, unit: number, time: number) => void
+/** Funkcja rysująca; `time` to sekundy od pojawienia się elementu. */
+export type Paint = (buffer: PixelBuffer, time: number) => void
 
 interface Props {
-  /** Rozmiar w jednostkach interfejsu (--u). */
+  /** Rozmiar w pikselach gry (--px). */
   width: number
   height: number
   draw: Paint
@@ -20,32 +19,29 @@ interface Props {
 /** Małe płótno; jego piksele są tej samej wielkości co piksele sceny. */
 export function PixelCanvas({ width, height, draw, fps = 0, className, label }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const unit = useDensity()
-  const columns = Math.round(width * unit)
-  const rows = Math.round(height * unit)
 
   useEffect(() => {
     const ctx = ref.current!.getContext('2d')!
-    const buffer = new PixelBuffer(columns, rows)
+    const buffer = new PixelBuffer(width, height)
     const start = performance.now()
     const paint = () => {
       buffer.clear()
-      draw(buffer, unit, (performance.now() - start) / 1000)
+      draw(buffer, (performance.now() - start) / 1000)
       buffer.flush(ctx)
     }
     paint()
     if (fps === 0) return
     const timer = setInterval(paint, 1000 / fps)
     return () => clearInterval(timer)
-  }, [columns, rows, unit, draw, fps])
+  }, [width, height, draw, fps])
 
   return (
     <canvas
       ref={ref}
-      width={columns}
-      height={rows}
+      width={width}
+      height={height}
       className={className ? `pixels ${className}` : 'pixels'}
-      style={{ width: `calc(var(--px) * ${columns})`, height: `calc(var(--px) * ${rows})` }}
+      style={{ width: `calc(var(--px) * ${width})`, height: `calc(var(--px) * ${height})` }}
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}

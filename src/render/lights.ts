@@ -14,6 +14,8 @@ export interface Light {
   reach: number
   /** Skąd widać płomień; null = zewsząd (świeca przy oku nie rzuca widocznych cieni). */
   shadows: ShadowMap | null
+  /** Barwa: 1 to ciepły ogień, 0 – biel, a −1 – zimny blask teleportu. */
+  warmth: number
 }
 
 /**
@@ -85,7 +87,7 @@ function signatureOf(tiles: Tiles, cell: Cell): string {
       for (let dx = -1; dx <= 1; dx++) {
         const near = { x: cell.x + dx, y: cell.y + dy }
         const tile = tileAt(tiles, near)
-        signature += tile ? tile.kind[1] + DIRS.map((dir) => passageAt(tiles, near, dir)[0]).join('') : '-'
+        signature += tile ? tile.kind[1] + DIRS.map((dir) => (tile.portal === dir ? 'p' : passageAt(tiles, near, dir)[0])).join('') : '-'
       }
     }
     signatures.set(key, signature)
