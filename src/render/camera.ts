@@ -9,8 +9,6 @@ import { postOf, routeOf, settle, steer, touchedThreshold, type Route } from './
 export const EYE = 0.27
 /** Ogniskowa rzutu na ekran, w ułamku wysokości obrazu. */
 export const FOCAL = 0.76
-/** Ile czasu nowa płytka „napsikuje się" w ciemności, zanim gracz na nią ruszy. */
-export const REVEAL_MS = 480
 
 /** Kolejne chwile podnoszenia przedmiotu, w ms od początku etapu. */
 export const PICKUP = { grab: 620, lifted: 1080, pocket: 1720, stowed: 1980 } as const
@@ -31,11 +29,12 @@ const TURN_RATE = 9
 const NOD = { up: -0.26, down: 0.34 } as const
 /** Długość dwóch kroków, w płytkach: po tylu kołysanie głowy zaczyna się od nowa. */
 const STRIDE = 0.36
-/** Tę część czasu przejścia zajmuje dojście do samego progu. */
-const TO_THRESHOLD = 0.36
-/** Przejście między płytkami: na tej części drogi przed progiem ekran ciemnieje, a potem w tyle ms się rozjaśnia. */
-const SHADE_BEFORE = 0.27
-const SHADE_AFTER = 480
+/** Tę część czasu przejścia zajmuje dojście do samego progu; w mrok wchodzi się ostrożniej. */
+const TO_THRESHOLD = { open: 0.4, dark: 0.46 } as const
+/** Na tej części drogi za progiem mrok się rozstępuje. */
+const EMERGE = 0.85
+/** Schylenie głowy pod łukiem: o ile opadają oczy, o ile opada wzrok i jak buja ciałem. */
+const DUCK = { eye: 0.06, look: 0.1, roll: 0.035 } as const
 /** Bliżej siebie gracze nie stają: ten, który nie ma tury, odsuwa się na bok. */
 const PERSONAL_SPACE = 0.24
 /** Bliżej podejść się nie da: drugi gracz przepuszcza tego, kto gra. */
@@ -57,17 +56,15 @@ export const smooth = (t: number): number => {
 }
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t
 
-/** Postęp marszu 0–1 (na nową płytkę gracz rusza dopiero, gdy ta się pojawi). */
-export function walkProgress(placed: boolean, elapsed: number): number {
-  return placed ? smooth((elapsed - REVEAL_MS) / (DURATION.walkNewTile - REVEAL_MS)) : smooth(elapsed / DURATION.walk)
-}
+/** Postęp marszu 0–1. */
+export const walkProgress = (placed: boolean, elapsed: number): number => smooth(elapsed / (placed ? DURATION.walkNewTile : DURATION.walk))
 
 /** Droga przez próg: do niego krótkie dojście, a za nim zwalniający krok w głąb płytki. */
 function crossingProgress(placed: boolean, elapsed: number, door: number): number {
-  const wait = placed ? REVEAL_MS : 0
-  const t = clamp01((elapsed - wait) / ((placed ? DURATION.walkNewTile : DURATION.walk) - wait))
-  if (t < TO_THRESHOLD) return door * (t / TO_THRESHOLD) ** 1.4
-  const past = (t - TO_THRESHOLD) / (1 - TO_THRESHOLD)
+  const t = clamp01(elapsed / (placed ? DURATION.walkNewTile : DURATION.walk))
+  const reach = placed ? TO_THRESHOLD.dark : TO_THRESHOLD.open
+  if (t < reach) return door * (t / reach) ** 1.4
+  const past = (t - reach) / (1 - reach)
   return door + (1 - door) * past * (1.4 - 0.4 * past)
 }
 
@@ -122,8 +119,13 @@ export class Camera {
   spotted = false
   /** Próg, na który gracz właśnie wchodzi. Gdy reguły gry się o nim dowiedzą, woła się `crossed`. */
   crossing: Dir | null = null
-  /** Przejście między płytkami: od 0 do 1 ekran ciemnieje, od 1 do 2 znów się rozjaśnia. */
+  /** Wejście w mrok nowej płytki: od 0 do 1 ciemność zamyka się aż po próg, od 1 do 2 rozstępuje się za nim. */
   passage = 0
+  /** Czy w tym marszu gracz minął już próg. */
+  passed = false
+  /** Szybkość obracania głowy myszą i klawiszami; 1 to domyślna. */
+  mouseSpeed = 1
+  keySpeed = 1
   /** Kąt, pod którym gracz widzi środek płytki; tam stoi potwór. */
   front = 0
   /** Drugi gracz. */
@@ -145,9 +147,8 @@ export class Camera {
   private landing: { index: PlayerIndex; pose: Pose } | null = null
   /** Skąd gracz ruszył w tym etapie. */
   private start: Cell = { x: 0, y: 0 }
-  /** Kiedy gracz minął próg. */
-  private passedAt = -Infinity
-  private passed = false
+  /** Schylenie pod łukiem: 0 – gracz idzie prosto, 1 – jest w samym progu. */
+  private duck = 0
   /** Trzymany klawisz obrotu i wygładzona szybkość, jaką daje (w radianach na sekundę). */
   private turning = 0
   private spin = 0
@@ -158,6 +159,12 @@ export class Camera {
   private phaseId = -1
   private owner = -1
   private readonly poses: Pose[] = []
+
+  /** Ustawienia gracza: ile razy szybciej niż domyślnie obracają głowę mysz i klawisze. */
+  tune(mouse: number, keys: number): void {
+    this.mouseSpeed = mouse
+    this.keySpeed = keys
+  }
 
   /** Trzymany klawisz marszu: 1 do przodu, −1 do tyłu, 0 – żaden. */
   walk(way: -1 | 0 | 1): void {
@@ -226,11 +233,11 @@ export class Camera {
     }
 
     this.free = FREE.has(phase.name) || canCrawl(state)
-    this.move(state, tile, pose, elapsed, dt, time)
+    this.move(state, tile, pose, elapsed, dt)
     this.makeRoom(state, tileAt(tiles, to)!, this.landing?.pose ?? pose, dt)
     const place: Cell = pose
     this.front = distance(pose, tile) > 0.04 ? bearingTo(pose, tile) : this.yaw
-    const speed = this.free ? this.turning * TURN_SPEED * DEGREE : 0
+    const speed = this.free ? this.turning * TURN_SPEED * this.keySpeed * DEGREE : 0
     this.spin += (speed - this.spin) * (1 - Math.exp(-dt * 16))
     if (this.free && Math.abs(this.spin) > 0.01) this.rotate(this.spin * dt)
     if (!STILL.has(phase.name)) this.goal = this.goalOf(state, elapsed, place)
@@ -289,6 +296,13 @@ export class Camera {
       case 'explore':
       case 'walk':
         stepping(this.steps / STRIDE, Math.min(1, Math.abs(this.pace) / (WALK_SPEED.ahead * 0.6)))
+        if (phase.name === 'walk') {
+          // Schyla się pod łukiem, a za nim stawia ciężki krok i się prostuje.
+          const t = elapsed / (phase.placed ? DURATION.walkNewTile : DURATION.walk)
+          drop = this.duck * DUCK.eye + Math.sin(clamp01((t - 0.62) / 0.3) * Math.PI) * 0.022
+          this.tilt += this.duck * DUCK.look
+          roll += Math.sin(clamp01(t) * Math.PI * 2) * DUCK.roll
+        }
         break
       case 'retreat':
         stepping(elapsed / DURATION.retreatStep, 3)
@@ -416,7 +430,7 @@ export class Camera {
   }
 
   /** Krok gracza w tej klatce: własny, przez próg albo do tego, czym się właśnie zajmuje. */
-  private move(state: GameState, tile: Tile, pose: Pose, elapsed: number, dt: number, time: number): void {
+  private move(state: GameState, tile: Tile, pose: Pose, elapsed: number, dt: number): void {
     const { phase, tiles } = state
     const { route, start } = this
     const from: Cell = { x: pose.x, y: pose.y }
@@ -425,15 +439,19 @@ export class Camera {
       pose.y = y
     }
     this.crossing = null
-    let shade = 0
+    this.passage = 0
+    this.duck = 0
     if (route) {
       const t =
         phase.name === 'walk' ? crossingProgress(phase.placed, elapsed, route.door) : phase.name === 'crawl' ? crawlProgress(elapsed) : clamp01(elapsed / DURATION.retreatStep)
       put(route.at(t))
-      shade = 1 - (route.door - t) / Math.min(SHADE_BEFORE, route.door)
-      if (!this.passed && t >= route.door) {
-        this.passed = true
-        this.passedAt = time
+      this.passed = t >= route.door
+      if (phase.name === 'walk') {
+        // Wszystko liczy się z drogi, a nie z zegara, więc zawsze zgadza się z tym, gdzie są oczy.
+        const before = clamp01(t / route.door)
+        const after = clamp01((t - route.door) / (1 - route.door))
+        this.duck = this.passed ? 1 - smooth(after) : smooth(before)
+        if (phase.placed) this.passage = !this.passed ? before : after < EMERGE ? 1 + Math.max(0.001, after / EMERGE) : 0
       }
     } else if (phase.name === 'explore') {
       this.stroll(state, tile, pose, dt)
@@ -450,8 +468,6 @@ export class Camera {
         put(settle(tiles, tile, { x: mix(pose.x, goal.x, rate), y: mix(pose.y, goal.y, rate) }))
       }
     }
-    const since = (time - this.passedAt) / (SHADE_AFTER / 1000)
-    this.passage = since >= 0 && since < 1 ? 1 + since : this.passed ? 0 : clamp01(shade)
     const gone = distance(from, pose)
     this.steps += gone
     if (phase.name === 'walk') this.pace += (gone / Math.max(dt, 0.001) - this.pace) * (1 - Math.exp(-dt * 8))

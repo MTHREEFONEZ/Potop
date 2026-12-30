@@ -11,7 +11,7 @@ import { SprayText } from './SprayText.tsx'
 import { MONSTER_TEXT } from './text.ts'
 
 const CONTROLS: readonly (readonly [string, string])[] = [
-  ['mysz', 'rozglądaj się (Esc zwalnia kursor)'],
+  ['mysz', 'rozglądaj się'],
   ['W / S', 'idź i cofaj się; próg to ruch na następną płytkę'],
   ['A / D', 'przytrzymaj, żeby się obrócić; obracanie płytki'],
   ['Z X C V B', 'uniki: wciśnij podświetlone, czasem kilka naraz'],
@@ -19,6 +19,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['F', 'magia światła (tylko Szamanka, raz na turę)'],
   ['T', 'oddaj turę drugiemu graczowi'],
   ['M, + / −', 'mapa lochu; przybliżanie i oddalanie małej mapy'],
+  ['Esc', 'pauza i opcje: szybkość obracania kamery'],
 ]
 
 export function TitleScreen({ onStart }: { onStart: () => void }) {

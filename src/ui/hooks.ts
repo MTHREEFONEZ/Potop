@@ -8,18 +8,26 @@ function readSeed(): number {
   return seed === null ? Math.floor(Math.random() * 2 ** 31) : Number(seed) | 0
 }
 
-/** Stan gry i odliczanie etapów, które kończą się same. */
-export function useGame() {
+/** Stan gry i odliczanie etapów, które kończą się same. W pauzie odliczanie stoi. */
+export function useGame(paused: boolean) {
   const [state, dispatch] = useReducer(reduce, undefined, () => createGame(readSeed()))
   const { phaseId } = state
   const duration = phaseDuration(state.phase)
+  /** Ile ms bieżącego etapu minęło przed ostatnią pauzą. */
+  const spent = useRef({ phaseId, ms: 0 })
 
   // Etap może się zmieniać w trakcie (np. przybywa wciśniętych klawiszy), ale czas biegnie dalej.
   useEffect(() => {
-    if (duration === null) return
-    const timer = setTimeout(() => dispatch({ type: 'phaseEnd', phaseId }), duration)
-    return () => clearTimeout(timer)
-  }, [duration, phaseId])
+    if (spent.current.phaseId !== phaseId) spent.current = { phaseId, ms: 0 }
+    if (duration === null || paused) return
+    const clock = spent.current
+    const began = performance.now()
+    const timer = setTimeout(() => dispatch({ type: 'phaseEnd', phaseId }), Math.max(0, duration - clock.ms))
+    return () => {
+      clearTimeout(timer)
+      clock.ms += performance.now() - began
+    }
+  }, [duration, phaseId, paused])
 
   return [state, dispatch] as const
 }
@@ -117,37 +125,68 @@ export function useMoving(camera: Camera, active: boolean): void {
   }, [camera, active])
 }
 
+/** Po tylu ms od Esc przeglądarka znów pozwala chwycić kursor. */
+const RETRY_GRAB = 1400
+
 /**
  * Chwytanie kursora: po kliknięciu w loch mysz obraca głowę bez trzymania przycisku.
- * Esc oddaje kursor. Na czas okien (`paused`) gra oddaje go sama i potem bierze z powrotem.
+ * Na czas okien (`paused`) gra oddaje go sama i potem bierze z powrotem. Gdy odbiera go
+ * przeglądarka (Esc albo inne okno), woła `onLost`; samego Esc gra wtedy nie słyszy.
  */
-export function useMouseGrab(target: RefObject<HTMLElement | null>, paused: boolean): readonly [boolean, () => void] {
+export function useMouseGrab(target: RefObject<HTMLElement | null>, paused: boolean, onLost: () => void): readonly [boolean, () => void] {
   const [grabbed, setGrabbed] = useState(false)
   const wanted = useRef(false)
   const pausedRef = useRef(paused)
+  /** Czy to gra właśnie oddaje kursor. */
+  const releasing = useRef(false)
+  const lost = useRef(onLost)
+  useEffect(() => {
+    lost.current = onLost
+  })
 
   const grab = useCallback(() => {
     const element = target.current
     if (!element?.requestPointerLock || document.pointerLockElement === element) return
     wanted.current = true
-    // Przeglądarka może odmówić (np. tuż po Esc). Zostaje wtedy przeciąganie i klawisze.
-    Promise.resolve(element.requestPointerLock()).catch(() => (wanted.current = false))
+    const ask = () => Promise.resolve(element.requestPointerLock())
+    // Tuż po Esc przeglądarka odmawia, więc po chwili pytamy jeszcze raz. Potem zostaje przeciąganie i klawisze.
+    ask().catch(() =>
+      setTimeout(() => {
+        if (!pausedRef.current && wanted.current) ask().catch(() => (wanted.current = false))
+      }, RETRY_GRAB),
+    )
   }, [target])
 
   useEffect(() => {
     const sync = () => {
       const now = document.pointerLockElement !== null && document.pointerLockElement === target.current
       setGrabbed(now)
-      if (!now && !pausedRef.current) wanted.current = false
+      if (now) {
+        // Okno mogło się otworzyć, zanim przeglądarka oddała kursor grze.
+        if (pausedRef.current) release()
+        return
+      }
+      const own = releasing.current
+      releasing.current = false
+      if (pausedRef.current) return
+      if (own) grab()
+      else lost.current()
+    }
+    const release = () => {
+      releasing.current = true
+      document.exitPointerLock()
     }
     document.addEventListener('pointerlockchange', sync)
     return () => document.removeEventListener('pointerlockchange', sync)
-  }, [target])
+  }, [target, grab])
 
   useEffect(() => {
     pausedRef.current = paused
     if (!paused && wanted.current) grab()
-    else if (paused && document.pointerLockElement) document.exitPointerLock()
+    else if (paused && document.pointerLockElement) {
+      releasing.current = true
+      document.exitPointerLock()
+    }
   }, [paused, grab])
 
   return [grabbed, grab]

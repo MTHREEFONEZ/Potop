@@ -13,6 +13,8 @@ interface Props {
   height: number
   /** Czy gra trzyma kursor: wtedy sam ruch myszy obraca głowę. */
   grabbed: boolean
+  /** W pauzie czas w lochu stoi. */
+  paused: boolean
   onGrab: () => void
   dispatch: Dispatch<Action>
 }
@@ -23,16 +25,18 @@ const DRAG_START = 6
 const MAX_JUMP = 250
 
 /** Widok pierwszoosobowy: płótno, pętla animacji i rozglądanie się myszą. */
-export function SceneView({ state, camera, width, height, grabbed, onGrab, dispatch }: Props) {
+export function SceneView({ state, camera, width, height, grabbed, paused, onGrab, dispatch }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const reticleRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<SceneRenderer | null>(null)
   const stateRef = useRef(state)
+  const pausedRef = useRef(paused)
   const pressRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
 
   useEffect(() => {
     stateRef.current = state
-  }, [state])
+    pausedRef.current = paused
+  }, [state, paused])
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -47,8 +51,14 @@ export function SceneView({ state, camera, width, height, grabbed, onGrab, dispa
         camera.crossed()
       } else if ((name === 'explore' || name === 'scareWarning' || canCrawl(seen)) && camera.aim !== currentPlayer(seen).dir) dispatch({ type: 'face', dir: camera.aim })
     }
+    /** Ile czasu gra przestała w pauzach. */
+    let idle = 0
+    let last = 0
     let frame = requestAnimationFrame(function loop(now) {
-      if (renderer.render(stateRef.current, now)) {
+      if (pausedRef.current) idle += now - last
+      last = now
+      // W pauzie zegar stoi, więc obraz powstaje od nowa tylko po zmianie rozmiaru okna.
+      if (renderer.render(stateRef.current, now - idle) && !pausedRef.current) {
         report(stateRef.current)
         if (reticleRef.current) reticleRef.current.dataset.on = String(Boolean(renderer.hotspotAt(canvas.width / 2, canvas.height / 2)))
       }
@@ -99,6 +109,7 @@ export function SceneView({ state, camera, width, height, grabbed, onGrab, dispa
   }
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (paused) pressRef.current = null
     const press = pressRef.current
     if (!press) {
       event.currentTarget.style.cursor = !looking ? 'default' : hotspotUnder(event) ? 'pointer' : 'grab'
@@ -139,6 +150,6 @@ export function SceneView({ state, camera, width, height, grabbed, onGrab, dispa
 
 /** Przesunięcie myszy o tyle pikseli obraca głowę. */
 function lookBy(camera: Camera, right: number, down: number): void {
-  const angle = QUARTER / (window.innerWidth * MOUSE_QUARTER)
+  const angle = (QUARTER / (window.innerWidth * MOUSE_QUARTER)) * camera.mouseSpeed
   camera.look(right * angle, down * angle)
 }

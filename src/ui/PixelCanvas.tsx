@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import { PixelBuffer } from '../render/spray.ts'
+import { PausedContext } from './paused.ts'
 
 /** Funkcja rysująca; `time` to sekundy od pojawienia się elementu. */
 export type Paint = (buffer: PixelBuffer, time: number) => void
@@ -19,19 +20,32 @@ interface Props {
 /** Małe płótno; jego piksele są tej samej wielkości co piksele sceny. */
 export function PixelCanvas({ width, height, draw, fps = 0, className, label }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const paused = useContext(PausedContext)
+  const pausedRef = useRef(paused)
+  useEffect(() => {
+    pausedRef.current = paused
+  }, [paused])
 
   useEffect(() => {
     const ctx = ref.current!.getContext('2d')!
     const buffer = new PixelBuffer(width, height)
-    const start = performance.now()
+    let last = performance.now()
+    let time = 0
     const paint = () => {
       buffer.clear()
-      draw(buffer, (performance.now() - start) / 1000)
+      draw(buffer, time / 1000)
       buffer.flush(ctx)
     }
     paint()
     if (fps === 0) return
-    const timer = setInterval(paint, 1000 / fps)
+    const timer = setInterval(() => {
+      const now = performance.now()
+      if (!pausedRef.current) {
+        time += now - last
+        paint()
+      }
+      last = now
+    }, 1000 / fps)
     return () => clearInterval(timer)
   }, [width, height, draw, fps])
 
