@@ -1,5 +1,5 @@
 import type { HeroKind } from '../game/types.ts'
-import { HELD } from './armory.ts'
+import { HELD, stone } from './armory.ts'
 import { drawCloseUp } from './closeup.ts'
 import { GOLD, LEATHER, PIT } from './inks.ts'
 import { add, between, dye, dyeOf, flat, jointOf, type Dye, type Model, type Vec } from './model.ts'
@@ -18,27 +18,30 @@ export interface Outfit {
   cuff: Dye
   skin: Dye
   nail: Dye
-  /** Odkryte ramiona z tatuażami zamiast rękawów. */
-  bare: boolean
+  /** Czy z mankietów zwisają kamienie światła, a przedramię okrywa futro. */
+  shining: boolean
 }
 
 const CRIMSON = tones(9, '#22060d', '#4f101c', '#862032', '#b8313c', '#e8695f')
-const TURQUOISE = tones(9, '#062227', '#0d4850', '#157a76', '#2ab8a8', '#7df0dc')
+const DUSK = tones(9, '#100c1a', '#211a33', '#3a2f50', '#574970', '#84739e')
 const RED_CLOTH = dye('#d8464a', '#a5252f', '#631321')
 const PALE = dye('#ffd9b3', '#ecb189', '#bb7562')
-const BRONZE = dye('#eaae7c', '#cb8457', '#86503d')
+const FAIR = dye('#f6cfb0', '#d79f82', '#935a55')
+const LINEN = dye('#fbf0d2', '#dcc597', '#9c7f58')
+const FUR = dye('#8d6c4c', '#5c412f', '#35231b')
+const TAWNY = dye('#dcab6a', '#a57442', '#5f3e25')
 const BRASS = dye('#ffe58a', '#dba425', '#8a5a1c')
-const BEADS = dye('#62e8d2', '#27b5a6', '#0f6e74')
+const SILVER = dye('#f2f6fa', '#a9b4c2', '#5f6a7c')
 const WAX = dye('#fff6da', '#eacb9a', '#b98a5c')
 const MOLTEN = dye('#fffbd8', '#fbe08a', '#d9a066')
-const TATTOO = flat('#1f2a5c')
+const LEATHER_CORD = dye('#a86a4c', '#74443a', '#432630')
 const WICK = flat('#1c1012')
 
 export const outfitOf = (hero: HeroKind, { light, main, dark }: PlayerLook): Outfit => {
   const cuff = dyeOf([light, main, dark])
   return hero === 'kmicic'
-    ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), bare: false }
-    : { cloth: TURQUOISE, sleeve: BRONZE, cuff, skin: BRONZE, nail: dye('#ffdcb8', '#f0ba8c', '#b0714e'), bare: true }
+    ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), shining: false }
+    : { cloth: DUSK, sleeve: LINEN, cuff, skin: FAIR, nail: dye('#ffe6d6', '#f0bfa6', '#b5786c'), shining: true }
 }
 
 /** Tkanina ubrania: drobny splot biegnący w kierunku `turn`. */
@@ -48,16 +51,21 @@ const clothOf = (outfit: Outfit, turn: number): Ink => ({
   streak: { turn, wide: 0.55, long: 5, depth: 0.16 },
 })
 
-/** Przedramię od nadgarstka do łokcia: rękaw z wywiniętym mankietem albo goła ręka z tatuażami i bransoletą. */
-function forearm(m: Model, { bare, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
+/** Przedramię od nadgarstka do łokcia: rękaw z wywiniętym mankietem, a u Szamanki także bransoleta, kamienie na sznurkach i futro. */
+function forearm(m: Model, { shining, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
   const at = (t: number) => between(wrist, elbow, t)
   const ring = (from: number, to: number, radius: number, material: Dye) => m.tube([at(from), at(to)], [radius], material, { sides: 8 })
-  if (bare) {
-    m.tube([wrist, at(0.45), elbow], [5.4, 8.2, 9.6], skin, { sides: 8 })
-    ring(0.1, 0.2, 6.7, cuff)
-    ring(0.2, 0.235, 7, BRASS)
-    for (const [from, to] of [[0.3, 0.33], [0.36, 0.42], [0.45, 0.48]]) ring(from, to, 6.5 + to * 5.6, TATTOO)
-    ring(0.6, 0.64, 9.8, BEADS)
+  if (shining) {
+    m.tube([wrist, at(0.12)], [5.4, 6.2], skin, { sides: 7 })
+    ring(0.03, 0.065, 7, SILVER)
+    m.tube([at(0.1), at(0.2), at(0.32), at(0.46), at(0.62)], [7.4, 10.2, 11.6, 12.4, 11], sleeve, { sides: 8 })
+    m.tube([at(0.09), at(0.17)], [8.4, 9.6], cuff, { sides: 8 })
+    m.tube([at(0.5), at(0.58), at(0.66), at(0.76), at(1)], [11.6, 15.4, 13.6, 16.4, 16], FUR, { sides: 9 })
+    m.tube([at(0.49), at(0.53), at(0.57)], [11, 14.6, 12], TAWNY, { sides: 9 })
+    for (const [t, side, long, size] of [[0.05, 1, 7, 1.9], [0.2, 0, 13, 2.6], [0.3, 6, 9, 2]]) {
+      const [x, y, z] = at(t)
+      stone(m, [x + side, y - 5, z + 7], [x + side, y - 5 - long, z + 9], size)
+    }
     return
   }
   // Fałdy: rękaw na przemian zwęża się i nabiera powietrza.
@@ -111,6 +119,11 @@ type Screen = Surface & { width: number; height: number }
 export const drawCandleHand = (buffer: Screen, options: BrushOptions, outfit: Outfit): void =>
   drawCloseUp(buffer, { sun: [-0.3, 0.72, 0.62], ...options }, buffer, (m) => {
     candle(m)
+    if (outfit.shining) {
+      // Kamień światła uwiązany do świecy zwisa przed palcami.
+      m.tube([[0, 27.4, 0], [0, 28.6, 0]], [4.9], LEATHER_CORD, { sides: 8 })
+      stone(m, [-4.4, 28, 2.6], [-8.4, 18.6, 9], 2.4)
+    }
     const wrist = fist(m, outfit, 1, 4.2, 14)
     forearm(m, outfit, wrist, [40, -52, 46])
   })

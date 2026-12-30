@@ -462,6 +462,11 @@ export class SceneRenderer {
           glow((portal.ax + portal.bx) / 2 + portal.nx * 0.1, (portal.ay + portal.by) / 2 + portal.ny * 0.1, 0.25, 0.46, -0.42 - wave(time * 3, portal.seed) * 0.16)
         }
       }
+      // Kamienie na szatach Szamanki żarzą się nawet wtedy, gdy jej świeca zgasła.
+      if (other.hero === 'szamanka' && sameCell(other.cell, tile) && state.phase.name !== 'title') {
+        const { x, y } = this.camera.companion
+        glow(x, y, other.downed ? 0.05 : 0.13, 0.2, 0.2)
+      }
       if (givesLight(other) && sameCell(other.cell, tile)) {
         const { x, y, h } = candleOf(this.camera.companion)
         glow(x, y, h + 0.02, 0.24, 0.45)

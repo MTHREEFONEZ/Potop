@@ -1,5 +1,6 @@
 import type { WeaponKind } from '../game/types.ts'
-import { dye, flat, type Dye, type Model, type Vec } from './model.ts'
+import { between, dye, flat, type Dye, type Model, type Vec } from './model.ts'
+import { pack } from './palette.ts'
 
 // Broń i drobiazgi trzymane w rękach. Rękojeść jest w punkcie (0, 0, 0), a ostrze idzie w górę osi y.
 
@@ -138,4 +139,18 @@ export const HELD: Record<WeaponKind | 'knife' | 'key', (m: Model) => void> = {
     })
     m.tube([[-2.2, 0, 0], [-0.8, 0, 0]], [2], GOLD, { sides: 6 })
   },
+}
+
+// ---------- Kamienie Szamanki ----------
+
+/** Blask, którego ciemność nie gasi. */
+export const SHINE = pack('#ffe27a')
+const LUMEN: Dye = { tones: ['#d9962e', '#fbc94a', '#fff0a0', '#ffffff'].map(pack), glows: true }
+
+/** Kamień pełen światła, uwiązany na sznurku od `top` do `end`. */
+export function stone(m: Model, top: Vec, end: Vec, size: number): void {
+  if (m.detailed) m.tube([top, between(top, end, 0.55), end], [0.4], HIDE, { sides: 4 })
+  const [x, y, z] = end
+  m.loft([{ y: y - size * 2.7, rx: size * 0.15, rz: size * 0.15, x, z }, { y: y - size, rx: size, rz: size, x, z }, { y: y + size * 0.2, rx: size * 0.45, rz: size * 0.45, x, z }], 5, LUMEN)
+  m.shine([x, y - size, z + size], size * (m.detailed ? 3.4 : 2.2), SHINE)
 }
