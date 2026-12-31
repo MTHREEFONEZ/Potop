@@ -326,6 +326,8 @@ export function phaseDuration(phase: Phase): number | null {
       return DURATION.retreatStep
     case 'fall':
       return DURATION.fall
+    case 'rise':
+      return DURATION.rise
     case 'pickup':
       return DURATION.pickup
     case 'unlock':
@@ -347,7 +349,7 @@ export function phaseDuration(phase: Phase): number | null {
     case 'relight':
       return DURATION.relight
     case 'heal':
-      return DURATION.heal
+      return phase.rising ? DURATION.healRising : DURATION.heal
     case 'portalIn':
       return DURATION.portalIn
     case 'portalOut':
@@ -765,7 +767,7 @@ function beginTurn(state: GameState, current: PlayerIndex): GameState {
   const next = { ...state, current, movesLeft: MOVES_PER_TURN, prowling: false }
   const { downed, crawl, hp } = next.players[current]
   const lying = downed && hp === 0
-  return go(patchPlayer(next, { downed: lying, crawl: lying ? crawl : 0 }), { name: 'turnIntro' })
+  return go(patchPlayer(next, { downed: lying, crawl: lying ? crawl : 0 }), { name: downed && !lying ? 'rise' : 'turnIntro' })
 }
 
 /** Tura potworów: każdy wybiera drogę, wiedząc już, gdzie stanęły te przed nim. Idą wszystkie naraz. */
@@ -828,6 +830,7 @@ function finishPhase(state: GameState): GameState {
       return endChoice(state, phase.choice, phase.chosen)
     case 'rouse':
       return go(state, { name: 'wake' })
+    case 'rise':
     case 'wake':
       return go(state, { name: 'turnIntro', awake: true })
     case 'turnIntro': {
@@ -837,7 +840,7 @@ function finishPhase(state: GameState): GameState {
         return go(patchPlayer(state, { hp: Math.max(0, player.hp - CURSE.bite) }), { name: 'curseBite' })
       }
       // Czar śmierci mógł powalić Kmicica przy samym źródle.
-      if (player.crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal' })
+      if (player.crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal', rising: true })
       return go({ ...patchPlayer(state, { hp: player.hp + 1 }), movesLeft: 0 }, { name: 'rest' })
     }
     case 'walk':
@@ -903,11 +906,11 @@ function finishPhase(state: GameState): GameState {
     case 'retreat':
       return retreatStep(patchPlayer(state, { cell: phase.path[phase.step + 1], heading: phase.dir }), phase.path, phase.step + 1)
     case 'fall':
-      if (currentPlayer(state).crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal' })
+      if (currentPlayer(state).crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal', rising: true })
       return state.prowling ? ambush(state) : go(state, { name: 'downed' })
     case 'crawl': {
       const moved = patchPlayer(state, { cell: phase.to, heading: phase.dir })
-      if (currentTile(moved).healing) return go(moved, { name: 'heal' })
+      if (currentTile(moved).healing) return go(moved, { name: 'heal', rising: true })
       return go(moved, { name: phase.resting ? 'rest' : 'downed' })
     }
     case 'glow': {

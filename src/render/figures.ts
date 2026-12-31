@@ -2,6 +2,7 @@ import type { HeroKind, WeaponKind } from '../game/types.ts'
 import { battleAxe, dagger, sabre, SHINE, stone } from './armory.ts'
 import { add, between, dye, dyeOf, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import type { PlayerLook } from './palette.ts'
+import { LYING, UPRIGHT, type BodyPose } from './poses.ts'
 import { hash2, type Surface } from './spray.ts'
 import { drawFlame } from './sprites.ts'
 
@@ -30,7 +31,12 @@ export interface Figure {
   stride?: number
   /** Broń w lewej ręce i przebieg cięcia: 0 – uniesiona, 1 – po ciosie. */
   blade?: { kind: WeaponKind | 'knife' | 'claws'; swing: number } | null
+  /** Upadek, wstawanie, unik albo cios; bez tego decyduje `stance`. */
+  pose?: BodyPose | null
 }
+
+/** Postać razem z ułożeniem ciała, już ustalonym. */
+type Posed = Figure & { pose: BodyPose }
 
 const CRIMSON = dye('#d8464a', '#a5252f', '#631321')
 const GOLD = dye('#ffe58a', '#dba425', '#8a5a1c')
@@ -83,6 +89,8 @@ const MAW = flat('#08050c')
 const GHOSTLY = 0.72
 
 const model = new Model()
+/** Gdzie w układzie modelu jest płomień: świeca pochyla się razem z ciałem. */
+let wick: Vec = FIGURE_FLAME
 
 /** Gdzie w lochu płonie świeca postaci, która stoi w `pose`. */
 export function candleOf({ x, y, yaw }: { x: number; y: number; yaw: number }): { x: number; y: number; h: number } {
@@ -97,12 +105,17 @@ export function drawFigure(target: Surface, lens: Lens, placement: Placement, fi
   const t = Math.floor(time * SKETCH_FPS) / SKETCH_FPS
   const depth = Math.max(0.05, (placement.x - lens.x) * lens.fx + (placement.y - lens.y) * lens.fy)
   model.begin(time, (lens.focal / depth) * placement.unit)
-  const build = BUILD[figure.hero]
-  if (figure.stance === 'lying') model.within([0, 7.5, 40], [-Math.PI / 2, 0, 0.12], () => build(model, figure, 0))
-  else build(model, figure, t)
+  const pose = figure.pose ?? (figure.stance === 'lying' ? LYING : UPRIGHT)
+  const { down, flip, tumble, crouch, limp } = pose
+  // Kto leży albo podpiera się rękami, nie ma jak trzymać świecy.
+  const candle = figure.candle && (options.solid ?? 1) > 0.5 && limp < 0.1 && down < 0.1 && pose.brace < 0.6 && flip === 0 && tumble === 0
+  wick = FIGURE_FLAME
+  if (flip !== 0 || tumble !== 0) model.hinge([0, 38 - crouch * 16, 0], [flip, 0, tumble])
+  if (down > 0) model.enter([0, 7.5 * down, 40 * down], [(-Math.PI / 2) * down, 0, 0.12 * down])
+  BUILD[figure.hero](model, { ...figure, candle, pose }, pose.shut > 0.5 ? 0 : t)
   model.paint(target, lens, placement, { fringe: FRINGE, sheerness: figure.hero === 'dama' ? GHOSTLY : 1, ...options })
-  if (!figure.candle || figure.stance === 'lying' || (figure.fencing && figure.hero === 'kmicic')) return
-  const { x, y, z, scale } = model.spotOf(FIGURE_FLAME)
+  if (!candle || (figure.fencing && figure.hero === 'kmicic')) return
+  const { x, y, z, scale } = model.spotOf(wick)
   if (z < 0.08) return
   const visible = (px: number, py: number) => !model.hides(px, py, z) && (options.visible?.(px, py, z) ?? true)
   drawFlame(target, { x, y, scale, seed: 11, visible }, 0, 0, 4.4, time, 90)
@@ -111,6 +124,12 @@ export function drawFigure(target: Surface, lens: Lens, placement: Placement, fi
 // ---------- Wspólne kawałki ----------
 
 const SIDES = [-1, 1] as const
+/** Dokąd sięga dłoń w tym ułożeniu ciała: `calm` to jej zwykłe miejsce, a `lying` – to u leżącego. */
+function handOf({ arms, brace, limp }: BodyPose, side: 1 | -1, calm: Vec, lying: Vec): Vec {
+  const raised = between(calm, [side * 25, 72, 5], arms)
+  return between(between(raised, [side * 13, 43, 14], brace), lying, limp)
+}
+
 const accentOf = ({ light, main, dark }: PlayerLook): Dye => dyeOf([light, main, dark])
 
 /** Oko z ciężką górną powieką. */
@@ -156,8 +175,10 @@ function band(m: Model, from: Vec, to: Vec, [start, end]: readonly [number, numb
   m.tube([between(from, to, start), between(from, to, end)], [radius], material, { sides: 6 })
 }
 
-function candleIn(m: Model, [x, y]: Vec): void {
-  const [fx, fy, fz] = FIGURE_FLAME
+function candleIn(m: Model, hand: Vec): void {
+  const [x, y, fz] = hand
+  const [fx, fy] = [x, y + 15.5]
+  wick = m.at([fx, fy, fz])
   m.tube([[x, y - 2, fz], [fx, fy - 2, fz]], [2, 1.8], WAX, { sides: 5 })
   m.tube([[fx, fy - 2.4, fz], [fx, fy + 0.4, fz]], [0.4], INK, { sides: 4 })
 }
@@ -191,9 +212,13 @@ const KMICIC_CHEST: readonly Ring[] = [
   { y: 64, rx: 5.6, rz: 4.8 },
 ]
 
-function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride = 0, blade: held }: Figure, t: number): void {
+function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride = 0, blade: held, pose }: Posed, t: number): void {
   const accent = accentOf(look)
-  const awake = stance !== 'lying'
+  const awake = pose.shut <= 0.5
+  /** O tyle opadają biodra, gdy zginają się kolana. */
+  const sunk = pose.crouch * 15 + pose.kneel * 11
+  /** Najniższe miejsce kontusza: u klęczącego kładzie się na ziemi. */
+  const hem = (y: number) => Math.max(y, sunk + 1.5 + (y - 21) * 0.4)
   const up = awake ? Math.sin(t * 2.4) * 0.7 : 0
   const sway = awake ? Math.sin(t * 1.5) * 1.1 : 0
 
@@ -201,8 +226,8 @@ function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride
   for (const side of SIDES) {
     const step = stride * side
     const foot = Math.max(0, step) * 3.4
-    m.tube([[side * 4, 40, 0], [side * 6.2, 29 + foot * 0.6, 1.2 + step * 5], [side * 6.6, 17 + foot, step * 8]], [3.6, 5.8, 4.6], NAVY, { sides: 6 })
-    m.within([side * 6.8, foot, step * 8], [step * -0.22, side * 0.24, 0], () => {
+    m.tube([[side * 4, 40 - sunk, 0], [side * (6.2 + pose.crouch * 2.6), 29 + foot * 0.6 - sunk * 0.3, 1.2 + step * 5 + sunk * 0.75], [side * 6.6, 17 + foot - pose.kneel * 9, step * 8 + pose.kneel * 6]], [3.6, 5.8, 4.6], NAVY, { sides: 6 })
+    m.within([side * 6.8, foot + pose.kneel * 5, step * 8 - pose.kneel * 7], [step * -0.22 + pose.kneel * 1.2, side * 0.24, 0], () => {
       m.loft([{ y: 0, rx: 4.5, rz: 8.6, z: 3.2 }, { y: 3.4, rx: 4.7, rz: 8.2, z: 2.8 }, { y: 7.6, rx: 4.1, rz: 5.2, z: 0.4 }, { y: 16, rx: 4.6, rz: 5 }], 8, SAFIAN)
       m.tube([[0, 2.2, 9.6], [0, 3.6, 13], [0, 6.8, 13.6]], [[2.8, 2], [1.7, 1.4], [0.4, 0.4]], SAFIAN, { sides: 5 })
       m.loft([{ y: 14.6, rx: 5.8, rz: 6 }, { y: 19, rx: 6.3, rz: 6.5 }], 8, SAFIAN)
@@ -210,20 +235,22 @@ function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride
     })
   }
 
+  m.enter([0, -sunk, 0], [0, 0, 0])
   // Żupan, a na nim rozcięty z przodu kontusz obszyty złotem.
   const step = Math.PI / 10
   const coat: readonly Ring[] = [
-    { y: 21, rx: 17.6, rz: 14.4, x: sway * 0.6, folds: 0.07 },
+    { y: hem(21), rx: 17.6, rz: 14.4, x: sway * 0.6, folds: 0.07 },
     { y: 34, rx: 13, rz: 10.8, x: sway * 0.2, folds: 0.04 },
     { y: 45, rx: 9.2, rz: 7.2 },
   ]
-  m.loft([{ y: 23, rx: 10.4, rz: 10 }, { y: 45, rx: 7.8, rz: 6.2 }], 8, CREAM)
+  m.loft([{ y: hem(23), rx: 10.4, rz: 10 }, { y: 45, rx: 7.8, rz: 6.2 }], 8, CREAM)
   m.loft(coat, 10, CRIMSON, { gap: 0.3 })
   for (const side of SIDES) {
     m.tube(coat.map(({ y, rx, rz, x = 0 }) => [x + Math.sin(side * step) * rx * (side > 0 ? 0.95 : 1), y, Math.cos(step) * rz + 0.4]), [0.9], GOLD, { sides: 4 })
   }
 
-  // Tułów zapięty na złote pętlice.
+  // Tułów zapięty na złote pętlice; zgina się w pasie.
+  m.hinge([0, 43, 0], [pose.pitch, 0, pose.roll])
   const chest = KMICIC_CHEST.map((ring) => (ring.y > 50 ? { ...ring, y: ring.y + up } : ring))
   const front = onFront(chest, 0.3)
   m.loft(chest, 10, CRIMSON)
@@ -244,8 +271,8 @@ function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride
   // Pas kontuszowy w kolorze gracza, z frędzlami.
   m.loft([{ y: 41, rx: 10.4, rz: 8.4 }, { y: 47.4, rx: 10, rz: 8.1 }], 10, accent)
   m.loft([{ y: 43.6, rx: 10.7, rz: 8.7 }, { y: 45, rx: 10.6, rz: 8.6 }], 10, GOLD)
-  m.ribbon([[-7.6, 42.6, 8.2], [-8.6 + sway * 0.5, 34, 11], [-9.6 + sway, 27, 13.4]], [[-3, 42.6, 9.2], [-3.4 + sway * 0.5, 34, 12], [-4 + sway, 26, 14.4]], accent)
-  m.ribbon([[-9.6 + sway, 27, 13.5], [-9.9 + sway, 23.6, 14.2]], [[-4 + sway, 26, 14.5], [-4.2 + sway, 22.6, 15.2]], GOLD)
+  m.ribbon([[-7.6, 42.6, 8.2], [-8.6 + sway * 0.5, 34, 11], [-9.6 + sway, hem(27), 13.4]], [[-3, 42.6, 9.2], [-3.4 + sway * 0.5, 34, 12], [-4 + sway, hem(26), 14.4]], accent)
+  m.ribbon([[-9.6 + sway, hem(27), 13.5], [-9.9 + sway, hem(23.6), 14.2]], [[-4 + sway, hem(26), 14.5], [-4.2 + sway, hem(22.6), 15.2]], GOLD)
 
   // Ręce: barki są szerokie, a dłonie wielkie.
   const reach = (side: 1 | -1, hand: Vec) => {
@@ -253,9 +280,10 @@ function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride
     band(m, elbow, hand, [0.62, 0.76], 3.7, GOLD)
     fist(m, hand, PALE, 3.7)
   }
-  if (!awake) {
-    reach(-1, [-24, 47, 0])
-    reach(1, [22, 68, 1])
+  const posed = (side: 1 | -1, calm: Vec) => handOf(pose, side, calm, side < 0 ? [-24, 47, 0] : [22, 68, 1])
+  if (pose.limp > 0.5) {
+    reach(-1, posed(-1, [-13.4, 45, 4]))
+    reach(1, posed(1, [16.4, 45, 4]))
   } else if (fencing) {
     // Popis: zamach oburącz, a w spoczynku szable czekają w dole.
     const show = stance === 'show'
@@ -265,27 +293,27 @@ function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride
         // Dwa cięcia, jedno tuż po drugim.
         const cut = side < 0 ? held.swing : Math.max(0, held.swing * 1.5 - 0.5)
         const [x, y, z] = cutAt(cut)
-        const hand: Vec = [x * -side, y, z]
+        const hand = posed(side, [x * -side, y, z])
         reach(side, hand)
         m.along(hand, between([side * 0.35, 1, -0.25], [side * -0.35, -0.15, 1], cut), [side, 0.4, 0.6], () => sabre(m))
         continue
       }
       const beat = swing * side
-      const hand: Vec = show ? [side * (20 + beat), 59 + beat * 5 + up, 7 + beat * 3] : [side * 16.4, 42 + up * 0.5, 7]
+      const hand = posed(side, show ? [side * (20 + beat), 59 + beat * 5 + up, 7 + beat * 3] : [side * 16.4, 42 + up * 0.5, 7])
       reach(side, hand)
       m.along(hand, show ? [side * 0.5, 0.9, 0.1 + beat * 0.5] : [side * 0.55, -0.5, 0.75], [side, 0.2, 0.4], () => sabre(m))
     }
   } else {
-    const free: Vec = held ? cutAt(held.swing) : [-13.4, 45 + up * 0.5, 4 - stride * 5]
+    const free = posed(-1, held ? cutAt(held.swing) : [-13.4, 45 + up * 0.5, 4 - stride * 5])
     reach(-1, free)
     if (held) blade(m, free, held)
-    const hand: Vec = [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]]
+    const hand = posed(1, [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]])
     if (candle || stance === 'show') candleIn(m, hand)
     reach(1, hand)
   }
 
   // Głowa: podgolone skronie, sumiaste wąsy i kołpak z czaplim piórem.
-  m.within([0, 64 + up * 1.1, 0.4], [awake ? 0 : -0.1, -gaze, awake ? Math.sin(t * 1.2) * 0.03 : 0.14], () => {
+  m.within([0, 64 + up * 1.1, 0.4], [awake ? pose.head : -0.1, -gaze, awake ? Math.sin(t * 1.2) * 0.03 : 0.14], () => {
     const at = onFront(KMICIC_HEAD)
     m.loft([{ y: -4, rx: 3.8, rz: 3.8 }, { y: 2, rx: 4, rz: 4 }], 6, PALE)
     m.loft(KMICIC_HEAD, 8, PALE)
@@ -413,9 +441,11 @@ function mothSkull(m: Model, accent: Dye, t: number, awake: boolean): void {
   }
 }
 
-function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, blade: held }: Figure, t: number): void {
+function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, blade: held, pose }: Posed, t: number): void {
   const accent = accentOf(look)
-  const awake = stance !== 'lying'
+  const awake = pose.shut <= 0.5
+  /** O tyle opadają biodra; spódnica układa się wtedy szerzej na ziemi. */
+  const sunk = pose.crouch * 13 + pose.kneel * 11
   const up = awake ? Math.sin(t * 2.1) * 0.7 : 0
   const sway = awake ? Math.sin(t * 1.4) * 1.2 : 0
 
@@ -424,14 +454,16 @@ function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, bla
     const step = stride * side
     m.within([0, Math.max(0, step) * 2.4, step * 6], [0, 0, 0], () => m.loft([{ y: 0, rx: 3.6, rz: 7, x: side * 5.4, z: 9.4 }, { y: 2.6, rx: 3.4, rz: 6.6, x: side * 5.4, z: 9 }, { y: 5, rx: 2.6, rz: 4, x: side * 5.4, z: 7 }], 8, SHOE))
   }
-  const skirt = SHAMAN_SKIRT.map((ring) => ({ ...ring, x: sway * ((43 - ring.y) / 42) }))
+  const skirt = SHAMAN_SKIRT.map((ring) => ({ ...ring, y: ring.y * (1 - sunk / 43), rx: ring.rx * (1 + (sunk / 43) * (1 - ring.y / 43)), rz: ring.rz * (1 + (sunk / 43) * (1.4 - ring.y / 43)), x: sway * ((43 - ring.y) / 42) }))
   m.loft(skirt, 16, SKIRT)
   for (let i = 0; m.detailed && i < 9; i++) {
     const angle = i * 0.7 + 0.35
     m.tube(skirt.slice(0, 3).map(({ y, rx, rz, x = 0 }) => [x + Math.sin(angle) * rx, y, Math.cos(angle) * rz]), [1.7, 1.2, 0.3], SKIRT, { sides: 4 })
   }
 
-  // Gorset sznurowany na kremowej koszuli.
+  m.enter([0, -sunk, 0], [0, 0, 0])
+  // Gorset sznurowany na kremowej koszuli; tułów zgina się w pasie.
+  m.hinge([0, 43, 0], [pose.pitch, 0, pose.roll])
   const bodice = SHAMAN_BODICE.map((ring) => (ring.y > 50 ? { ...ring, y: ring.y + up } : ring))
   const front = onFront(bodice, 0.4)
   m.loft(bodice, 10, VEST)
@@ -439,9 +471,11 @@ function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, bla
   if (m.detailed) for (const y of [46.6, 49.4, 52.2]) m.tube([front(-2, y), front(2, y + 1.4)], [0.45], CREAM, { sides: 4 })
   m.loft([{ y: 61.8 + up, rx: 5, rz: 4.8 }, { y: 65.4 + up, rx: 4.4, rz: 4.6, z: 0.4 }], 8, CREAM)
 
+  m.leave()
+
   // Pas z klamrą, szarfa w kolorze gracza i skórzana torba.
   m.loft([{ y: 40.4, rx: 9.6, rz: 7.9 }, { y: 44.4, rx: 9, rz: 7.4 }], 10, HIDE)
-  m.ribbon([[2, 41, 8.6], [2.6 + sway * 0.4, 28, 11], [3 + sway * 0.8, 15, 13]], [[6.4, 41, 7.4], [8 + sway * 0.4, 28, 9.4], [9 + sway * 0.8, 13, 11.2]], accent)
+  m.ribbon([[2, 41, 8.6], [2.6 + sway * 0.4, 28 + sunk * 0.3, 11 + sunk * 0.2], [3 + sway * 0.8, 15 + sunk * 0.8, 13 + sunk * 0.4]], [[6.4, 41, 7.4], [8 + sway * 0.4, 28 + sunk * 0.3, 9.4 + sunk * 0.2], [9 + sway * 0.8, 13 + sunk * 0.8, 11.2 + sunk * 0.4]], accent)
   m.ball([0, 42.4, 8.2], [2.6, 2.6, 1], SILVER, 8)
   m.ball([0, 42.4, 9.1], [1.1, 1.1, 0.5], INK, 6)
   m.box([-9.6, 35.6, 4], [5.6, 8, 4.4], HIDE)
@@ -451,11 +485,12 @@ function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, bla
   BELT_STONES.forEach(([angle, long, size], i) => {
     const swing = awake ? Math.sin(t * 1.6 + i * 1.3) * 0.7 : 0
     const [side, ahead] = [Math.sin(angle), Math.cos(angle)]
-    const low = 42 - long
+    const low = Math.max(42 - long, sunk + 2)
     const grown = (42 - low) / 42
     stone(m, [side * 9.4, 42, ahead * 7.8], [side * (10.6 + grown * 8.4) + sway * grown + swing, low, ahead * (9 + grown * 8)], size)
   })
 
+  m.hinge([0, 43, 0], [pose.pitch, 0, pose.roll])
   // Bufiaste rękawy koszuli z mankietami w kolorze gracza i srebrną bransoletą.
   const reach = (side: 1 | -1, hand: Vec) => {
     const elbow = arm(m, side, [side * 9.8, 59 + up, 0], hand, 11.2, [3.9, 4.3, 3.6], CREAM, CREAM)
@@ -494,13 +529,14 @@ function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, bla
   }
   stone(m, [0, 58 + up, 8], [0, 51.4 + up * 0.5, 8.8], 2)
 
-  if (!awake) {
-    reach(-1, [-24, 48, 0])
-    reach(1, [20, 69, 1])
+  const posed = (side: 1 | -1, calm: Vec) => handOf(pose, side, calm, side < 0 ? [-24, 48, 0] : [20, 69, 1])
+  if (pose.limp > 0.5) {
+    reach(-1, posed(-1, [-16.4, 41, 6]))
+    reach(1, posed(1, [16.4, 41, 6]))
   } else {
     // Popis: uniesiona dłoń wzbudza światło.
     const show = stance === 'show'
-    const cast: Vec = show ? [-22, 62 + Math.sin(t * 2.6) * 2, 11] : held ? cutAt(held.swing) : [-16.4, 41 + up * 0.5, 6 - stride * 4]
+    const cast = posed(-1, show ? [-22, 62 + Math.sin(t * 2.6) * 2, 11] : held ? cutAt(held.swing) : [-16.4, 41 + up * 0.5, 6 - stride * 4])
     reach(-1, cast)
     if (held && !show) blade(m, cast, held)
     if (show) {
@@ -514,12 +550,12 @@ function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, bla
         m.tube([ray(size + 2.4), ray(size + 5)], [0.6], ORB, { sides: 4 })
       }
     }
-    const hand: Vec = [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]]
+    const hand = posed(1, [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]])
     if (candle || show) candleIn(m, hand)
     reach(1, hand)
   }
 
-  m.within([0, 64.4 + up * 1.1, 0.2], [awake ? 0 : -0.1, awake ? -gaze : 0, awake ? Math.sin(t * 1.1) * 0.035 : 0.14], () => {
+  m.within([0, 64.4 + up * 1.1, 0.2], [awake ? pose.head : -0.1, awake ? -gaze : 0, awake ? Math.sin(t * 1.1) * 0.035 : 0.14], () => {
     const at = onFront(SHAMAN_HEAD)
     m.loft([{ y: -4.4, rx: 3, rz: 3 }, { y: 2, rx: 3, rz: 3.2 }], 6, FAIR)
     m.loft(SHAMAN_HEAD, 8, FAIR)
@@ -664,20 +700,20 @@ function talons(m: Model, at: Vec, out: Vec, open: number): void {
   })
 }
 
-function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = null }: Figure, t: number): void {
+function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = null, pose }: Posed, t: number): void {
   const accent = accentOf(look)
-  const awake = stance !== 'lying'
+  const awake = pose.shut <= 0.5
   const show = stance === 'show'
   const { scream, body, head } = awake ? fitAt(t, show) : CALM
   // Stopy nigdy nie dotykają ziemi.
-  const lift = awake ? 6.6 + Math.sin(t * 1.7) * 1.5 : 1
+  const lift = 1 + (awake ? 5.6 + Math.sin(t * 1.7) * 1.5 : 0) * (1 - Math.max(pose.down, pose.crouch)) - pose.kneel * 17
   const sway = awake ? Math.sin(t * 1.2) * 1.8 : 0
   const lean = (rings: readonly Ring[]): Ring[] => rings.map((ring) => ({ ...ring, x: body * 2.6 * (ring.y / 57) ** 2 + sway * (1 - ring.y / 57) }))
   const shift = body * 2.4
 
   // Świeca unosi się razem z dłonią, ale nie z ciałem, więc płomień zostaje na swoim miejscu.
-  const held: Vec = [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]]
-  if (awake && (candle || show)) candleIn(m, held)
+  const posed = (side: 1 | -1, calm: Vec) => handOf(pose, side, calm, side < 0 ? [-23, 44, 0] : [20, 62, 1])
+  const held = posed(1, [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5 - lift, FIGURE_FLAME[2]])
 
   m.within([0, lift, 0], [0, 0, 0], () => {
     // Gołe stopy zwisają bezwładnie spod postrzępionej sukni.
@@ -708,6 +744,8 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = nu
       m.tube([[side * 11, 13, ahead * 9], [side * 11.6 + drift * 0.5, 8, ahead * 9.4], [side * 11 + drift, 2 - (i % 3) * 1.4, ahead * 9]], [1, 0.7, 0.15], ECTOPLASM, { sides: 4 })
     }
 
+    m.hinge([0, 41, 0], [pose.pitch, 0, pose.roll])
+    if (awake && (candle || show)) candleIn(m, held)
     // Gorset z koronką, sznurowaniem i broszą w kolorze gracza.
     const bodice = lean(LADY_BODICE)
     const front = onFront(bodice, 0.5)
@@ -745,20 +783,20 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = nu
       if (out) talons(m, hand, out, 0.3 + scream * 0.7)
       else fist(m, hand, PLASMA, 2.7)
     }
-    if (!awake) {
-      reach(-1, [-23, 44, 0], [-0.8, -0.2, 0])
-      reach(1, [20, 62, 1], [0.6, 0.6, 0])
+    if (pose.limp > 0.5) {
+      reach(-1, posed(-1, [-13.6, 33.6, 3.6]), [-0.8, -0.2, 0])
+      reach(1, posed(1, [13.6, 33.6, 3.6]), [0.6, 0.6, 0])
     } else {
       // W krzyku i na pokaz unosi szpony, a zwykle ręka wisi bezwładnie.
       const up = Math.max(scream, show ? 0.55 : 0)
-      const hand: Vec = claws ? add(cutAt(claws.swing), [0, -lift, 0]) : [-13.6 - up * 6 + body * 2, 33.6 + up * 19 + body * 2.4, 3.6 + up * 7]
+      const hand = posed(-1, claws ? add(cutAt(claws.swing), [0, -lift, 0]) : [-13.6 - up * 6 + body * 2, 33.6 + up * 19 + body * 2.4, 3.6 + up * 7])
       reach(-1, hand, claws ? between([-0.2, 0.9, 0.5], [0.3, -0.4, 1], claws.swing) : [-0.15 - up * 0.2, -1 + up * 1.7, 0.2 + up * 0.5])
-      reach(1, add(held, [0, -lift, 0]), null)
+      reach(1, held, null)
     }
 
     // Szyja i głowa: włosy zakrywają twarz, dopóki nie zacznie krzyczeć.
     m.tube([[shift * 0.95, 56, -0.2], [shift, 62, 0.4]], [2.8, 2.5], PLASMA, { sides: 6 })
-    m.within([shift, 60.4 + scream * 0.8, 0.4], [awake ? 0.16 - scream * 0.5 : -0.1, (awake ? -gaze * (1 - scream * 0.4) : 0) + head * 0.6, head * 0.38 + (awake ? Math.sin(t * 0.9) * 0.07 : 0.2)], () => {
+    m.within([shift, 60.4 + scream * 0.8, 0.4], [awake ? 0.16 - scream * 0.5 + pose.head : -0.1, (awake ? -gaze * (1 - scream * 0.4) : 0) + head * 0.6, head * 0.38 + (awake ? Math.sin(t * 0.9) * 0.07 : 0.2)], () => {
       const at = onFront(LADY_HEAD, 0.3)
       m.loft(LADY_HEAD, 8, PLASMA)
       if (scream > 0.2) {
@@ -806,4 +844,4 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = nu
   })
 }
 
-const BUILD: Record<HeroKind, (m: Model, figure: Figure, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady }
+const BUILD: Record<HeroKind, (m: Model, figure: Posed, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady }

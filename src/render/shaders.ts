@@ -579,12 +579,20 @@ uniform float uGale;   // siła wiatru
 uniform vec3 uLurk;    // skąd wlewa się mrok i jak mocno
 uniform float uWarp;   // wir teleportu na całym ekranie
 uniform float uPass;   // przejście między płytkami: do 1 ciemnieje, do 2 się rozjaśnia
+uniform vec2 uDaze;   // rozmyty wzrok (0–1 razy wysokość ekranu) i powieki
 out vec4 color;
 ${SMOKE}
 /** Jeden z czterech kolorów mroku: im gęściej, tym czarniej. */
 vec3 murk(float dark, float spray) {
   float rim = 1.0 - dark + (spray - 0.5) * 0.5;
   return rim > 0.92 ? vec3(0.35, 0.18, 0.44) : rim > 0.66 ? vec3(0.17, 0.08, 0.24) : rim > 0.42 ? vec3(0.07, 0.035, 0.11) : vec3(0.0);
+}
+
+/** Loch z postaciami w tym miejscu widoku. */
+vec3 sceneAt(vec2 spot) {
+  ivec2 at = ivec2(clamp(floor(spot), vec2(0.0), uSize - 1.0));
+  vec4 object = texelFetch(uObjects, at, 0);
+  return mix(texelFetch(uWorld, at, 0).rgb, object.rgb, object.a);
 }
 
 void main() {
@@ -598,10 +606,19 @@ void main() {
       waves * 0.7 * sin(p.x * 0.03 + time * 1.3));
   }
   vec2 turned = vec2(d.x * uTurn.x + d.y * uTurn.y, d.y * uTurn.x - d.x * uTurn.y);
-  ivec2 at = ivec2(clamp(floor(uFrame.xy * 0.5 + turned) - uFrame.zw, vec2(0.0), uSize - 1.0));
-  vec3 c = texelFetch(uWorld, at, 0).rgb;
-  vec4 object = texelFetch(uObjects, at, 0);
-  c = mix(c, object.rgb, object.a);
+  vec2 spot = floor(uFrame.xy * 0.5 + turned) - uFrame.zw;
+  vec3 c = sceneAt(spot);
+  // Półprzytomny wzrok: obraz się rozmywa i dwoi, a drugi obraz powoli pływa.
+  float haze = uDaze.x * 0.03;
+  if (haze > 0.4) {
+    vec2 twin = vec2(sin(time * 0.9), cos(time * 0.7) * 0.45) * haze * 1.5;
+    vec3 sum = c;
+    for (int i = 0; i < 16; i++) {
+      float turn = float(i) * 2.4;
+      sum += sceneAt(spot + vec2(cos(turn), sin(turn)) * sqrt((float(i) + 0.5) / 16.0) * haze + (i % 2 == 0 ? twin : -twin * 0.3));
+    }
+    c = sum / 17.0;
+  }
 
   ivec2 pixel = ivec2(p);
   vec4 grain = noiseOf(pixel / ${DROPLET} + ivec2(int(time * 7.0) * 37, 0));
@@ -674,6 +691,12 @@ void main() {
       c = tone > 1.05 ? vec3(0.91, 1.0, 0.94) : tone > 0.85 ? vec3(0.53, 0.93, 0.75) : tone > 0.62 ? vec3(0.2, 0.74, 0.6)
         : tone > 0.4 ? vec3(0.09, 0.5, 0.43) : tone > 0.2 ? vec3(0.05, 0.3, 0.27) : vec3(0.02, 0.13, 0.12);
     }
+  }
+
+  // Ciężkie powieki, o poszarpanym brzegu.
+  if (uDaze.y < 0.995) {
+    float open = uDaze.y * 0.78 * sqrt(max(0.0, 1.0 - q.x * q.x * 0.52));
+    if ((abs(q.y) * 0.5 - open) / 0.09 + 0.5 > grain.x) c = vec3(0.0);
   }
 
   // Początek tury: obraz wyłania się z czerni kłębami.
