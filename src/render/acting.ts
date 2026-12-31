@@ -1,9 +1,10 @@
 import { DURATION } from '../game/config.ts'
-import { bestWeapon, currentPlayer, isGhost } from '../game/reducer.ts'
-import type { GameState, PlayerIndex, WeaponKind } from '../game/types.ts'
-import { forceOf, isDuel, MORPH, PICKUP, risingAt, SIP, smooth, STRIDE } from './camera.ts'
-import type { Stance } from './figures.ts'
-import { dodgeMove, dodgeOf, fallPose, hurtPose, risePose, type BodyPose } from './poses.ts'
+import { bodyOf, currentPlayer, isGhost, wieldedBy } from '../game/reducer.ts'
+import type { BodyKind, GameState, PlayerIndex, WeaponKind } from '../game/types.ts'
+import { bodyAt, forceOf, isDuel, MAUL, MORPH, PICKUP, isHungover, risingAt, SIP, smooth, staggerAt, STRIDE, TURNING } from './camera.ts'
+import { nailMove } from './exorcism.ts'
+import type { Figure, Stance } from './figures.ts'
+import { dodgeMove, dodgeOf, fallPose, hurtPose, risePose, UPRIGHT, type BodyPose } from './poses.ts'
 
 // Gracz oglądany z zewnątrz: co robi jego ciało, gdy ktoś inny patrzy na jego turę.
 
@@ -31,6 +32,11 @@ export interface Act {
   hurt: boolean
   /** 0–1: ile ciała widać. */
   solid: number
+  /** Człowiek czy bestia; `wild` 0–1 mówi, jak bardzo druga postać już się przebija. */
+  body: BodyKind
+  wild: number
+  /** Gwóźdź wbijany w dłoń. */
+  rite: Figure['rite']
 }
 
 /** Kiedy po lądowaniu ciało wraca z kłębu dymu. */
@@ -40,6 +46,7 @@ const BACK = 560
 export function bystanderPose({ phase, players }: GameState, index: PlayerIndex, elapsed: number): BodyPose | null {
   // Budzi się chwilę po tym, kto gra.
   if (phase.name === 'wake') return risePose(risingAt(phase, elapsed - 250)!)
+  if (phase.name === 'maul' && phase.victim === index) return fallPose((elapsed - MAUL.falls) / DURATION.fall)
   if (phase.name !== 'curseStrike' || phase.victim !== index) return null
   return players[index].downed ? fallPose((elapsed - 300) / DURATION.fall) : elapsed < 300 ? null : hurtPose(elapsed - 300, 1, 1)
 }
@@ -47,8 +54,8 @@ export function bystanderPose({ phase, players }: GameState, index: PlayerIndex,
 export function actOf(state: GameState, elapsed: number, steps: number): Act {
   const player = currentPlayer(state)
   const { phase } = state
-  const act: Act = { ahead: 0, side: 0, lift: 0, turn: 0, stretch: [1, 1], stance: player.downed ? 'lying' : 'idle', pose: null, twist: 0, stride: 0, blade: null, hurt: false, solid: 1 }
-  if (isDuel(phase)) act.blade = { kind: isGhost(player) ? 'claws' : (bestWeapon(player.weapons) ?? 'knife'), swing: 0 }
+  const act: Act = { ahead: 0, side: 0, lift: 0, turn: 0, stretch: [1, 1], stance: player.downed ? 'lying' : 'idle', pose: null, twist: 0, stride: 0, blade: null, hurt: false, solid: 1, body: bodyAt(state, elapsed), wild: 0, rite: null }
+  if (isDuel(phase)) act.blade = { kind: wieldedBy(player), swing: 0 }
   switch (phase.name) {
     case 'explore':
     case 'walk':
@@ -57,6 +64,73 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
       act.stride = Math.sin((steps / STRIDE) * Math.PI * 2)
       act.lift = Math.abs(act.stride) * 0.008
       act.turn = act.stride * 0.05
+      if (isHungover(player)) {
+        // Kac: zwieszona głowa, a ciało przechyla się i znosi raz w lewo, raz w prawo.
+        const tipsy = staggerAt(steps)
+        act.turn += tipsy * 0.2
+        act.side = tipsy * 0.05
+        act.pose = { ...UPRIGHT, pitch: 0.18, head: 0.55 + 0.2 * tipsy, crouch: 0.12 * Math.abs(tipsy) }
+      }
+      break
+    case 'pounce': {
+      // Galop: na każdą płytkę jeden długi skok.
+      const t = clamp01(elapsed / DURATION.pounceStep)
+      act.stride = Math.sin(t * Math.PI * 2) * 1.5
+      act.lift = 0.045 * Math.sin(t * Math.PI)
+      act.pose = { ...UPRIGHT, pitch: 0.25 - 0.5 * t }
+      break
+    }
+    case 'nail': {
+      const { raised, drive, wound, since, rewind } = nailMove(phase, elapsed)
+      const jolt = since >= 0 ? Math.exp(-since / 200) : 0
+      act.blade = null
+      if (raised > 0.35) act.rite = { hand: phase.hand === 'right' ? 1 : -1, drive: Math.max(0, drive - wound * 0.15), through: phase.through }
+      act.pose = { ...UPRIGHT, pitch: 0.16 * raised + jolt * 0.3, crouch: jolt * 0.35 + 0.1 * raised, head: 0.3 * raised - jolt * 0.9 }
+      act.side = Math.sin(elapsed * 0.06) * 0.008 * jolt
+      // Gdy czas się cofa, postać unosi się o włos nad ziemię.
+      if (rewind > 0) act.lift = 0.035 * Math.sin(rewind * Math.PI)
+      break
+    }
+    case 'morph': {
+      const { swap, home } = TURNING[phase.into]
+      act.blade = null
+      if (phase.into === 'beast' && elapsed < swap) {
+        // Zgina się wpół, prostuje z rykiem i drży, a sierść rozrywa płaszcz.
+        const t = clamp01(elapsed / swap)
+        act.wild = smooth((t - 0.2) / 0.75)
+        act.pose = { ...UPRIGHT, pitch: 0.75 * arc(t / 0.62), crouch: 0.6 * arc(t / 0.62), arms: 0.8 * smooth((t - 0.6) / 0.3), head: 0.5 * arc(t / 0.55) - 0.4 * smooth((t - 0.6) / 0.3) }
+        act.stretch = [1 + 0.22 * act.wild, 1 + 0.06 * act.wild]
+        act.side = Math.sin(elapsed * 0.07) * 0.012 * act.wild
+      } else if (phase.into === 'beast') {
+        // Bestia wyrasta z kłębu krwi i wyje.
+        const t = clamp01((elapsed - swap) / (home - swap))
+        act.wild = smooth(t / 0.3) * (1 - smooth((t - 0.6) / 0.4))
+        act.stretch = [0.7 + 0.3 * smooth(t / 0.18), 0.6 + 0.4 * smooth(t / 0.22)]
+      } else if (elapsed < swap) {
+        const t = clamp01(elapsed / swap)
+        act.pose = { ...UPRIGHT, crouch: smooth(t) * 0.8, head: 0.8 * smooth(t) }
+        act.stretch = [1 - 0.25 * smooth((t - 0.4) / 0.6), 1 - 0.3 * smooth((t - 0.4) / 0.6)]
+        act.side = Math.sin(elapsed * 0.08) * 0.014 * smooth(t)
+      } else {
+        // Człowiek klęczy, ciężko dyszy i powoli wstaje.
+        const t = clamp01((elapsed - swap) / (home - swap))
+        act.wild = 0.5 * (1 - smooth(t / 0.5))
+        act.pose = { ...UPRIGHT, crouch: 1 - smooth((t - 0.35) / 0.6), kneel: 1 - smooth((t - 0.3) / 0.5), pitch: 0.7 * (1 - smooth((t - 0.4) / 0.6)), brace: 0.9 * (1 - smooth((t - 0.3) / 0.4)), head: 0.4 * (1 - smooth((t - 0.5) / 0.5)) }
+      }
+      break
+    }
+    case 'maul': {
+      const strike = MAUL.hits.findIndex((at) => elapsed < at + 160)
+      const at = strike < 0 ? Infinity : MAUL.hits[strike]
+      act.blade = { kind: 'claws', swing: strike < 0 ? 0.6 : smooth((elapsed - at + 200) / 220) }
+      act.ahead = 0.07 * smooth(elapsed / 420)
+      act.lift = 0.05 * arc(elapsed / 480)
+      // Szarpie łbem to w jedną, to w drugą stronę.
+      act.pose = { ...UPRIGHT, pitch: 0.7 * smooth((elapsed - 500) / 500), head: smooth((elapsed - 500) / 500), roll: Math.sin(elapsed * 0.021) * 0.35 * smooth((elapsed - 600) / 300) * (1 - smooth((elapsed - 2300) / 500)) }
+      break
+    }
+    case 'loot':
+      act.pose = { ...UPRIGHT, pitch: 0.6, head: 0.7 }
       break
     case 'crawl':
       act.side = Math.sin((elapsed / DURATION.crawl) * Math.PI * 6) * 0.015
@@ -68,8 +142,8 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
       break
     case 'dodgeResult':
       if (phase.outcome === 'dodged') {
-        const { kind, way } = dodgeOf(player.hero, phase.attack)
-        Object.assign(act, dodgeMove(player.hero, kind, way, clamp01(elapsed / DURATION.dodgeResult)))
+        const { kind, way } = dodgeOf(bodyOf(player), phase.attack)
+        Object.assign(act, dodgeMove(bodyOf(player), kind, way, clamp01(elapsed / DURATION.dodgeResult)))
       } else {
         act.pose = hurtPose(elapsed, 0.45, phase.attack % 2 ? 1 : -1)
         act.ahead = -0.05 * smooth(elapsed / 160)
@@ -94,7 +168,7 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
         act.pose = hurtPose(elapsed, forceOf(phase.face), phase.face % 2 ? 1 : -1)
         act.hurt = elapsed < 140
       } else {
-        Object.assign(act, dodgeMove(player.hero, 'duck', -1, clamp01(elapsed / 700)))
+        Object.assign(act, dodgeMove(bodyOf(player), 'duck', -1, clamp01(elapsed / 700)))
         act.side -= 0.07 * arc(elapsed / 700)
       }
       break

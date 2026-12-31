@@ -36,6 +36,8 @@ export function HeroChoice({ state, phase, width, height, onAim, onPick, onCance
             <>
               {HEROES.filter((hero) => !phase.chosen.includes(hero)).map((hero) => {
                 const slot = slotOf(hero, phase.choice)
+                // Tej z tyłu koła nie widać zza wybranej.
+                if (slot === null) return null
                 const wide = (slot === 0 ? 84 : 66) * layout.scale
                 const place: CSSProperties = {
                   left: px(layout.center + slot * Math.sin((Math.PI * 2) / HEROES.length) * layout.reach - wide / 2),

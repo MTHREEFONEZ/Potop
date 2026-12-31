@@ -1,6 +1,7 @@
-import type { HeroKind } from '../game/types.ts'
+import type { BodyKind } from '../game/types.ts'
 import { HELD, stone } from './armory.ts'
 import { drawCloseUp } from './closeup.ts'
+import { BEAST_SKIN, HUNTER_SKIN, ironNail, pierced } from './hunter.ts'
 import { GOLD, LEATHER, PIT } from './inks.ts'
 import { add, between, dye, dyeOf, flat, jointOf, type Dye, type Model, type Vec } from './model.ts'
 import { C, sheer, tones, type Color, type PlayerLook } from './palette.ts'
@@ -22,7 +23,14 @@ export interface Outfit {
   shining: boolean
   /** Czy na rękawach został tynk ze ścian. */
   dusted?: boolean
+  /** Czy rękę porasta sierść bestii. */
+  furry?: boolean
+  /** Które dłonie są przebite na wylot. */
+  holes: { left: boolean; right: boolean }
 }
+
+/** Ten sam strój dla ręki rysowanej w lustrze: dziura zostaje w swojej dłoni. */
+export const mirrored = (outfit: Outfit): Outfit => ({ ...outfit, holes: { left: outfit.holes.right, right: outfit.holes.left } })
 
 const CRIMSON = tones(9, '#22060d', '#4f101c', '#862032', '#b8313c', '#e8695f')
 const DUSK = tones(9, '#100c1a', '#211a33', '#3a2f50', '#574970', '#84739e')
@@ -38,6 +46,7 @@ const WAX = dye('#fff6da', '#eacb9a', '#b98a5c')
 const MOLTEN = dye('#fffbd8', '#fbe08a', '#d9a066')
 const LEATHER_CORD = dye('#a86a4c', '#74443a', '#432630')
 const WICK = flat('#1c1012')
+const CHARCOAL = tones(9, '#0b0a0f', '#1c1a23', '#34323c', '#56535f', '#777380')
 const GRAVE = tones(9, '#050409', '#0e0b16', '#1d1929', '#322d44', '#4d4763')
 /** Ciało i rękawy Czarnej damy lekko prześwitują. */
 const misty = (material: Dye, alpha: number): Dye => ({ ...material, tones: material.tones.map((color) => sheer(color, alpha)) })
@@ -45,12 +54,15 @@ const PLASMA = misty(dye('#e6f8fd', '#9dc8da', '#54799a'), 0.8)
 const SHROUD = misty(dye('#454058', '#201c2c', '#0e0b15'), 0.86)
 const PLASTER = dye('#e6dfcf', '#b9ae9a', '#7a7064')
 
-export const outfitOf = (hero: HeroKind, { light, main, dark }: PlayerLook): Outfit => {
+export const outfitOf = (hero: BodyKind, { light, main, dark }: PlayerLook, wounds = 0): Outfit => {
   const cuff = dyeOf([light, main, dark])
-  if (hero === 'dama') return { cloth: GRAVE, sleeve: SHROUD, cuff, skin: PLASMA, nail: flat('#17121f'), shining: false, dusted: true }
+  const holes = { right: wounds > 0, left: wounds > 1 }
+  if (hero === 'lowca') return { cloth: CHARCOAL, sleeve: HUNTER_SKIN.coat, cuff, skin: HUNTER_SKIN.skin, nail: dye('#f0cfae', '#c99a78', '#85563f'), shining: false, holes }
+  if (hero === 'bestia') return { cloth: CHARCOAL, sleeve: BEAST_SKIN.fur, cuff, skin: BEAST_SKIN.hide, nail: BEAST_SKIN.claw, shining: false, furry: true, holes }
+  if (hero === 'dama') return { cloth: GRAVE, sleeve: SHROUD, cuff, skin: PLASMA, nail: flat('#17121f'), shining: false, dusted: true, holes }
   return hero === 'kmicic'
-    ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), shining: false }
-    : { cloth: DUSK, sleeve: LINEN, cuff, skin: FAIR, nail: dye('#ffe6d6', '#f0bfa6', '#b5786c'), shining: true }
+    ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), shining: false, holes }
+    : { cloth: DUSK, sleeve: LINEN, cuff, skin: FAIR, nail: dye('#ffe6d6', '#f0bfa6', '#b5786c'), shining: true, holes }
 }
 
 /** Tkanina ubrania: drobny splot biegnący w kierunku `turn`. */
@@ -61,7 +73,7 @@ const clothOf = (outfit: Outfit, turn: number): Ink => ({
 })
 
 /** Przedramię od nadgarstka do łokcia: rękaw z wywiniętym mankietem, a u Szamanki także bransoleta, kamienie na sznurkach i futro. */
-function forearm(m: Model, { shining, dusted, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
+function forearm(m: Model, { shining, dusted, furry, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
   const at = (t: number) => between(wrist, elbow, t)
   const ring = (from: number, to: number, radius: number, material: Dye) => m.tube([at(from), at(to)], [radius], material, { sides: 8 })
   if (shining) {
@@ -74,6 +86,18 @@ function forearm(m: Model, { shining, dusted, sleeve, cuff, skin }: Outfit, wris
     for (const [t, side, long, size] of [[0.05, 1, 7, 1.9], [0.2, 0, 13, 2.6], [0.3, 6, 9, 2]]) {
       const [x, y, z] = at(t)
       stone(m, [x + side, y - 5, z + 7], [x + side, y - 5 - long, z + 9], size)
+    }
+    return
+  }
+  if (furry) {
+    // Sierść rośnie kosmykami w stronę łokcia, a na przegubie został strzęp ubrania.
+    m.tube([wrist, at(0.14), at(0.3), at(0.5), at(1)], [6.2, 7.4, 10, 13, 16], skin, { sides: 8 })
+    ring(0.12, 0.19, 8.8, cuff)
+    for (let i = 0; i < 26; i++) {
+      const [turn, along] = [i * 2.4, 0.2 + (i / 26) * 0.5]
+      const far = 7 + along * 13
+      const out = (more: number): Vec => [Math.cos(turn) * more, Math.sin(turn) * more, 0]
+      m.tube([add(at(along), out(far * 0.7)), add(at(along + 0.09), out(far * 1.25)), add(at(along + 0.2), out(far * 1.3))], [3.4, 2.8, 0.2], sleeve, { sides: 4 })
     }
     return
   }
@@ -95,8 +119,8 @@ function forearm(m: Model, { shining, dusted, sleeve, cuff, skin }: Outfit, wris
   }
 }
 
-/** Otwarta dłoń Czarnej damy: zamiast noża ma długie, czarne pazury. Zwraca nadgarstek. */
-function talons(m: Model, { skin, nail }: Outfit): Vec {
+/** Otwarta dłoń Czarnej damy albo łapa bestii: zamiast noża ma długie, czarne pazury, a bestia także zakrwawione palce. Zwraca nadgarstek. */
+function talons(m: Model, { skin, nail, furry, holes }: Outfit): Vec {
   m.merged(() => {
     m.ball([-1, -3, 0], [7.6, 9, 4.4], skin, 8)
     m.tube([[-1.5, -8, 0], [-3.4, -15, 1.6]], [6.4, 5.2], skin, { sides: 7 })
@@ -104,11 +128,13 @@ function talons(m: Model, { skin, nail }: Outfit): Vec {
   const fingers: readonly (readonly [number, number, number])[] = [[-6.6, 17, -0.3], [-2.4, 21, -0.1], [1.8, 20.4, 0.08], [5.6, 16.4, 0.26]]
   for (const [x, long, turn] of fingers) {
     const at = (far: number, z: number): Vec => [x + Math.sin(turn) * far, 3.4 + Math.cos(turn) * far, z]
-    m.tube([at(0, 0.6), at(long * 0.5, 4.4), at(long, 2.4)], [2.8, 2.4, 1.6], skin, { sides: 6 })
+    m.tube([at(0, 0.6), at(long * 0.5, 4.4), at(long, 2.4)], furry ? [3.8, 3.2, 2.2] : [2.8, 2.4, 1.6], skin, { sides: 6 })
+    if (furry) m.tube([at(long * 0.6, 4.4), at(long, 2.5)], [3.2, 2.4], BEAST_SKIN.stained, { sides: 6 })
     m.tube([at(long - 1.4, 2.8), at(long + 4, 1.4), at(long + 9.5, -2.6)], [1.5, 1.1, 0.15], nail, { sides: 5 })
   }
   m.tube([[5, -5, 1], [10.6, 0, 4], [12.6, 6, 4.4]], [3.2, 2.7, 1.8], skin, { sides: 6 })
   m.tube([[12.4, 5, 4.6], [13, 10, 4], [12, 14, 2]], [1.6, 1.1, 0.15], nail, { sides: 5 })
+  if (holes.left) pierced(m, [-1, -3, 4.6], [0, 0, 1], 2.6)
   return [-3.4, -15, 1.6]
 }
 
@@ -116,7 +142,7 @@ function talons(m: Model, { skin, nail }: Outfit): Vec {
  * Pięść zaciśnięta na czymś, co stoi wzdłuż osi y i ma promień `round`. `way` 1 to prawa
  * ręka, −1 lewa. Zwraca nadgarstek.
  */
-function fist(m: Model, { skin, nail }: Outfit, way: 1 | -1, round: number, middle: number): Vec {
+function fist(m: Model, { skin, nail, holes }: Outfit, way: 1 | -1, round: number, middle: number): Vec {
   const on = (x: number, y: number, z: number): Vec => [x * way, middle + y, z]
   m.ball(on(round + 5.4, -0.6, -1.2), [5.8, 9.4, 6.2], skin, 8)
   for (let i = 0; i < 4; i++) {
@@ -134,6 +160,7 @@ function fist(m: Model, { skin, nail }: Outfit, way: 1 | -1, round: number, midd
   m.patch([on(0.8, 10.9, round + 4.9), on(-2, 11.9, round + 4), on(-2, 14, round + 3.7), on(0.6, 13.6, round + 4.6)], nail)
   const wrist = on(round + 8.6, -9, 3)
   m.tube([on(round + 5.4, -4, 0), wrist], [6.6, 5.6], skin, { sides: 7 })
+  if (way > 0 ? holes.right : holes.left) pierced(m, on(round + 4.4, -2.6, round + 5.6), [0.35 * way, 0, 1], 2.6)
   return wrist
 }
 
@@ -201,13 +228,14 @@ export function drawWeaponHand(buffer: Screen, options: BrushOptions, outfit: Ou
  * kciukiem a palcami.
  */
 export function drawFreeHand(buffer: Screen, options: BrushOptions, outfit: Outfit, grip: number, held?: (m: Model) => void): void {
-  const { skin, nail } = outfit
+  const { skin, nail, holes } = outfit
   const spread = 1 - grip
   drawCloseUp(buffer, { sun: [0.5, 0.56, 0.66], ...options }, buffer, (m) => {
     const wrist: Vec = [-24, -27, 2]
     forearm(m, outfit, wrist, [-66, -86, 48])
     m.tube([wrist, [-17, -19, 0]], [5.8, 7.4], skin, { sides: 7 })
     m.ball([-14.5, -17.5, -0.4], [8.6, 8.4, 5.4], skin, 8)
+    if (holes.left) pierced(m, [-14.5, -17.5, 5.2], [0, 0, 1], 2.5)
     // Kciuk jest pod przedmiotem, reszta palców na nim.
     const thumb: Vec = [-1.8 - spread * 5, 0.8 + spread * 3, -2.4]
     m.tube([[-18, -13, 0], [-11 - spread * 3, -4 + spread, -2.4], thumb], [3.6, 3, 2], skin, { sides: 6 })
@@ -226,6 +254,54 @@ export function drawFreeHand(buffer: Screen, options: BrushOptions, outfit: Outf
       const along = between(knuckle, tip, 0.72)
       m.patch([add(along, [-0.9, 0.9, 2.3]), add(along, [1, 1.1, 2.1]), add(tip, [1.1, 0.5, 1.7]), add(tip, [-0.7, 0.9, 1.9])], nail)
     })
+  })
+}
+
+/** Pół długości gwoździa do egzorcyzmu, w jednostkach rysunku. */
+const NAIL = { long: 34, thick: 2 } as const
+
+/**
+ * Egzorcyzm: otwarta prawa dłoń, a w nią lewa pięść wbija gwóźdź. Punkt (0, 0) to środek dłoni.
+ * `drive` 0–1 mówi, jak głęboko wszedł, `wound` – jak daleko odsunięta jest pięść, a `clench` – jak ból zgina palce.
+ */
+export function drawNailing(buffer: Screen, options: BrushOptions, outfit: Outfit, { drive, wound, clench, through }: { drive: number; wound: number; clench: number; through: boolean }): void {
+  const { skin, nail, holes } = outfit
+  drawCloseUp(buffer, { sun: [-0.3, 0.72, 0.62], ...options }, buffer, (m) => {
+    // Dłoń stoi bokiem, więc widać, jak ostrze wychodzi po drugiej stronie.
+    const turned: Vec = [-0.12, -0.95, 0.06]
+    let axis: Vec = [0, 0, 1]
+    let wrist: Vec = [0, 0, 0]
+    m.within([0, 0, 0], turned, () => {
+      axis = m.at([0, 0, 1])
+      wrist = m.at([1, -18, 0])
+      m.merged(() => {
+        m.ball([0, 0, 0], [9.6, 11, 4.4], skin, 9)
+        m.tube([[0.4, -7, 0], [1, -18, 0]], [8, 5.8], skin, { sides: 8 })
+      })
+      for (const [x, long, lean] of [[-6.8, 14, -0.16], [-2.3, 18, -0.05], [2.3, 18.4, 0.05], [6.6, 15, 0.16]]) {
+        const bend = 0.25 + clench * 0.9
+        const at = (far: number, z: number): Vec => [x + Math.sin(lean) * far, 8 + far, z]
+        m.tube([at(0, 0), at(long * 0.5, 1 + bend * 3), at(long * (1 - bend * 0.2), 2 + bend * 9)], [3.3, 2.9, 2.1], skin, { sides: 6 })
+        m.patch([at(long * 0.9 - bend * 3, bend * 6.4), add(at(long * 0.9 - bend * 3, bend * 6.4), [2, 0, 0]), add(at(long - bend * 3, bend * 8), [2, 0, -0.4]), at(long - bend * 3, bend * 8)], nail)
+      }
+      m.tube([[7, -5, 1], [13.4, 0, 4 + clench * 2], [14.6, 7, 7 + clench * 4]], [4, 3.2, 2.2], skin, { sides: 6 })
+      const depth = through ? drive * 21 : drive * 3.4
+      if (drive > 0.05) pierced(m, [0, 0, 4.6], [0, 0, 1], 1.3 + drive * (through ? 1.5 : 0.3))
+      if (through && drive > 0.6) pierced(m, [0, 0, -4.6], [0, 0, -1], 2.6)
+      m.along([0, 0, 4.4 - depth], [0, 0, 1], [0, 1, 0], () => ironNail(m, NAIL.long, NAIL.thick))
+      axis = add(axis, [0, 0, 0])
+    })
+    forearm(m, { ...outfit, holes }, wrist, [30, -86, 40])
+    // Pięść trzyma gwóźdź tuż pod łebkiem.
+    const depth = through ? drive * 21 : drive * 3.4
+    const far = Math.max(12, 4.4 - depth + NAIL.long - 7) + wound * 12
+    const at: Vec = [axis[0] * far, axis[1] * far, axis[2] * far]
+    let other: Vec = at
+    // Kciuk jest od strony dłoni, a nadgarstek za łebkiem gwoździa.
+    m.along(at, [-axis[0], -axis[1], -axis[2]], [0.1, 0.4, 0.9], () => {
+      other = m.at(fist(m, outfit, -1, NAIL.thick, 0))
+    })
+    forearm(m, outfit, other, [-112, -8, 40])
   })
 }
 

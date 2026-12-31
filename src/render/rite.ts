@@ -60,10 +60,10 @@ export function riteLayout(width: number, height: number): RiteLayout {
   return { scale, center: Math.round(width / 2), ground, reach: 118 * scale, top: Math.round(ground - (TALL - 9) * scale) }
 }
 
-/** Gdzie na kole stoi postać: 0 – nad workiem, 1 – po prawej, −1 – po lewej. */
-export const slotOf = (hero: HeroKind, choice: HeroKind): -1 | 0 | 1 => {
+/** Gdzie na kole stoi postać: 0 – nad workiem, 1 – po prawej, −1 – po lewej, null – z tyłu, zasłonięta. */
+export const slotOf = (hero: HeroKind, choice: HeroKind): -1 | 0 | 1 | null => {
   const ahead = (HEROES.indexOf(hero) - HEROES.indexOf(choice) + HEROES.length) % HEROES.length
-  return ahead === 0 ? 0 : ahead === 1 ? 1 : -1
+  return ahead === 0 ? 0 : ahead === 1 ? 1 : ahead === HEROES.length - 1 ? -1 : null
 }
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
@@ -414,13 +414,16 @@ export class RiteView {
     })
     for (const { hero, seed, side, near } of spirits.sort((a, b) => a.near - b.near)) {
       const front = clamp01((near + 0.5) / 1.5)
+      // Kto okrąża worek z tyłu, na chwilę rozpływa się w mroku za wybraną postacią.
+      const there = smooth((near + 0.92) / 0.6)
+      if (there < 0.03 && hero !== picked) continue
       const float = Math.sin(time * 1.1 + seed * 2.1) * 2.6 + Math.sin(time * 0.63 + seed) * 1.4
       let x = center + side * reach
       let y = ground - (FLOAT + mix(4, 0, front) + float + leaving * 70) * scale
       let size = scale * mix(0.7, 1, smooth(front))
       let turn = Math.sin(time * 0.72 + seed * 1.9) * mix(0.16, 0.07, front)
       let facing = Math.PI + Math.sin(time * 0.5 + seed * 2) * 0.55
-      let sheerness = mix(0.7, hero === 'dama' ? 0.88 : 1, smooth(front * 1.4 - 0.3)) * (1 - leaving)
+      let sheerness = mix(0.7, hero === 'dama' ? 0.88 : 1, smooth(front * 1.4 - 0.3)) * (1 - leaving) * there
       if (born < 1) {
         x = mix(sackX, x, born)
         y = mix(sackY, y, born)
@@ -441,7 +444,7 @@ export class RiteView {
         sheerness *= 1 - t * 0.45
       }
       // Blada poświata odcina ciemne postacie od muru.
-      if (hero !== picked && born >= 1) this.halo(out, side * (reach / scale), (ground - y) / scale, mix(40, 58, front), GLOOM, (hero === 'dama' ? 0.5 : mix(0.36, 0.2, front)) * (1 - leaving))
+      if (hero !== picked && born >= 1) this.halo(out, side * (reach / scale), (ground - y) / scale, mix(40, 58, front), GLOOM, (hero === 'dama' ? 0.5 : mix(0.36, 0.2, front)) * (1 - leaving) * there)
       this.figure(out, hero, player, x, y, size, turn, facing, front > 0.8 && hero !== picked && born >= 1, time, { light: mix(0.84, 1, front), sheerness })
     }
   }

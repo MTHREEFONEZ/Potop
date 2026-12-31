@@ -1,6 +1,8 @@
-import type { HeroKind, WeaponKind } from '../game/types.ts'
-import { battleAxe, dagger, sabre, SHINE, stone } from './armory.ts'
-import { add, between, dye, dyeOf, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
+import type { BodyKind, WeaponKind } from '../game/types.ts'
+import { sabre, SHINE, stone } from './armory.ts'
+import { accentOf, arm, band, blade, candleIn, cutAt, eye, FIGURE_FLAME, fist, flameSpot, handOf, INK, SIDES } from './body.ts'
+import { buildBeast, buildHunter } from './hunter.ts'
+import { add, between, dye, flat, FRINGE, glow, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import type { PlayerLook } from './palette.ts'
 import { LYING, UPRIGHT, type BodyPose } from './poses.ts'
 import { hash2, type Surface } from './spray.ts'
@@ -11,14 +13,12 @@ import { drawFlame } from './sprites.ts'
 
 /** Bok jednostki modelu w płytkach lochu: postać ma 82 jednostki wzrostu, nie licząc czapki i skrzydeł. */
 export const FIGURE_UNIT = 0.335 / 82
-/** Płomień świecy trzymanej w ręce. */
-const FIGURE_FLAME: Vec = [18, 67.5, 11]
 
 /** idle – stoi, show – popisuje się na ekranie wyboru, lying – leży nieprzytomna. */
 export type Stance = 'idle' | 'show' | 'lying'
 
 export interface Figure {
-  hero: HeroKind
+  hero: BodyKind
   look: PlayerLook
   stance: Stance
   /** Czy trzyma płonącą świecę. */
@@ -33,10 +33,16 @@ export interface Figure {
   blade?: { kind: WeaponKind | 'knife' | 'claws'; swing: number } | null
   /** Upadek, wstawanie, unik albo cios; bez tego decyduje `stance`. */
   pose?: BodyPose | null
+  /** Ile dłoni Łowca ma przebitych na wylot. */
+  wounds?: number
+  /** Łowca wbija gwóźdź w dłoń: `drive` 0 – mierzy, 1 – gwóźdź wszedł, i czy na wylot. */
+  rite?: { hand: 1 | -1; drive: number; through: boolean } | null
+  /** 0–1: jak bardzo bestia przebija się już przez skórę Łowcy. */
+  wild?: number
 }
 
 /** Postać razem z ułożeniem ciała, już ustalonym. */
-type Posed = Figure & { pose: BodyPose }
+export type Posed = Figure & { pose: BodyPose }
 
 const CRIMSON = dye('#d8464a', '#a5252f', '#631321')
 const GOLD = dye('#ffe58a', '#dba425', '#8a5a1c')
@@ -61,9 +67,6 @@ const WING = dye('#a98a72', '#775a50', '#48343c')
 const WING_LIGHT = dye('#e2cba0', '#b3936e', '#6d5148')
 const WING_RIM = dye('#54415a', '#33263f', '#1d1529')
 const HIDE = dye('#a86a4c', '#74443a', '#432630')
-const WAX = dye('#fff6da', '#eacb9a', '#a9794f')
-const WHITE = flat('#ffffff')
-const INK = flat('#150d29')
 const LIPS = flat('#9c3f4c')
 const BLUE = flat('#324275')
 const SILVER = dye('#f2f6fa', '#a9b4c2', '#5f6a7c')
@@ -89,8 +92,6 @@ const MAW = flat('#08050c')
 const GHOSTLY = 0.72
 
 const model = new Model()
-/** Gdzie w układzie modelu jest płomień: świeca pochyla się razem z ciałem. */
-let wick: Vec = FIGURE_FLAME
 
 /** Gdzie w lochu płonie świeca postaci, która stoi w `pose`. */
 export function candleOf({ x, y, yaw }: { x: number; y: number; yaw: number }): { x: number; y: number; h: number } {
@@ -109,79 +110,19 @@ export function drawFigure(target: Surface, lens: Lens, placement: Placement, fi
   const { down, flip, tumble, crouch, limp } = pose
   // Kto leży albo podpiera się rękami, nie ma jak trzymać świecy.
   const candle = figure.candle && (options.solid ?? 1) > 0.5 && limp < 0.1 && down < 0.1 && pose.brace < 0.6 && flip === 0 && tumble === 0
-  wick = FIGURE_FLAME
+  flameSpot.at = FIGURE_FLAME
   if (flip !== 0 || tumble !== 0) model.hinge([0, 38 - crouch * 16, 0], [flip, 0, tumble])
   if (down > 0) model.enter([0, 7.5 * down, 40 * down], [(-Math.PI / 2) * down, 0, 0.12 * down])
   BUILD[figure.hero](model, { ...figure, candle, pose }, pose.shut > 0.5 ? 0 : t)
   model.paint(target, lens, placement, { fringe: FRINGE, sheerness: figure.hero === 'dama' ? GHOSTLY : 1, ...options })
   if (!candle || (figure.fencing && figure.hero === 'kmicic')) return
-  const { x, y, z, scale } = model.spotOf(wick)
+  const { x, y, z, scale } = model.spotOf(flameSpot.at)
   if (z < 0.08) return
   const visible = (px: number, py: number) => !model.hides(px, py, z) && (options.visible?.(px, py, z) ?? true)
   drawFlame(target, { x, y, scale, seed: 11, visible }, 0, 0, 4.4, time, 90)
 }
 
-// ---------- Wspólne kawałki ----------
-
-const SIDES = [-1, 1] as const
-/** Dokąd sięga dłoń w tym ułożeniu ciała: `calm` to jej zwykłe miejsce, a `lying` – to u leżącego. */
-function handOf({ arms, brace, limp }: BodyPose, side: 1 | -1, calm: Vec, lying: Vec): Vec {
-  const raised = between(calm, [side * 25, 72, 5], arms)
-  return between(between(raised, [side * 13, 43, 14], brace), lying, limp)
-}
-
-const accentOf = ({ light, main, dark }: PlayerLook): Dye => dyeOf([light, main, dark])
-
-/** Oko z ciężką górną powieką. */
-function eye(m: Model, at: (x: number, y: number) => Vec, x: number, y: number, side: number, iris: Dye, open: boolean): void {
-  if (!open) {
-    m.tube([at(x - 1.7, y), at(x, y - 0.7), at(x + 1.7, y)], [0.4], INK, { sides: 4 })
-    return
-  }
-  m.patch([at(x - 1.8, y - 1.3), at(x + 1.8, y - 1.3), at(x + 1.9, y + 1.4), at(x - 1.9, y + 1.4)], WHITE)
-  const shifted = (u: number, v: number): Vec => add(at(x + u, y + v), [0, 0, 0.25])
-  m.patch([shifted(-0.9, -1.3), shifted(0.9, -1.3), shifted(0.9, 1.4), shifted(-0.9, 1.4)], iris)
-  m.patch([add(shifted(-0.5, -0.8), [0, 0, 0.2]), add(shifted(0.5, -0.8), [0, 0, 0.2]), add(shifted(0.5, 0.8), [0, 0, 0.2]), add(shifted(-0.5, 0.8), [0, 0, 0.2])], INK)
-  m.tube([at(x - side * 1.8, y + 1.5), at(x + side * 2.2, y + 1.7)], [0.55], INK, { sides: 4 })
-}
-
-/** Wielka, kanciasta dłoń zaciśnięta w pięść, z kciukiem z przodu. */
-function fist(m: Model, at: Vec, skin: Dye, size: number): void {
-  m.ball(at, [size, size * 0.95, size], skin, 6)
-  m.tube([add(at, [-size * 0.5, -size * 0.1, size * 0.8]), add(at, [size * 0.45, size * 0.35, size * 0.95])], [size * 0.32], skin, { sides: 4 })
-}
-
-/** Ręka: ramię, przedramię i pięść; zwraca łokieć. */
-function arm(m: Model, side: number, shoulder: Vec, hand: Vec, long: number, [upper, middle, wrist]: Vec, sleeve: Dye, forearm: Dye): Vec {
-  const elbow = jointOf(shoulder, hand, long, long, [side, -0.45, -0.55])
-  m.merged(() => {
-    m.ball(shoulder, [upper * 1.08, upper, upper], sleeve, 6)
-    m.tube([shoulder, elbow], [upper, middle], sleeve, { sides: 6 })
-  })
-  m.tube([elbow, hand], [middle * 0.94, wrist], forearm, { sides: 6 })
-  return elbow
-}
-
-/** Dłoń z bronią w tym miejscu cięcia: znad ramienia w dół i na skos. */
-const cutAt = (swing: number): Vec => between([-17, 62, 2], [-6, 44, 17], swing)
-
-function blade(m: Model, hand: Vec, { kind, swing }: NonNullable<Figure['blade']>): void {
-  if (kind === 'claws') return
-  m.along(hand, between([-0.35, 1, -0.25], [0.35, -0.15, 1], swing), [0.3, 0.4, 1], () => (kind === 'sword' ? sabre(m) : kind === 'axe' ? battleAxe(m) : dagger(m)), kind === 'axe' ? 0.72 : 1)
-}
-
-/** Opaska w poprzek ręki albo nogi, między dwoma miejscami odcinka (0–1). */
-function band(m: Model, from: Vec, to: Vec, [start, end]: readonly [number, number], radius: number, material: Dye): void {
-  m.tube([between(from, to, start), between(from, to, end)], [radius], material, { sides: 6 })
-}
-
-function candleIn(m: Model, hand: Vec): void {
-  const [x, y, fz] = hand
-  const [fx, fy] = [x, y + 15.5]
-  wick = m.at([fx, fy, fz])
-  m.tube([[x, y - 2, fz], [fx, fy - 2, fz]], [2, 1.8], WAX, { sides: 5 })
-  m.tube([[fx, fy - 2.4, fz], [fx, fy + 0.4, fz]], [0.4], INK, { sides: 4 })
-}
+// ---------- Kmicic ----------
 
 /** Pióro: liść z ciemnym czubkiem, zgięty wzdłuż stosiny. `spine` to jego kolejne punkty. */
 function feather(m: Model, spine: readonly Vec[], widths: readonly number[], aside: Vec, material: Dye): void {
@@ -195,7 +136,6 @@ function feather(m: Model, spine: readonly Vec[], widths: readonly number[], asi
   })
 }
 
-// ---------- Kmicic ----------
 
 const KMICIC_HEAD: readonly Ring[] = [
   { y: -0.4, rx: 3.2, rz: 3.4, z: 2.6 },
@@ -844,4 +784,4 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = nu
   })
 }
 
-const BUILD: Record<HeroKind, (m: Model, figure: Posed, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady }
+const BUILD: Record<BodyKind, (m: Model, figure: Posed, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady, lowca: buildHunter, bestia: buildBeast }

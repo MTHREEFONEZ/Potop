@@ -242,7 +242,7 @@ export const canCrawlOut = (tiles: Tiles, cell: Cell, steps: number): boolean =>
  * Najkrótsza droga po otwartych przejściach z pola `from` na najbliższe pole, które spełnia warunek.
  * Z równie krótkich wygrywa ta, która zaczyna się w kierunku `preferred`. Gdy takiego pola nie ma – samo `from`.
  */
-function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile) => boolean): Cell[] {
+function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile) => boolean, enters: (tile: Tile) => boolean = () => true): Cell[] {
   const order = [preferred, ...DIRS.filter((dir) => dir !== preferred)]
   const cameFrom = new Map<string, Cell | null>([[cellKey(from), null]])
   const queue: Cell[] = [from]
@@ -254,7 +254,7 @@ function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile
     }
     for (const dir of order) {
       const next = neighbour(cell, dir)
-      if (passageAt(tiles, cell, dir) !== 'open' || cameFrom.has(cellKey(next))) continue
+      if (passageAt(tiles, cell, dir) !== 'open' || cameFrom.has(cellKey(next)) || !enters(tileAt(tiles, next)!)) continue
       cameFrom.set(cellKey(next), cell)
       queue.push(next)
     }
@@ -268,6 +268,13 @@ export const pathToSafety = (tiles: Tiles, from: Cell, preferred: Dir): Cell[] =
 
 /** Droga do najbliższego źródła uzdrowienia albo do kręgu na starcie. */
 export const pathToHealing = (tiles: Tiles, from: Cell, preferred: Dir): Cell[] => pathWhere(tiles, from, preferred, (tile) => tile.healing)
+
+/** Bieg bestii do ofiary na polu `to`: potwory po drodze omija, a przeskakuje nad nimi tylko wtedy, gdy inaczej się nie da. */
+export function pouncePath(tiles: Tiles, from: Cell, to: Cell, preferred: Dir): Cell[] {
+  const wanted = (tile: Tile) => sameCell(tile, to)
+  const around = pathWhere(tiles, from, preferred, wanted, (tile) => !tile.monster || wanted(tile))
+  return around.length > 1 ? around : pathWhere(tiles, from, preferred, wanted)
+}
 
 /** Ile płytek, idąc przejściami, dzieli dwa pola. */
 export const stepsBetween = (tiles: Tiles, from: Cell, to: Cell): number => pathWhere(tiles, from, 0, (tile) => sameCell(tile, to)).length - 1

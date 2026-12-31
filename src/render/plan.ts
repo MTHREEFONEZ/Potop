@@ -1,6 +1,6 @@
 import { DURATION } from '../game/config.ts'
 import { cellKey, DIRS, inGlow, joinAt, neighbour, passageAt, portalsAwake, sameCell, tileAt, turnDir } from '../game/dungeon.ts'
-import { currentPlayer, isSpell, isWeapon, plannedTile } from '../game/reducer.ts'
+import { currentPlayer, isSpell, isWeapon, plannedTile, trailsOf } from '../game/reducer.ts'
 import type { Cell, Dir, GameState, MonsterKind, Phase, Tile, Tiles } from '../game/types.ts'
 import { bitmap, drawBitmap, drawCentered, enlarge, recolor, rotate, type Bitmap } from './bitmap.ts'
 import { C, pack, PLAYER_LOOKS, type Color } from './palette.ts'
@@ -297,6 +297,23 @@ export function drawMap(buffer: PixelBuffer, state: GameState, view: MapView, ch
     if (taken && tile.healing && cell >= ROOMY) drawBitmap(buffer, SMALL.heart, left + side - 8, top + 3)
   }
 
+  // Pasy krwi, które czuje bestia: krople płyną w stronę ofiary, a wybrany pas jest jaśniejszy i szerszy.
+  const { trails, chosen } = trailsOf(state)
+  const order = trails.map((_, i) => i).toSorted((a, b) => Number(a === chosen) - Number(b === chosen))
+  for (const index of order) {
+    const { path, victim } = trails[index]
+    const bright = index === chosen || (chosen < 0 && victim !== null)
+    for (let i = 0; i < (path.length - 1) * cell; i++) {
+      const [a, b] = [path[Math.floor(i / cell)], path[Math.floor(i / cell) + 1]]
+      const x = originX + (a.x - center.x) * cell + middle + (b.x - a.x) * (i % cell)
+      const y = originY + (a.y - center.y) * cell + middle + (b.y - a.y) * (i % cell)
+      const wave = (((i - time * 14) % 7) + 7) % 7
+      const color = wave < 2.5 ? (bright ? C.pink : C.rose) : bright ? C.red : BLOOD_DRY
+      buffer.set(x, y, color)
+      if (bright && cell >= ROOMY) buffer.set(x + (a.x === b.x ? 1 : 0), y + (a.x === b.x ? 0 : 1), color)
+    }
+  }
+
   const [one, two] = state.players
   const shared = cellKey(one.cell) === cellKey(two.cell)
   // Aktywny gracz jest zawsze na wierzchu.
@@ -396,6 +413,7 @@ export function fitMap(state: GameState, width: number, height: number, focus: C
   return { cell, center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) } }
 }
 
+const BLOOD_DRY = pack('#7c1620')
 /** Biały z palety rysunków („w"). */
 const WHITE = pack('#f2f6fa')
 
@@ -428,6 +446,9 @@ const MONSTER_MARKS: Record<MonsterKind, (buffer: PixelBuffer) => void> = {
 
 /** Znaczek potwora do list obok mapy. */
 export const monsterMark = (kind: MonsterKind): ((buffer: PixelBuffer) => void) => MONSTER_MARKS[kind]
+
+/** Znaczek gracza do list i paneli. */
+export const playerMark = (index: number): ((buffer: PixelBuffer) => void) => mark(PLAYER_MARKS[index].large.facing[0])
 
 /** Objaśnienie znaków na mapie. */
 export const LEGEND: readonly { name: string; draw: (buffer: PixelBuffer) => void }[] = [

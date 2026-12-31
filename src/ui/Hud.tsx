@@ -1,5 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 import {
+  BEAST_KILLS,
   CRAWL_STEPS,
   CURSE,
   FEAR_MAX,
@@ -14,13 +15,13 @@ import {
   WEAPON_SLOTS,
 } from '../game/config.ts'
 import { isBreach, passageAt, portalsAwake } from '../game/dungeon.ts'
-import { canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, isFencing, isGhost, readySpells, weaponBonus } from '../game/reducer.ts'
+import { canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHungry, readySpells, weaponBonus } from '../game/reducer.ts'
 import type { GameState, ItemKind, Phase } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap, ZOOM_LEVELS } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { BOOT, CANDLE_SIZE, CURSE_MARK, drawCandle, drawFear, drawFrame, drawGhostWeapon, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
+import { BOOT, CANDLE_SIZE, CURSE_MARK, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
 import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
 import { fearText, HERO_TEXT, ITEM_NAMES, itemUse, NOTICES } from './text.ts'
 
@@ -52,7 +53,7 @@ const MAP_SIZE = 50
 
 /** Walka, zjawa albo napis: środek góry ekranu ma być wolny, a licznik ruchów i tak wtedy nie jest potrzebny. */
 function isBusy(phase: Phase): boolean {
-  return isCombat(phase) || ['event', 'foeDead', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand'].includes(phase.name)
+  return isCombat(phase) || ['event', 'foeDead', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand', 'morph', 'hunt', 'pounce', 'maul', 'loot'].includes(phase.name)
 }
 
 /** Gracz właśnie zużywa ruch: but wyskakuje z licznika. */
@@ -108,11 +109,16 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
   const { phase } = state
   const lost = phase.name === 'foeHit' ? phase.face : phase.name === 'scareHit' ? SCARE_DAMAGE : phase.name === 'curseBite' ? CURSE.bite : 0
   const bonus = weaponBonus(player)
+  const idle = idleSlots(player)
+  const holes = Array.from({ length: WEAPON_SLOTS }, (_, slot) => idle.includes(slot))
   const fencing = isFencing(player)
   const ghost = isGhost(player)
   const exploring = !watching && phase.name === 'explore'
   // Panel walki zajmuje środek dołu, więc plecak i broń stają wtedy po jego bokach.
-  const fighting = !watching && isCombat(phase)
+  const fighting = !watching && (isCombat(phase) || phase.name === 'hunt')
+  const hunter = player.hero === 'lowca'
+  const { beast, kills, hangover } = player
+  const wakes = !watching && (exploring || phase.name === 'playerRoll') && isHungry(state)
   // Zwoje, które można teraz rzucić klawiszem z ich numerem.
   const castable = watching ? [] : exploring && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' && !phase.spell ? readySpells(state) : []
   const unlocking = exploring && interactionOf(state)?.name === 'unlock'
@@ -124,7 +130,9 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
   const lying = phase.name === 'downed' || phase.name === 'rest'
   const canEnd = !watching && (exploring || lying)
   const mustEnd = canEnd && (lying ? !canCrawl(state) : state.movesLeft === 0)
-  const candleText = fencing
+  const candleText = beast
+    ? 'Bestia widzi w ciemności'
+    : fencing
     ? 'Drugi miecz zajmuje rękę, w której była świeca'
     : candle
       ? 'Świeca płonie'
@@ -142,8 +150,9 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
       <div
         key={slot}
         className={help ? 'entry' : 'slot'}
-        title={weapon ? `${ITEM_NAMES[weapon].name}: +${WEAPON_BONUS[weapon]} do obrażeń` : ghost ? 'Duch nie utrzyma broni' : 'Puste miejsce na broń'}
+        title={holes[slot] ? 'Przebita dłoń niczego nie utrzyma. Zagoi ją uzdrowienie' : weapon ? `${ITEM_NAMES[weapon].name}: +${WEAPON_BONUS[weapon]} do obrażeń` : ghost ? 'Duch nie utrzyma broni' : 'Puste miejsce na broń'}
         data-off={ghost}
+        data-pierced={holes[slot]}
         data-empty={!weapon}
         data-testid={`bron-${slot}`}
         data-item={weapon}
@@ -152,10 +161,15 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
         <span className="slot__item">
           <PixelCanvas width={SLOT} height={SLOT} draw={weapon ? ITEM_PAINT[weapon] : drawGhostWeapon} label={weapon && ITEM_NAMES[weapon].name} />
         </span>
+        {holes[slot] && (
+          <span className="slot__item slot__hole">
+            <PixelCanvas width={SLOT} height={SLOT} draw={drawHole} label="Przebita dłoń" />
+          </span>
+        )}
         {help ? (
-          <Description name={weapon ? ITEM_NAMES[weapon].name : 'Bez broni'} use={weapon ? `+${WEAPON_BONUS[weapon]} do ciosu` : ghost ? 'duch jej nie utrzyma' : 'wolne miejsce'} />
+          <Description name={weapon ? ITEM_NAMES[weapon].name : 'Bez broni'} use={holes[slot] ? 'przebita dłoń: −1 do rzutu' : weapon ? `+${WEAPON_BONUS[weapon]} do ciosu` : ghost ? 'duch jej nie utrzyma' : 'wolne miejsce'} />
         ) : (
-          weapon && <span className="slot__bonus">+{WEAPON_BONUS[weapon]}</span>
+          weapon && !holes[slot] && <span className="slot__bonus">+{WEAPON_BONUS[weapon]}</span>
         )}
       </div>
     )
@@ -233,11 +247,19 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
           <PixelCanvas
             width={CANDLE_SIZE[0]}
             height={CANDLE_SIZE[1]}
-            draw={fencing ? drawSecondSword : candle ? burningCandle : deadCandle}
+            draw={beast ? drawBeastEye : fencing ? drawSecondSword : candle ? burningCandle : deadCandle}
             fps={fencing ? 0 : 9}
             label={candleText}
           />
           {player.hero === 'szamanka' && !help && <Key name="F" on={exploring && !state.glow} />}
+          {hunter && !help && <Key name="F" on={wakes || (exploring && beast)} />}
+          {hunter && (
+            <span className="hunger" data-testid="glod" data-kills={kills} data-sick={hangover > 0} role="img" aria-label={`${hangover > 0 ? 'Kac bestii. ' : ''}Pokonani przeciwnicy: ${Math.min(kills, BEAST_KILLS)} z ${BEAST_KILLS}`} title={hangover > 0 ? 'Kac bestii: w tej turze się nie zmienisz' : `${BEAST_KILLS} pokonanych przeciwników budzi bestię. Budzi ją też gracz z 1 życiem`}>
+              {Array.from({ length: BEAST_KILLS }, (_, i) => (
+                <i key={i} data-full={i < kills} />
+              ))}
+            </span>
+          )}
         </div>
       </section>
 
@@ -275,6 +297,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
           <Control name="A / D">obrót</Control>
           <Control name="Mysz">patrz</Control>
           {player.hero === 'szamanka' && <Control name="F">światło</Control>}
+          {hunter && <Control name="F">{beast ? 'łowy' : 'bestia'}</Control>}
           <Control name="M">mapa</Control>
           <Control name="+ / −">skala mapy</Control>
           <Control name="Esc">pauza</Control>
@@ -430,6 +453,8 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   const awake = portalsAwake(state.tiles)
   const action = exploring ? describeInteraction(state) : null
   const spent = state.movesLeft === 0
+  const hungry = exploring && isHungry(state)
+  const beast = exploring && player.beast
 
   let message = notice ? NOTICES[notice.code] : ''
   if (!message && crawling) message = `Doczołgaj się do źródła albo na start, a wstaniesz zdrowy. Zostało sił na pola: ${player.crawl}.`
@@ -437,7 +462,10 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   if (!message && phase.name === 'rest') message = 'Leżysz i odzyskujesz 1 punkt życia. Wstaniesz w swojej następnej turze.'
   if (!message && spent && !action?.strong) message = 'Koniec ruchów w tej turze.'
   if (!message && facingPortal && !awake) message = NOTICES.portalAsleep
-  if (!message && exploring && !player.candle && !isFencing(player)) {
+  if (!message && hungry) message = 'Czujesz krew. Bestia chce się wydostać.'
+  if (!message && exploring && player.hangover > 0 && (player.hangover === 1 || player.kills >= BEAST_KILLS)) message = 'Kac bestii: w tej turze się nie zmienisz.'
+  if (!message && beast) message = 'Pasy krwi prowadzą do ofiar. Wybierz, za kim pobiegniesz.'
+  if (!message && exploring && !player.candle && !beast && !isFencing(player)) {
     const fire = fireNearby(state)
     message = !canRelight(state)
       ? 'Świeca zgasła. Zapalisz ją na starcie, od pochodni w komnacie albo od świecy drugiego gracza.'
@@ -461,6 +489,11 @@ export function HintBar({ state, grabbed }: HintBarProps) {
         {action && (
           <Hint keyName="E" strong={action.strong}>
             {action.text}
+          </Hint>
+        )}
+        {(hungry || (beast && !spent)) && (
+          <Hint keyName="F" strong>
+            {beast ? 'zacznij łowy' : 'zmień się w bestię'}
           </Hint>
         )}
       </div>

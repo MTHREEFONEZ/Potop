@@ -365,7 +365,7 @@ const PIPS: Record<number, readonly (readonly [number, number])[]> = {
   6: [[-1, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [1, -1]],
 }
 
-export type DieOwner = 'player' | MonsterKind
+export type DieOwner = 'bestia' | 'player' | MonsterKind
 
 /** Każdy potwór ma własną kostkę: ze skóry, z nagrobnego kamienia, z kości, z żelaza, z kudłatej skóry, z żółtej łuski i ze skrzepłej krwi. */
 const DICE: Record<DieOwner, { body: Ink; pip: Ink }> = {
@@ -376,6 +376,7 @@ const DICE: Record<DieOwner, { body: Ink; pip: Ink }> = {
   axeman: { body: { ...IRON, ramp: tones(5, '#101014', '#2a2b33', '#474a55', '#747a86'), grain: 0.8 }, pip: { ramp: tones(3, '#d9434d', '#ff9a8a') } },
   bies: { body: { ...LEATHER, ramp: tones(5, '#170d10', '#33201f', '#553530', '#7d5a48'), grain: 1 }, pip: { ramp: tones(3, '#cdb98f', '#fff3d4') } },
   licho: { body: { ...BONE, ramp: tones(5, '#3a2f20', '#75654a', '#a8946c', '#d6c69c'), grain: 1 }, pip: { ramp: tones(3, '#7a1420', '#c22d2e') } },
+  bestia: { body: { ...BONE, ramp: tones(5, '#20100a', '#5a3220', '#94583a', '#c98a5c'), grain: 1 }, pip: { ramp: tones(3, '#ffc52e', '#fff3b0') } },
   wapierz: { body: { ...LEATHER, ramp: tones(5, '#14060c', '#3a0d18', '#621624', '#8c2430'), grain: 0.9 }, pip: { ramp: tones(3, '#c9d6e6', '#ffffff') } },
 }
 
@@ -424,6 +425,35 @@ export function drawSmallDie(buffer: PixelBuffer, face: number, spin: number, gh
   b.poly([[0, 12], [12, -8.8], [0, -3]], { ...gold, edge: undefined }, 0.1, 0.22)
   if (face === 0) for (const s of [-1, 1]) b.line(-3.6, -3 - 3.6 * s, 3.6, -3 + 3.6 * s, 1.3, 1.3, { ramp: tones(3, '#5a1422', '#c23a48'), edge: C.black }, 0)
   else for (const [u, v] of TRIANGLE_PIPS[face]) b.ellipse(u, v, 1.9, 1.9, PIT, 0)
+}
+
+/** Żółte ślepie zamiast świecy: bestia widzi w ciemności. */
+export function drawBeastEye(buffer: PixelBuffer, time: number): void {
+  const { width, height } = buffer
+  const [midX, midY] = [(width - 1) / 2, height / 2]
+  const open = time % 4 > 3.85 ? 0.15 : 1
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const across = Math.abs(x - midX) / (width / 2)
+      const tall = 4.6 * (1 - across * across) * open
+      const far = Math.abs(y - midY)
+      if (far > tall + 1.2) continue
+      buffer.set(x, y, far > tall ? C.black : Math.abs(x - midX) < 0.8 ? C.black : far < tall * 0.5 ? C.yellow : C.orange)
+    }
+  }
+}
+
+/** Dziura na wylot: znak na miejscu, którego przebita dłoń już nie obsłuży. */
+export function drawHole(buffer: PixelBuffer): void {
+  const [midX, midY] = [(buffer.width - 1) / 2, (buffer.height - 1) / 2]
+  for (let y = 0; y < buffer.height; y++) {
+    for (let x = 0; x < buffer.width; x++) {
+      const far = Math.hypot(x - midX, y - midY) + hash2(x, y) * 0.9
+      const drip = (x === Math.round(midX) - 2 && y > midY && y < midY + 8) || (x === Math.round(midX) + 2 && y > midY && y < midY + 6)
+      if (far < 3) buffer.set(x, y, C.black)
+      else if (far < 5.4 || drip) buffer.set(x, y, hash2(x, y + 9) < 0.35 ? C.rose : C.red)
+    }
+  }
 }
 
 /** Szabla w świeczniku: tak HUD pokazuje, że Kmicic odłożył świecę. */
