@@ -193,6 +193,31 @@ kbd {
   gap: calc(var(--px) * 3);
 }
 
+/* Trzy ślady krwi: po każdym pokonanym przeciwniku przybywa jeden. */
+.hunger {
+  display: grid;
+  gap: var(--px);
+}
+
+.hunger i {
+  width: calc(var(--px) * 4);
+  height: calc(var(--px) * 4);
+  background: #2c1016;
+}
+
+.hunger i[data-full='true'] {
+  background: #d0202c;
+}
+
+/* Kac bestii: licznik zielenieje, dopóki nie można się znów zmienić. */
+.hunger[data-sick='true'] i {
+  background: #31401f;
+}
+
+.hunger[data-sick='true'] i[data-full='true'] {
+  background: #7f9a3a;
+}
+
 /* Znak udręki ma zawsze swoje miejsce, więc serca i punkty się nie przesuwają. */
 .curse {
   visibility: hidden;
@@ -462,6 +487,16 @@ button.entry:enabled:hover {
 .slot__item {
   position: absolute;
   inset: 0;
+}
+
+/* Broń, której nie utrzyma przebita dłoń. */
+[data-pierced='true'] .slot__item:not(.slot__hole) {
+  opacity: 0.35;
+}
+
+.entry .slot__hole {
+  position: absolute;
+  inset: 0 auto auto 0;
 }
 
 button.slot:enabled:hover {
@@ -911,6 +946,55 @@ button.slot:enabled:hover {
   gap: calc(var(--px) * 10);
 }
 
+/* Rabunek: miejsce na wszystkie rzeczy, jakie ofiara mogłaby nosić. */
+.window--loot {
+  --w: 346;
+  --h: 116;
+  grid-template-rows: calc(var(--px) * 20) minmax(0, 1fr) calc(var(--px) * 28);
+}
+
+.window--loot .window__header {
+  justify-content: center;
+}
+
+.window--loot .window__footer {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: calc(var(--px) * 11) calc(var(--px) * 11);
+  align-content: start;
+  justify-content: center;
+  column-gap: calc(var(--px) * 12);
+}
+
+.loot__note {
+  grid-column: 1 / 3;
+  color: #df7126;
+  text-align: center;
+}
+
+.window--loot .cards {
+  gap: calc(var(--px) * 3);
+}
+
+.card--loot {
+  grid-template-rows: calc(var(--px) * 10) calc(var(--px) * 21) calc(var(--px) * 18);
+  width: calc(var(--px) * 52);
+  height: calc(var(--px) * 58);
+}
+
+.card--loot:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.card--loot .card__kind {
+  /* Każde słowo w swoim wierszu: „Czar śmierci” nie dotyka wtedy ramki. */
+  word-spacing: 100vw;
+  align-self: center;
+  line-height: calc(var(--px) * 7);
+  text-align: center;
+}
+
 .window--spells {
   --w: 222;
   --h: 76;
@@ -1120,6 +1204,58 @@ button.slot:enabled:hover {
 .combat__text span {
   height: calc(var(--px) * 18);
   line-height: calc(var(--px) * 9);
+}
+
+/* Klawisz z opisem w panelu walki działa też jako przycisk. */
+.combat__choice {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.combat__choice:hover {
+  color: #fbf236;
+}
+
+/* Łowy: strzałki po bokach, a w środku ofiara. Każdy wiersz ma stałą wysokość. */
+.window--hunt {
+  --h: 72;
+  grid-template-rows: calc(var(--px) * 15) minmax(0, 1fr) calc(var(--px) * 17);
+}
+
+.hunt {
+  display: grid;
+  grid-template-columns: calc(var(--px) * 11) calc(var(--px) * 11) minmax(0, 1fr) calc(var(--px) * 11);
+  align-items: center;
+  gap: calc(var(--px) * 6);
+  padding: 0 calc(var(--px) * 7);
+}
+
+.hunt__text {
+  display: grid;
+  grid-template-rows: repeat(3, calc(var(--px) * 10));
+  line-height: calc(var(--px) * 10);
+  white-space: nowrap;
+}
+
+.hunt__text strong {
+  color: #fff;
+  font-family: 'Tiny5', monospace;
+  font-weight: 400;
+}
+
+.hunt__count {
+  color: #9badb7;
+}
+
+.hunt__keys {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--px) * 12);
+  padding-bottom: calc(var(--px) * 4);
 }
 
 /* Pergamin do rysowania znaku wisi nad panelem walki, więc widać też uciekający czas. */

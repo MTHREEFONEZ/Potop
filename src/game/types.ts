@@ -86,7 +86,9 @@ export interface World {
 }
 
 /** Postacie do wyboru przed grą. */
-export type HeroKind = 'kmicic' | 'szamanka' | 'dama'
+export type HeroKind = 'kmicic' | 'szamanka' | 'dama' | 'lowca'
+/** Ciało, które widać: postać albo bestia, w którą zmienia się Łowca. */
+export type BodyKind = HeroKind | 'bestia'
 
 export interface Player {
   hero: HeroKind
@@ -113,6 +115,21 @@ export interface Player {
   crawl: number
   /** Udręka: klątwa, która na początku każdej tury zabiera życie. Zdejmuje ją uzdrowienie albo omdlenie. */
   cursed: boolean
+  /** Czy Łowca jest teraz bestią. */
+  beast: boolean
+  /** Ile dłoni Łowca przebił sobie na wylot (0–2): najpierw prawą, potem lewą. Zagoi je uzdrowienie. */
+  wounds: number
+  /** Ilu przeciwników Łowca pokonał w ludzkiej postaci od ostatniej przemiany, którą obudziły walki. */
+  kills: number
+  /** Kac bestii: przez tyle końców swojej tury Łowca nie może się znów zmienić. */
+  hangover: number
+}
+
+/** Cel łowów: potwór albo ranny gracz i droga do niego, po której biegnie pas krwi. */
+export interface Prey {
+  path: readonly Cell[]
+  /** Gracz, na którego poluje bestia; null – to potwór. */
+  victim: PlayerIndex | null
 }
 
 /** 0 to człowiek przy komputerze, a 1 – bot. */
@@ -152,14 +169,28 @@ export type Phase =
   | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number }
   /** `placed` – na płytkę odkrytą w tym ruchu, `breach` – przez wyrwę w murze, a nie przejściem. */
   | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean }
-  /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów. */
-  | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' }
+  /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów, czy bestia jego. */
+  | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' | 'hunt' }
   /** Trzeba przytrzymać naraz wszystkie klawisze z `keys`; `held` to te, które już są wciśnięte. */
   | { name: 'dodge'; by: Attacker; attack: number; total: number; keys: readonly string[]; held: readonly string[]; ms: number }
   | { name: 'dodgeResult'; by: Attacker; attack: number; total: number; keys: readonly string[]; outcome: DodgeOutcome }
   | { name: 'playerRoll' }
   /** `extra` to druga, czworościenna kostka: Kmicica z dwiema szablami albo Czarnej damy (0 to pudło). */
   | { name: 'playerRolling'; face: number; extra: number | null }
+  /** Kość Łowcy już leży: może uderzyć albo wbić gwóźdź, cofnąć czas i rzucić jeszcze raz. */
+  | { name: 'fate'; face: number }
+  /** Egzorcyzm: gwóźdź wchodzi w dłoń, płytko albo na wylot (`through`), a czas się cofa. */
+  | { name: 'nail'; face: number; hand: 'right' | 'left'; through: boolean }
+  /** Łowca zmienia się w bestię albo z powrotem w człowieka; `loot` – z łupem odebranym ofierze. */
+  | { name: 'morph'; into: 'beast' | 'human'; fighting: boolean; loot: boolean }
+  /** Bestia wybiera na mapie, za którym pasem krwi pobiegnie. */
+  | { name: 'hunt'; options: readonly Prey[]; choice: number }
+  /** Bestia biegnie po pasie krwi, pole po polu. */
+  | { name: 'pounce'; path: readonly Cell[]; step: number; dir: Dir; victim: PlayerIndex | null }
+  /** Bestia rozszarpuje gracza; stracone życie jest już wpisane. */
+  | { name: 'maul'; victim: PlayerIndex }
+  /** Ofiara miała kilka rzeczy: bestia wybiera, którą zabierze. */
+  | { name: 'loot'; victim: PlayerIndex }
   /** Gracz tnie bronią; obrażenia wchodzą na końcu zamachu. */
   | { name: 'playerStrike'; face: number; extra: number | null }
   | { name: 'playerHit'; face: number; extra: number | null }
@@ -259,6 +290,11 @@ export type NoticeCode =
   | 'crawlUnder'
   | 'crawlStay'
   | 'crawlHealed'
+  | 'notHungry'
+  | 'hungover'
+  | 'noPrey'
+  | 'looted'
+  | 'calmed'
 
 export interface GameState {
   rng: number
@@ -273,6 +309,8 @@ export interface GameState {
   glow: Cell | null
   /** Miejsca w plecaku ze zwojami, których Czarna dama użyła już w tej walce. */
   spent: readonly number[]
+  /** Czy w tej walce Łowca wbił już sobie gwóźdź. Następny przebija dłoń na wylot. */
+  nailed: boolean
   phase: Phase
   /** Rośnie przy każdej zmianie etapu – po nim poznajemy spóźnione odliczania. */
   phaseId: number
@@ -301,6 +339,12 @@ export type Action =
   | { type: 'roll' }
   | { type: 'interact' }
   | { type: 'castLight' }
+  /** Łowca zmienia się w bestię, a jako bestia – wybiera ofiarę. */
+  | { type: 'beast' }
+  /** Łowca wbija gwóźdź w dłoń. */
+  | { type: 'nail' }
+  /** Bestia zabiera ofierze rzecz o tym numerze (patrz `belongingsOf`). */
+  | { type: 'takeLoot'; index: number }
   | { type: 'swapWeapon'; slot: number }
   | { type: 'cancel' }
   | { type: 'useItem'; slot: number }

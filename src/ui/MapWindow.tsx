@@ -7,7 +7,7 @@ import { drawMap, fitMap, LEGEND, mapCellAt, monsterMark, type MapChoice } from 
 import type { PixelBuffer } from '../render/spray.ts'
 import { drawFrame } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { MONSTER_TEXT, PROWLING_TEXT } from './text.ts'
+import { MONSTER_TEXT, PROWLING_TEXT, wayTo } from './text.ts'
 
 const MAP = { width: 212, height: 132 }
 /** Mapa z listą obok jest węższa: w oknie teleportu i w dużej mapie z legendą. */
@@ -94,13 +94,6 @@ export function ProwlWindow({ state, phase }: { state: GameState; phase: Extract
       </div>
     </div>
   )
-}
-
-/** Gdzie na mapie leży pole: „3 w górę, 2 w prawo". */
-function wayTo(from: Cell, to: Cell): string {
-  const [dx, dy] = [to.x - from.x, to.y - from.y]
-  const parts = [dy !== 0 && `${Math.abs(dy)} w ${dy < 0 ? 'górę' : 'dół'}`, dx !== 0 && `${Math.abs(dx)} w ${dx < 0 ? 'lewo' : 'prawo'}`]
-  return parts.filter(Boolean).join(', ')
 }
 
 /** Co czeka po drugiej stronie – tyle, ile widać też na mapie. */

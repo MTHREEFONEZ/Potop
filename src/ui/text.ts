@@ -1,5 +1,5 @@
-import { CRAWL_STEPS, CURSE, FEAR_MAX, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
-import type { HeroKind, ItemKind, Lighting, MonsterKind, NoticeCode, Prowling, SpellKind, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
+import { BEAST_KILLS, CRAWL_STEPS, CURSE, FEAR_MAX, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
+import type { Cell, HeroKind, ItemKind, Lighting, MonsterKind, NoticeCode, Prowling, SpellKind, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
 
 export const KIND_NAMES: Record<TileKind, string> = {
   corridor: 'Korytarz',
@@ -41,6 +41,20 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
       { name: 'Nieskończona udręka', text: `Bez broni, ale z kostką ✕✕12. Zwoje raniące potwora nie znikają: każdy działa raz na walkę, a czas rośnie o ${SPELL_TIME_BONUS / 1000} s.` },
     ],
   },
+  lowca: {
+    name: 'Łowca Bestii',
+    skills: [
+      { name: 'Egzorcyzm czasoprzestrzenny', text: 'Gwóźdź w dłoni (E) cofa czas i rzut. Drugi w tej samej walce przebija ją: −1 do rzutu i jedna broń mniej.' },
+      { name: 'Łowy', text: `Gdy ktoś ma 1 życie albo po ${BEAST_KILLS} zwycięstwach zmienia się w bestię (F). Biegnie po krwi i dorzuca kostkę ✕✕2233.` },
+    ],
+  },
+}
+
+/** Gdzie na mapie leży pole: „3 w górę, 2 w prawo". */
+export function wayTo(from: Cell, to: Cell): string {
+  const [dx, dy] = [to.x - from.x, to.y - from.y]
+  const parts = [dy !== 0 && `${Math.abs(dy)} w ${dy < 0 ? 'górę' : 'dół'}`, dx !== 0 && `${Math.abs(dx)} w ${dx < 0 ? 'lewo' : 'prawo'}`]
+  return parts.filter(Boolean).join(', ')
 }
 
 /** Nazwa przedmiotu i ta sama nazwa po słowie „podnieś". */
@@ -81,6 +95,9 @@ export const STRIKE_NAMES: Record<WeaponKind | 'knife', string> = {
   axe: 'Rąbiesz toporem!',
 }
 
+/** Bestia bije łapami, choć siłę noszonych broni zachowuje. */
+export const BEAST_STRIKE = 'Rozszarpujesz pazurami!'
+
 /** Czarna dama nie ma broni: drapie. */
 export const GHOST_STRIKE = 'Rozdzierasz pazurami!'
 
@@ -106,6 +123,8 @@ interface MonsterText {
   first: string
   again: string
   ambush: string
+  /** Bestia, w którą zmienił się Łowca, dopadła potwora. */
+  hunt: string
   /** Kto atakuje: „Kolej …". */
   of: string
   rolls: string
@@ -124,6 +143,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     first: 'Atakuje cię szczur!',
     again: 'Szczur znów atakuje!',
     ambush: 'Szczur cię dopadł!',
+    hunt: 'Dopadasz szczura!',
     of: 'szczura',
     rolls: 'Szczur rzuca swoją kostką…',
     strikes: 'Szczur skacze!',
@@ -139,6 +159,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     first: 'Atakuje cię klucznik!',
     again: 'Klucznik znów atakuje!',
     ambush: 'Klucznik cię dopadł!',
+    hunt: 'Dopadasz klucznika!',
     of: 'klucznika',
     rolls: 'Klucznik rzuca swoją kostką…',
     strikes: 'Klucznik uderza!',
@@ -154,6 +175,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     first: 'Atakuje cię szkielet!',
     again: 'Szkielet znów atakuje!',
     ambush: 'Szkielet cię dopadł!',
+    hunt: 'Dopadasz szkielet!',
     of: 'szkieleta',
     rolls: 'Szkielet rzuca swoją kostką…',
     strikes: 'Szkielet tnie!',
@@ -169,6 +191,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     first: 'Atakuje cię topornik!',
     again: 'Topornik znów atakuje!',
     ambush: 'Topornik cię dopadł!',
+    hunt: 'Dopadasz topornika!',
     of: 'topornika',
     rolls: 'Topornik rzuca swoją kostką…',
     strikes: 'Topornik rąbie!',
@@ -184,6 +207,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     first: 'Atakuje cię młody bies!',
     again: 'Bies znów atakuje!',
     ambush: 'Bies cię dopadł!',
+    hunt: 'Dopadasz biesa!',
     of: 'biesa',
     rolls: 'Bies rzuca swoją kostką…',
     strikes: 'Bies szarżuje!',
@@ -199,6 +223,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     first: 'Atakuje cię licho!',
     again: 'Licho znów atakuje!',
     ambush: 'Licho cię dopadło!',
+    hunt: 'Dopadasz licho!',
     of: 'licha',
     rolls: 'Licho rzuca swoją kostką…',
     strikes: 'Licho sięga po ciebie!',
@@ -214,6 +239,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     first: 'Atakuje cię wąpierz!',
     again: 'Wąpierz znów atakuje!',
     ambush: 'Wąpierz cię dopadł!',
+    hunt: 'Dopadasz wąpierza!',
     of: 'wąpierza',
     rolls: 'Wąpierz rzuca swoją kostką…',
     strikes: 'Wąpierz pikuje!',
@@ -253,6 +279,11 @@ export const NOTICES: Record<NoticeCode, string> = {
   crawlBlocked: 'Tam się nie doczołgasz. Wybierz odkryte przejście.',
   crawlUnder: 'Za mało sił, żeby wyczołgać się spod potwora.',
   crawlStay: 'Potwór stoi nad tobą! Najpierw się spod niego wyczołgaj.',
+  notHungry: `Bestia śpi. Obudzi ją gracz, któremu zostało 1 życie, albo ${BEAST_KILLS} pokonanych przeciwników.`,
+  noPrey: 'Bestia nie czuje niczyjej krwi. Odkryj potwora albo poczekaj na rannego gracza.',
+  hungover: 'Kac bestii: zmienisz się znowu najwcześniej po następnej turze.',
+  looted: 'Łup zabrany. Bestia nasycona, znów masz ludzkie ciało.',
+  calmed: 'Bestia się uspokoiła. Znów masz ludzkie ciało i kaca.',
   crawlHealed: 'Rany zasklepione! Stoisz na nogach i w następnej turze ruszasz do boju.',
   scareGone: 'Zjawa rozwiała się w dymie. Szukaj światła, zanim wróci.',
 }

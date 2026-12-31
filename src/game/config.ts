@@ -94,6 +94,14 @@ export const CRAWL_STEPS = 3
 export const FENCER_DIE = [1, 2, 3, 4] as const
 /** Druga kostka Czarnej damy, w każdej walce; 0 to pudło. */
 export const GHOST_DIE = [0, 0, 1, 2] as const
+/** Druga kostka bestii, w którą zmienia się Łowca; 0 to pudło. */
+export const BEAST_DIE = [0, 0, 2, 2, 3, 3] as const
+/** Po tylu pokonanych przeciwnikach Łowca może się zmienić w bestię, choćby nikt nie był ranny. */
+export const BEAST_KILLS = 3
+/** Gracz, któremu zostało tyle życia, budzi w Łowcy bestię i może paść jej ofiarą. */
+export const PREY_HP = 1
+/** Tyle dłoni może przebić sobie Łowca. Każda zabiera 1 z rzutu i premię z jednej broni. */
+export const HANDS = 2
 /** Tyle płytek do wyboru wróży sobie Szamanka. */
 export const FORESEEN_TILES = 2
 /** Światło Szamanki sięga o tyle pól w każdą stronę, także na ukos. */
@@ -183,6 +191,14 @@ export const DURATION = {
   /** Czar śmierci leci do ofiary; udręka zabiera życie na początku tury. */
   curseStrike: 2300,
   curseBite: 1700,
+  /** Egzorcyzm Łowcy: gwóźdź w dłoni i cofanie czasu; na wylot trwa dłużej. */
+  nail: 3000,
+  nailThrough: 3700,
+  /** Przemiana w bestię i z powrotem, jedna płytka biegu i rozszarpanie ofiary. */
+  morphBeast: 4300,
+  morphHuman: 2600,
+  pounceStep: 430,
+  maul: 2900,
   /** Przemiana w nietoperza, lot przez jedną płytkę, najdłuższy cały lot i powrót do własnej postaci. */
   batMorph: 2400,
   batStep: 1100,

@@ -19,7 +19,7 @@ export const STYLE = {
   lens: { far: 0.7, low: 0.5, steep: 1.3, roof: 0.09, glide: 1.7, focal: 0.6 },
   drone: { far: 0.62, low: 0.42, steep: 0.3, roof: 0.1, glide: 2.4, focal: FOCAL },
 } as const
-const TOGETHER: ReadonlySet<PhaseName> = new Set<PhaseName>(['event', 'foeDead', 'unlock', 'chestOpen'])
+const TOGETHER: ReadonlySet<PhaseName> = new Set<PhaseName>(['event', 'foeDead', 'unlock', 'chestOpen', 'maul', 'loot'])
 /** Największa szybkość oka, w płytkach na sekundę. */
 const DRIFT = { lens: 0.4, drone: 0.7 } as const
 /** O tyle lepsze musi być nowe miejsce, żeby oko się do niego przeniosło. */

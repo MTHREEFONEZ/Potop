@@ -1,13 +1,13 @@
 import { useCallback, type ReactNode } from 'react'
-import { DODGE_KEYS, MONSTERS, SPELL_ACCURACY, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
-import { bestWeapon, currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isScare, readySpells, weaponBonus } from '../game/reducer.ts'
+import { BEAST_DIE, DODGE_KEYS, MONSTERS, SPELL_ACCURACY, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
+import { bestWeapon, currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isHungry, isScare, nailOf, readySpells, usableWeapons, weaponBonus } from '../game/reducer.ts'
 import type { GameState, MonsterKind, SpellKind } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
 import { drawDie, drawFrame, drawItemIcon, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { damageText, GHOST_STRIKE, ITEM_NAMES, MONSTER_TEXT, spellEffect, STRIKE_NAMES } from './text.ts'
+import { BEAST_STRIKE, damageText, GHOST_STRIKE, ITEM_NAMES, MONSTER_TEXT, spellEffect, STRIKE_NAMES } from './text.ts'
 
 const DIE = 34
 const KEY = 26
@@ -59,7 +59,27 @@ function describeDodge(phase: Extract<GameState['phase'], { name: 'dodge' | 'dod
   }
 }
 
-function describe(state: GameState, kind: MonsterKind, aimed: number): View {
+/** Klawisz razem z opisem, który można też kliknąć. */
+function Choice({ name, text, id, onPick }: { name: string; text: string; id: string; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className="combat__choice"
+      data-testid={id}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        // Kliknięcie samego panelu to zwykły rzut albo cios.
+        event.stopPropagation()
+        onPick()
+      }}
+    >
+      <kbd>{name}</kbd> {text}
+    </button>
+  )
+}
+
+function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, onBeast }: Pick<Props, 'onNail' | 'onBeast'>): View {
   const { phase } = state
   const foe = MONSTER_TEXT[kind]
   const player = currentPlayer(state)
@@ -69,7 +89,7 @@ function describe(state: GameState, kind: MonsterKind, aimed: number): View {
   const paired = extraDieOf(player) !== null
   // Pełny strach osłabia każdy rzut.
   const penalty = fearPenalty(player)
-  const extras = [bonus > 0 && `+${bonus} z broni`, penalty > 0 && `−${penalty} ze strachu`].filter(Boolean).join(', ')
+  const extras = [bonus > 0 && `+${bonus} z broni`, penalty > 0 && `−${penalty} ze strachu`, player.wounds > 0 && `−${player.wounds} z ran dłoni`].filter(Boolean).join(', ')
   const promise = extras ? `Do wyniku: ${extras}.` : 'Ile wypadnie, tyle zadasz obrażeń.'
   switch (phase.name) {
     case 'event':
@@ -86,24 +106,55 @@ function describe(state: GameState, kind: MonsterKind, aimed: number): View {
         detail: (
           <>
             <kbd>Spacja</kbd> rzuć {paired ? 'kośćmi' : 'kością'}
-            {extras && ` (${extras})`}
+            {isHungry(state) ? (
+              <>
+                <br />
+                <Choice name="F" text="zmień się w bestię" id="walka-bestia" onPick={onBeast} />
+              </>
+            ) : (
+              extras && ` (${extras})`
+            )}
           </>
         ),
         tone: 'plain',
       }
     case 'playerRolling':
       return { symbol: <Die owner="player" face={phase.face} rolling />, title: paired ? 'Rzucasz kośćmi…' : 'Rzucasz kością…', detail: promise, tone: 'plain' }
+    case 'fate': {
+      const nail = nailOf(state)
+      return {
+        symbol: <Die owner="player" face={phase.face} />,
+        title: `Wypadło ${phase.face}: zadasz ${damageOf(player, { face: phase.face, extra: null })}`,
+        detail: (
+          <>
+            <kbd>Spacja</kbd> uderz
+            <br />
+            {nail && <Choice name="E" text={nail.through ? 'przebij dłoń i rzuć znów' : 'gwóźdź: rzuć znów'} id="walka-gwozdz" onPick={onNail} />}
+          </>
+        ),
+        tone: 'plain',
+      }
+    }
+    case 'nail':
+      return {
+        symbol: <Die owner="player" face={phase.face} rewinding />,
+        title: 'Czas się cofa…',
+        detail: phase.through ? 'Dłoń przebita na wylot: −1 do rzutów i jedna broń mniej.' : 'Gwóźdź wchodzi płytko. Następny w tej walce przebije dłoń.',
+        tone: phase.through ? 'bad' : 'plain',
+      }
+    case 'morph':
+      return { symbol: <Die owner="bestia" face={3} />, title: 'Budzi się bestia!', detail: 'Od teraz dorzucasz drugą kostkę: ✕ ✕ 2 2 3 3.', tone: 'good' }
     case 'playerStrike':
-      return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : ghost ? GHOST_STRIKE : STRIKE_NAMES[bestWeapon(player.weapons) ?? 'knife'], detail: promise, tone: 'plain' }
+      return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : ghost ? GHOST_STRIKE : player.beast ? BEAST_STRIKE : STRIKE_NAMES[bestWeapon(usableWeapons(player)) ?? 'knife'], detail: promise, tone: 'plain' }
     case 'playerHit': {
       const { face, extra } = phase
       const damage = damageOf(player, phase)
       const dice = extra === null ? `Kostka ${face}` : `Kostki ${face} + ${extra || 'pudło'}`
       const stunned = damage > 0 && readySpells(state).length > 0
-      const sum = extras ? `${dice}${penalty > 0 ? ` − strach ${penalty}` : ''}${bonus > 0 ? ` + broń ${bonus}` : ''}. ` : ''
+      const sum = extras ? `${dice}${penalty > 0 ? ` − strach ${penalty}` : ''}${player.wounds > 0 ? ` − rany ${player.wounds}` : ''}${bonus > 0 ? ` + broń ${bonus}` : ''}. ` : ''
       return {
         symbol: <Die owner="player" face={phase.face} />,
-        title: damage > 0 ? `Zadajesz ${damageText(damage)}!` : 'Pudło ze strachu!',
+        title: damage > 0 ? `Zadajesz ${damageText(damage)}!` : penalty > 0 ? 'Pudło ze strachu!' : 'Pudło: dłonie zawodzą!',
         detail: sum + (currentTile(state).monster?.hp === 0 ? foe.dead : stunned ? 'Cios ogłusza potwora!' : `Teraz kolej ${foe.of}.`),
         tone: damage > 0 ? 'good' : 'bad',
       }
@@ -162,26 +213,29 @@ interface Props {
   onRoll: () => void
   /** Gracz sięga po zaklęcie, gdy potwór jest ogłuszony. */
   onCast: () => void
+  /** Łowca wbija gwóźdź w dłoń albo zmienia się w bestię. */
+  onNail: () => void
+  onBeast: () => void
 }
 
 /**
  * Panel walki. Nagłówek, treść i pasek czasu mają stałe miejsce i wymiary, więc
  * między unikami, rzutami i wynikami nic w nim nie skacze.
  */
-export function CombatPanel({ state, aimed, onRoll, onCast }: Props) {
+export function CombatPanel({ state, aimed, onRoll, onCast, onNail, onBeast }: Props) {
   const { phase, phaseId } = state
   // Podczas uników przed zjawą na płytce nie ma potwora.
   const { monster } = currentTile(state)
   const dodging = phase.name === 'dodge' || phase.name === 'dodgeResult'
   const haunted = dodging && isScare(phase.by)
   const kind = monster?.kind ?? 'rat'
-  const view = dodging ? describeDodge(phase) : describe(state, kind, aimed)
+  const view = dodging ? describeDodge(phase) : describe(state, kind, aimed, { onNail, onBeast })
   const waiting = phase.name === 'playerRoll'
-  const click = waiting ? onRoll : phase.name === 'stunned' && !phase.spell ? onCast : undefined
+  const click = waiting || phase.name === 'fate' ? onRoll : phase.name === 'stunned' && !phase.spell ? onCast : undefined
   const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : 0
   // Miejsce na drugą kostkę czeka przez całą walkę, więc tekst nigdy się nie przesuwa.
   const player = currentPlayer(state)
-  const extraDie = haunted ? null : extraDieOf(player)
+  const extraDie = haunted || phase.name === 'morph' ? null : extraDieOf(player)
   const rolled = phase.name === 'playerRolling' || phase.name === 'playerStrike' || phase.name === 'playerHit' ? phase.extra : null
 
   return (
@@ -219,7 +273,7 @@ export function CombatPanel({ state, aimed, onRoll, onCast }: Props) {
         )}
         {extraDie && !view.keys && (
           <div className="combat__extra" data-testid="druga-kostka" data-face={rolled}>
-            {(rolled !== null || waiting) && <SmallDie faces={extraDie} ghostly={isGhost(player)} face={rolled ?? Math.max(...extraDie)} rolling={phase.name === 'playerRolling'} />}
+            {(rolled !== null || waiting) && <SmallDie faces={extraDie} owner={player.beast ? 'beast' : isGhost(player) ? 'ghost' : 'fencer'} face={rolled ?? Math.max(...extraDie)} rolling={phase.name === 'playerRolling'} />}
           </div>
         )}
       </div>
@@ -257,24 +311,29 @@ function tumble(faces: readonly number[], face: number, time: number, seed: numb
   return [t >= 1 ? face : faces[Math.floor(hash2(step, seed) * faces.length)], (1 - t) ** 2 * 11]
 }
 
-function SmallDie({ faces, ghostly, face, rolling }: { faces: readonly number[]; ghostly: boolean; face: number; rolling: boolean }) {
+function SmallDie({ faces, owner, face, rolling }: { faces: readonly number[]; owner: 'fencer' | 'ghost' | 'beast'; face: number; rolling: boolean }) {
   const paint = useCallback(
     (buffer: PixelBuffer, time: number) => {
       const [shown, spin] = rolling ? tumble(faces, face, time, 9) : [face, 0]
-      drawSmallDie(buffer, shown, -spin, ghostly)
+      // Kostka bestii ma sześć ścian, a pozostałe – cztery.
+      if (owner === 'beast') drawDie(buffer, 'bestia', shown, -spin)
+      else drawSmallDie(buffer, shown, -spin, owner === 'ghost')
     },
-    [faces, ghostly, face, rolling],
+    [faces, owner, face, rolling],
   )
   return <PixelCanvas width={SMALL_DIE[0]} height={SMALL_DIE[1]} draw={paint} fps={rolling ? 30 : 0} label={rolling ? undefined : `Druga kostka: ${face || 'pudło'}`} />
 }
 
-function Die({ owner, face, rolling = false }: { owner: DieOwner; face: number; rolling?: boolean }) {
+function Die({ owner, face, rolling = false, rewinding = false }: { owner: DieOwner; face: number; rolling?: boolean; rewinding?: boolean }) {
   const paint = useCallback(
     (buffer: PixelBuffer, time: number) => {
-      const [shown, spin] = rolling ? tumble(owner === 'player' ? [1, 2, 3, 4, 5, 6] : MONSTERS[owner].die, face, time, 7) : [face, 0]
+      const faces = owner === 'player' ? [1, 2, 3, 4, 5, 6] : owner === 'bestia' ? BEAST_DIE : MONSTERS[owner].die
+      // Gdy czas się cofa, kostka odturlowuje cały swój rzut.
+      const clock = rewinding ? Math.max(0, 0.72 - Math.max(0, time - 1.3) * 0.6) : time
+      const [shown, spin] = rolling || rewinding ? tumble(faces, face, clock, 7) : [face, 0]
       drawDie(buffer, owner, shown, spin)
     },
-    [owner, face, rolling],
+    [owner, face, rolling, rewinding],
   )
-  return <PixelCanvas width={DIE} height={DIE} draw={paint} fps={rolling ? 30 : 0} label={rolling ? undefined : `Kostka: ${face || 'pudło'}`} />
+  return <PixelCanvas width={DIE} height={DIE} draw={paint} fps={rolling || rewinding ? 30 : 0} label={rolling ? undefined : `Kostka: ${face || 'pudło'}`} />
 }

@@ -3,7 +3,7 @@ import type { GameState } from '../game/types.ts'
 import { PLAYER_LOOKS } from '../render/palette.ts'
 import { ITEM_NAMES, MONSTER_TEXT } from './text.ts'
 
-const FINDS = { first: 'staje do walki', again: 'znów staje do walki', ambush: 'odpiera atak' } as const
+const FINDS = { first: 'staje do walki', again: 'znów staje do walki', ambush: 'odpiera atak', hunt: 'dopada potwora' } as const
 
 /** Co robi teraz gracz, którego oglądamy; bez rodzaju, bo postać może być każda. */
 function doing(state: GameState): string {
@@ -24,6 +24,20 @@ function doing(state: GameState): string {
       return `robi unik ${phase.attack} z ${phase.total}`
     case 'dodgeResult':
       return phase.outcome === 'dodged' ? 'unika ciosu' : 'nie zdąża z unikiem'
+    case 'fate':
+      return 'waży wynik rzutu'
+    case 'nail':
+      return phase.through ? 'przebija sobie dłoń i cofa czas' : 'wbija gwóźdź w dłoń i cofa czas'
+    case 'morph':
+      return phase.into === 'beast' ? 'zmienia się w bestię!' : 'wraca do ludzkiej postaci'
+    case 'hunt':
+      return 'węszy krew'
+    case 'pounce':
+      return phase.victim === null ? 'biegnie po krwi do potwora' : 'biegnie po krwi rannego gracza!'
+    case 'maul':
+      return 'rozszarpuje rannego gracza'
+    case 'loot':
+      return 'okrada ofiarę'
     case 'playerRoll':
     case 'playerRolling':
       return 'rzuca kostką'

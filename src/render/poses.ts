@@ -1,4 +1,4 @@
-import type { HeroKind } from '../game/types.ts'
+import type { BodyKind } from '../game/types.ts'
 
 // Ruch ciała: upadek, wstawanie, oberwanie i uniki. Te same przebiegi prowadzą sylwetkę
 // oglądaną z zewnątrz (`BodyPose`) i oczy tego, kto gra (`Glimpse`), więc zawsze zgadzają się w czasie.
@@ -110,14 +110,16 @@ export function hurtPose(elapsed: number, force: number, way: 1 | -1): BodyPose 
 /** duck – przysiad, roll – przewrót bokiem, spin – piruet z zejściem, back – odskok w tył, mist – mgła, sink – zapadnięcie się w ziemię. */
 export type Dodge = 'duck' | 'roll' | 'spin' | 'back' | 'mist' | 'sink'
 
-const DODGES: Record<HeroKind, readonly Dodge[]> = {
+const DODGES: Record<BodyKind, readonly Dodge[]> = {
   kmicic: ['duck', 'roll', 'back', 'spin'],
   szamanka: ['spin', 'duck', 'back'],
   dama: ['mist', 'sink', 'spin'],
+  lowca: ['roll', 'duck', 'back'],
+  bestia: ['back', 'duck', 'spin'],
 }
 
 /** Każdy kolejny unik w walce jest inny i idzie w drugą stronę. */
-export const dodgeOf = (hero: HeroKind, attack: number): { kind: Dodge; way: 1 | -1 } => ({
+export const dodgeOf = (hero: BodyKind, attack: number): { kind: Dodge; way: 1 | -1 } => ({
   kind: DODGES[hero][(attack - 1) % DODGES[hero].length],
   way: attack % 2 ? 1 : -1,
 })
@@ -133,7 +135,7 @@ export interface DodgeMove {
   solid: number
 }
 
-export function dodgeMove(hero: HeroKind, kind: Dodge, way: 1 | -1, t: number): DodgeMove {
+export function dodgeMove(hero: BodyKind, kind: Dodge, way: 1 | -1, t: number): DodgeMove {
   const move: DodgeMove = { pose: { ...UPRIGHT }, ahead: 0, side: 0, lift: 0, twist: 0, solid: 1 }
   const { pose } = move
   const full = Math.PI * 2 * smooth(t / 0.82)

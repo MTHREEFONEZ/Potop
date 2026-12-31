@@ -37,7 +37,8 @@ Okno pojawia się po wyborze postaci. Ustawienia obowiązują do końca gry; dom
 | `A` `D` / `←` `→` | przytrzymaj, żeby się obrócić |
 | `W` `S` / `↑` `↓` | przytrzymaj, żeby iść w przód lub w tył; `W` prowadzi też przez przejścia na sąsiednie płytki i w teleport |
 | `E` albo kliknięcie rzeczy na środku ekranu | podnieś przedmiot, zamień broń, otwórz skrzynię, zapal świecę, uzdrów się |
-| `F` | światło Szamanki |
+| `F` | światło Szamanki; u Łowcy Bestii przemiana, a po niej łowy |
+| `E` po rzucie Łowcy | gwóźdź: cofnij czas i rzuć jeszcze raz (`Spacja` przyjmuje wynik) |
 | `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz |
 | `Spacja` / `Enter` / kliknięcie | rzut kostką |
 | `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony; gdy masz różne zwoje, `A` `D` wskazuje, który rzucisz; `T` rezygnuje |
@@ -60,11 +61,13 @@ W oknach:
 | nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
 | zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
 | znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K; puszczenie go wcześniej kasuje rysunek; `Esc` zwija pergamin |
+| łowy | `A` `D` wybiera pas krwi, `Enter` rusza za nim (1 ruch), `Esc` czeka |
+| rabunek | `A` `D`, cyfra albo mysz wskazuje rzecz, `Enter` ją zabiera |
 | teleport | `A` `D`, cyfra albo kliknięcie na mapie wybiera cel, `Enter` przenosi, `Esc` rezygnuje |
 
 ## Bot i podgląd
 
-Grasz jako gracz 1. Gracz 2 to bot: gdy wybierzesz postać, losuje jedną z dwóch pozostałych. Gra na tych samych zasadach co Ty. Odkrywa płytki, walczy, zbiera broń, klucze i zaklęcia, otwiera skrzynie i czasem rzuca na Ciebie czar śmierci. Nie wie, co jest na nieodkrytych polach. Czasem myli się przy uniku albo przy rysowaniu znaku.
+Grasz jako gracz 1. Gracz 2 to bot: gdy wybierzesz postać, losuje jedną z trzech pozostałych. Gra na tych samych zasadach co Ty. Odkrywa płytki, walczy, zbiera broń, klucze i zaklęcia, otwiera skrzynie i czasem rzuca na Ciebie czar śmierci. Nie wie, co jest na nieodkrytych polach. Czasem myli się przy uniku albo przy rysowaniu znaku.
 
 W jego turze sam włącza się podgląd:
 
@@ -94,6 +97,15 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych.
 
 - *Widmo.* Jeśli za ścianą albo zawałem leży odkryta płytka, przenika na nią na wprost przez mur. Kosztuje to ruch, jak zwykłe przejście. W takiej ścianie widzi wyrwę, a gdy skończą jej się ruchy, zostają z niej same pęknięcia. Ściana z teleportem działa jak teleport.
 - *Nieskończona udręka.* Nie podniesie żadnej broni, ale do każdego ataku dorzuca własną kostkę czworościenną (✕ ✕ 1 2). Zwoje, którymi rani potwora (zaklęcie bólu i czar śmierci), się nie zużywają: każdy działa raz na walkę. Czar śmierci rzucony na gracza i zwój ozdrowienia znikają jak u innych. Po udanym zaklęciu, jeśli ma jeszcze nieużyty zwój, od razu może go rzucić. Każde udane zaklęcie wydłuża czas na następne o 3 sekundy, do końca walki.
+
+**Łowca Bestii**
+
+- *Egzorcyzm czasoprzestrzenny.* W walce, po swoim rzucie, może wbić sobie gwóźdź w rękę (`E`): czas się cofa i rzuca jeszcze raz. Pierwszy gwóźdź w walce wchodzi płytko i nic nie kosztuje. Każdy następny w tej samej walce przebija dłoń na wylot: najpierw prawą, potem lewą. Potem nie ma już czego przebić.
+- *Przebita dłoń.* Każda zabiera 1 z rzutu i premię jednej broni. Przy różnych broniach odpada słabsza. Dziury widać w dłoniach i na miejscach na broń. Goi je źródło, płytka startowa albo zwój ozdrowienia.
+- *Łowy.* Gdy inny gracz ma 1 życie albo gdy Łowca pokona 3 przeciwników, może zmienić się w bestię (`F`), także w walce przed swoim rzutem. Bestia dorzuca do ataku kostkę sześciościenną (✕ ✕ 2 2 3 3) i widzi w ciemności, ale nie używa egzorcyzmu.
+- *Pasy krwi.* Bestia widzi je na podłodze i na mapie: prowadzą do gracza z 1 życiem i do każdego ujawnionego potwora, do którego jest droga. Wybiera jeden i biegnie nim do końca za 1 ruch. Potwory po drodze omija, a gdy się nie da, przeskakuje. Gracza powala bez walki i zabiera mu jedną rzecz; jeśli nie ma na nią miejsca, rzecz zostaje na ziemi. Z potworem walczy jak zwykle.
+- *Powrót.* Po powaleniu gracza albo po walce, wygranej lub przegranej, wraca do ludzkiej postaci. Gdy bestię obudziły trzy zwycięstwa, liczą się od nowa od chwili, w której znów jest człowiekiem. Przeciwnicy pokonani jako bestia się nie liczą. Przemiana, którą obudziła krew gracza z 1 życiem, licznika nie zeruje.
+- *Kac bestii.* Po powrocie do ludzkiej postaci nie zmieni się znowu do końca tej tury ani w całej następnej, choćby ktoś ledwie żył. W tym czasie zatacza się na boki, a licznik przy świecy jest zielony.
 
 ### Tura i loch
 
@@ -196,6 +208,7 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | `PROWL_STEPS` | do ilu pól na turę przechodzą potwory przy każdej agresywności |
 | `BOT` | jak często bot myli uniki i znaki, dostrzega zjawy i rzuca czar śmierci |
 | `CRAWL_STEPS`, `FENCER_DIE`, `FORESEEN_TILES`, `GLOW_REACH` | umiejętności Kmicica i Szamanki |
+| `BEAST_DIE`, `BEAST_KILLS`, `PREY_HP` | kostka bestii, ilu przeciwników ją budzi i przy ilu życiach czuje krew gracza |
 | `GHOST_DIE`, `SPELL_TIME_BONUS` | kostka Czarnej damy i dodatkowy czas za każde jej udane zaklęcie |
 | `WALK_SPEED`, `TURN_SPEED`, `MOUSE_QUARTER`, `GAZE` | szybkość chodzenia i kamery oraz zasięg spojrzenia |
 | `DURATION` | długość animacji |
@@ -210,4 +223,4 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 - `src/render/` – kamera, mury, światło, walka, zjawy i rysunki; programy karty graficznej są w `shaders.ts`
 - `src/ui/` – okna i elementy ekranu
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Ekran tytułowy z zamkiem, kołysanie kamery i upadek rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Okno ustawień świata jest w `src/ui/WorldChoice.tsx`, a trasy potworów liczą `prowlPaths` i `huntPath` w `src/game/dungeon.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Łowcę i bestię buduje `hunter.ts`, a części wspólne dla wszystkich postaci są w `body.ts`. Przebieg egzorcyzmu i cofający się zegar są w `exorcism.ts`, a okna łowów i rabunku w `src/ui/HuntPanel.tsx` i `src/ui/LootWindow.tsx`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Ekran tytułowy z zamkiem, kołysanie kamery i upadek rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Okno ustawień świata jest w `src/ui/WorldChoice.tsx`, a trasy potworów liczą `prowlPaths` i `huntPath` w `src/game/dungeon.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.

@@ -1,6 +1,6 @@
 import { BOT, FEAR_MAX, INVENTORY_SLOTS, MONSTERS, PLAYER_MAX_HP, WEAPON_BONUS, WEAPON_SLOTS } from './config.ts'
 import { cellKey, DIRS, isBreach, neighbour, passageAt, pathToHealing, sameCell, tileAt, turnDir } from './dungeon.ts'
-import { chantSpells, currentPlayer, currentTile, interactionOf, isGhost, isSpell, isWeapon, otherPlayer, readySpells } from './reducer.ts'
+import { belongingsOf, chantSpells, currentPlayer, currentTile, interactionOf, isGhost, isHungry, isSpell, isWeapon, nailOf, otherPlayer, preyOf, readySpells } from './reducer.ts'
 import { random } from './rng.ts'
 import { SIGIL_LINES, type Point } from './spells.ts'
 import type { Action, Cell, Dir, GameState, ItemKind, Phase, Player, SpellKind, Tile, WeaponKind } from './types.ts'
@@ -34,7 +34,17 @@ export function botMove(state: GameState): BotMove | null {
     case 'dodge':
       return dodge(state, phase)
     case 'playerRoll':
-      return move(750, { type: 'roll' })
+      return move(750, { type: isHungry(state) ? 'beast' : 'roll' })
+    case 'fate':
+      // Płytki gwóźdź nic nie kosztuje, a dłoń poświęca tylko za najgorszy rzut.
+      return move(1100, { type: phase.face <= (nailOf(state)?.through ? 1 : 3) ? 'nail' : 'roll' })
+    case 'hunt':
+      // Lista zaczyna się od rannego gracza, a potem są potwory, od najbliższego.
+      return move(1300, { type: 'travel' })
+    case 'loot': {
+      const goods = belongingsOf(state.players[phase.victim])
+      return move(1200, { type: 'takeLoot', index: Math.max(0, goods.findIndex((item) => wants(currentPlayer(state), item))) })
+    }
     case 'stunned':
       return phase.spell ? scribble(state, phase.spell, phase.score) : pickSpell(state)
     case 'ritual':
@@ -75,6 +85,7 @@ function errandOf(state: GameState, chore: Action): Errand | undefined {
 function choreOf(state: GameState): Action | null {
   const player = currentPlayer(state)
   const tile = currentTile(state)
+  if (isHungry(state) || (state.movesLeft > 0 && preyOf(state).length > 0 && !isWounded(player))) return { type: 'beast' }
   if (tile.chest === 'closed' && player.items.includes('key')) return { type: 'useItem', slot: player.items.indexOf('key') }
   const interaction = interactionOf(state)
   switch (interaction?.name) {
@@ -120,7 +131,7 @@ function worthOf(player: Player, tile: Tile, fresh: boolean): number {
   const hasKey = player.items.includes('key')
   const worth = [0]
   if (tile.chest === 'closed' && hasKey) worth.push(14)
-  if (tile.healing && (player.hp < PLAYER_MAX_HP || player.cursed)) worth.push(isWounded(player) ? 16 : player.hp === 3 ? 6 : 2)
+  if (tile.healing && (player.hp < PLAYER_MAX_HP || player.cursed || player.wounds > 0)) worth.push(isWounded(player) ? 16 : player.wounds > 0 ? 8 : player.hp === 3 ? 6 : 2)
   if (!tile.monster) for (const item of tile.items) if (wants(player, item)) worth.push(item === 'key' ? (hasKey ? 3 : 11) : isSpell(item) ? 6 : 7)
   if (tile.monster) {
     const { drop } = MONSTERS[tile.monster.kind]

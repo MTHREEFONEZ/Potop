@@ -42,6 +42,10 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
       return { text: 'UNIK!', color: HEX.greenLight }
     case 'curseStrike':
       return { text: `GRACZ ${phase.victim + 1}: ${state.players[phase.victim].downed ? 'PADA!' : `-${CURSE.strike}!`}`, color: PLAYER_LOOKS[phase.victim].hex }
+    case 'maul':
+      return { text: `GRACZ ${phase.victim + 1}: PADA!`, color: PLAYER_LOOKS[phase.victim].hex }
+    case 'morph':
+      return phase.into === 'beast' ? { text: 'BESTIA!', color: HEX.rose } : null
     case 'curseBite':
       return { text: `UDRĘKA! -${CURSE.bite}`, color: HEX.pink }
     case 'batLand':
