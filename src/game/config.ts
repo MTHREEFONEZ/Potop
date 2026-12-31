@@ -1,5 +1,5 @@
 // Wszystkie liczby, którymi stroi się grę. Zmień i zapisz – Vite od razu odświeży grę.
-import type { ItemKind, MonsterKind, SpellKind, WeaponKind } from './types.ts'
+import type { ItemKind, Lighting, MonsterKind, Prowling, SpellKind, TileKind, WeaponKind, World } from './types.ts'
 
 export const MOVES_PER_TURN = 4
 export const PLAYER_MAX_HP = 5
@@ -9,8 +9,13 @@ export const WEAPON_SLOTS = 2
 
 /** Szansa, że wylosowana płytka będzie komnatą (reszta to korytarze). */
 export const CHAMBER_CHANCE = 0.45
-/** Szansa, że odkryta płytka ma już zapalone pochodnie. */
-export const LIT_CHANCE = { corridor: 0.35, chamber: 0.15 } as const
+/** Szansa, że odkryta płytka ma już zapalone pochodnie, i czy zawsze palą się przy źródle uzdrowienia. */
+export const LIGHTS: Record<Lighting, Record<TileKind, number> & { spring: boolean }> = {
+  dark: { corridor: 0, chamber: 0, spring: false },
+  dungeon: { corridor: 0.35, chamber: 0.15, spring: true },
+  tour: { corridor: 0.65, chamber: 0.5, spring: true },
+  exhibition: { corridor: 1, chamber: 1, spring: true },
+}
 /** Szansa, że w ciemnej komnacie hula wiatr, który zdmuchuje świecę. */
 export const WIND_CHANCE = 0.25
 /** Wydarzenie w komnacie: szansa na potwora (reszta to skrzynia skarbów). */
@@ -74,6 +79,9 @@ export const MONSTERS: Record<MonsterKind, MonsterRules> = {
   wapierz: { hp: 9, die: [0, 1, 1, 1, 2, 3], attacks: [3, 5], chords: [45, 40, 15], drop: 'healing', weight: 4 },
 }
 
+/** Ustawienia świata, od których zaczyna się wybór przed grą. */
+export const DEFAULT_WORLD: World = { prowling: 'restless', monsters: Object.keys(MONSTERS) as MonsterKind[], lighting: 'dungeon' }
+
 /**
  * Czas na unik (w milisekundach): przed potworem o `hp` punktach życia jest to `ms`,
  * a każdy punkt życia więcej zabiera `perHp`. Im twardszy potwór, tym mniej czasu.
@@ -97,8 +105,8 @@ export const GLOW_REACH = 1
  */
 export const BOT = { slip: 0.12, botch: 0.2, alert: 0.75, spite: 0.5 } as const
 
-/** Najmniej i najwięcej pól, o które potwór przechodzi w swojej turze. */
-export const PROWL_STEPS = [1, 3] as const
+/** O ile pól najwyżej przechodzi potwór w swojej turze. Niespokojny losuje, ile z nich zrobi, a żądny krwi goni, póki może. */
+export const PROWL_STEPS: Record<Prowling, number> = { still: 0, restless: 4, bloodthirsty: 8 }
 
 /** Przy tylu punktach strachu zaczyna się totalny lęk: z ciemności wyskakują zjawy. */
 export const FEAR_MAX = 10
@@ -145,13 +153,23 @@ export const DODGE_KEYS = ['Z', 'X', 'C', 'V', 'B'] as const
 export const DURATION = {
   /** Skarpa na ekranie tytułowym pęka i osuwa się w mrok. */
   plunge: 3700,
+  /** Duch wstępuje w pierwszy worek; każdy następny szybko spada na stos. */
+  sackFirst: 4100,
+  sackNext: 1050,
+  /** Tyle bot ogląda jedną postać. */
+  botAim: 1150,
+  /** Wybrana postać wchodzi w worek, worki zamieniają się w postacie, a te otwierają oczy w lochu. */
+  possess: 1700,
+  rouse: 3750,
+  /** Mruganie, a potem wstawanie (`rise`). */
+  wake: 3900,
   turnIntro: 1700,
   /** Przejście przez próg na odkrytą płytkę i wejście w mrok nowej. */
   walk: 900,
   walkNewTile: 1300,
   eventMonster: 1700,
   eventChest: 1300,
-  dodgeResult: 520,
+  dodgeResult: 720,
   dodgeFailed: 1100,
   dodgeWon: 1000,
   diceRoll: 850,
@@ -172,7 +190,10 @@ export const DURATION = {
   batLand: 1700,
   foeDead: 1300,
   retreatStep: 700,
-  fall: 1100,
+  fall: 1900,
+  /** Wstawanie z ziemi: na początku tury i po uzdrowieniu na leżąco. */
+  rise: 2900,
+  healRising: 3800,
   pickup: 2300,
   unlock: 1150,
   chestOpen: 2100,

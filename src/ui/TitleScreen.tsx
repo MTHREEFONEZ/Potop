@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { DURATION } from '../game/config.ts'
 import { CastleView } from '../render/castle.ts'
 import { pack } from '../render/palette.ts'
 import { hash2, PixelBuffer } from '../render/spray.ts'
@@ -14,20 +13,17 @@ const FPS = 30
 const wantsStillness = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 interface VistaProps {
-  stage: 'plunge' | 'heroes'
   width: number
   height: number
 }
 
 /** Po wybraniu gry zdjęcie ustępuje animacji upadku w lochu. */
-export function Vista({ stage, width, height }: VistaProps) {
+export function Vista({ width, height }: VistaProps) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const clock = useRef({ stage, since: 0 })
-  useEffect(() => {
-    clock.current = { stage, since: performance.now() }
-  }, [stage])
+  const since = useRef(0)
 
   useEffect(() => {
+    since.current ||= performance.now()
     const canvas = ref.current!
     canvas.width = width
     canvas.height = height
@@ -40,9 +36,7 @@ export function Vista({ stage, width, height }: VistaProps) {
       // Mały zapas: przy 60 Hz co druga klatka, a nie co trzecia.
       if (now - last < 1000 / FPS - 4) return
       last = now
-      const { stage, since } = clock.current
-      const spent = Math.max(0, now - since)
-      const falling = stage === 'plunge' ? spent : DURATION.plunge + spent
+      const falling = Math.max(0, now - since.current)
       view.draw(buffer, now / 1000, { falling, still: wantsStillness() })
       buffer.flush(ctx)
     })

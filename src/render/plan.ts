@@ -102,7 +102,7 @@ export const NEARBY_SIZE = NEAR_CELL * 3 + 1
  */
 export function drawPlacement(buffer: PixelBuffer, state: GameState, phase: Choosing): void {
   const { target, dir: heading } = phase
-  const tiles: Tiles = { ...state.tiles, [cellKey(target)]: plannedTile(phase) }
+  const tiles: Tiles = { ...state.tiles, [cellKey(target)]: plannedTile(phase, state.world) }
   const awake = portalsAwake(tiles)
   const side = NEAR_CELL - 1
   const middle = (side - 1) / 2

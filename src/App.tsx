@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { DODGE_KEYS } from './game/config.ts'
-import { canCrawl, currentPlayer, HEROES, idleState, isBotTurn, isCombat, isIntro, readySpells } from './game/reducer.ts'
+import { canCrawl, currentPlayer, HEROES, idleState, isBotTurn, isCombat, isIntro, nextHero, readySpells } from './game/reducer.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
@@ -21,6 +21,7 @@ import { Spectate } from './ui/Spectate.tsx'
 import { TileChoice } from './ui/TileChoice.tsx'
 import { TitleScreen, Vista } from './ui/TitleScreen.tsx'
 import { WeaponSwap } from './ui/WeaponSwap.tsx'
+import { WorldChoice } from './ui/WorldChoice.tsx'
 
 /** Klawisze + i −, także te z klawiatury numerycznej i bez Shifta. */
 const zoomStep = (event: KeyboardEvent): 1 | -1 | 0 =>
@@ -77,7 +78,12 @@ export default function App() {
   // Jednego zaklęcia nie ma z czego wybierać: wystarczy panel walki.
   const choosing = !watching && phase.name === 'stunned' && !drawing && ready.length > 1
   const castAimed = () => dispatch({ type: 'useItem', slot: aimed })
-  const windowOpen = mapVisible || drawing || choosing || phase.name === 'heroes' || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'))
+  /** Człowiek wybiera postać; gdy wybiera bot, tylko patrzymy. */
+  const picking = phase.name === 'heroes' && phase.plan === null
+  const shaping = phase.name === 'world'
+  /** Na ekranie tytułowym, przy wyborze postaci i ustawieniach świata Esc nie otwiera pauzy. */
+  const menu = phase.name === 'title' || phase.name === 'plunge' || picking || shaping
+  const windowOpen = mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'))
   // Okna leżą w tym samym miejscu, więc karta na ten czas znika, a potem wraca.
   const help = helpOpen && !windowOpen && !isIntro(phase)
   const pause = () => {
@@ -94,9 +100,10 @@ export default function App() {
     for (const eyes of [camera, body]) eyes.tune(settings.mouse / 100, settings.keys / 100)
   }, [camera, body, settings])
 
-  const pickHero = () => {
-    dispatch({ type: 'pickHero' })
-    // Wybór zaczyna grę, więc od razu chwytamy kursor.
+  const pickHero = () => dispatch({ type: 'pickHero' })
+  const enterWorld = () => {
+    dispatch({ type: 'enterWorld' })
+    // Zaraz potem zaczyna się gra, więc od razu chwytamy kursor.
     grab()
   }
 
@@ -124,7 +131,7 @@ export default function App() {
       return
     }
     // W tych oknach Esc rezygnuje z wyboru.
-    if (event.key === 'Escape' && !isIntro(phase) && phase.name !== 'portal' && phase.name !== 'swap' && !drawing) {
+    if (event.key === 'Escape' && !menu && phase.name !== 'portal' && phase.name !== 'swap' && !drawing) {
       pause()
       return
     }
@@ -134,7 +141,9 @@ export default function App() {
 
     switch (phase.name) {
       case 'heroes':
-        if (left || right) dispatch({ type: 'aimHero', hero: HEROES[(HEROES.indexOf(phase.choice) + (right ? 1 : HEROES.length - 1)) % HEROES.length] })
+        if (!picking) break
+        // Koło kręci się w prawo na D, więc nad worek przylatuje postać z lewej, a na A ta z prawej.
+        if (left || right) dispatch({ type: 'aimHero', hero: nextHero(phase.choice, right ? -1 : 1, phase.chosen) })
         else if (/^[1-3]$/.test(event.key)) dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
         else if (isConfirm(event)) pickHero()
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
@@ -218,14 +227,15 @@ export default function App() {
         style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
       >
         <SceneView state={state} camera={camera} body={body} inside={inside} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
-        {(phase.name === 'plunge' || phase.name === 'heroes') && <Vista stage={phase.name} width={scale.width} height={scale.height} />}
+        {phase.name === 'plunge' && <Vista width={scale.width} height={scale.height} />}
         {(phase.name === 'title' || phase.name === 'plunge') && (
           <TitleScreen scale={scale} falling={phase.name === 'plunge'} covered={tuning} playSound={playMenuSound} onStart={() => dispatch({ type: 'start' })} onOptions={() => setTuning(true)} />
         )}
-        {phase.name === 'heroes' && (
-          <HeroChoice phase={phase} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
+        {(phase.name === 'sack' || phase.name === 'heroes' || phase.name === 'possess' || phase.name === 'world' || phase.name === 'rouse' || phase.name === 'wake') && (
+          <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
-        {!isIntro(phase) && (
+        {shaping && <WorldChoice world={state.world} onChange={(world) => dispatch({ type: 'setWorld', world })} onStart={enterWorld} onCancel={() => dispatch({ type: 'cancel' })} />}
+        {!isIntro(phase) && phase.name !== 'wake' && (
           <Hud
             state={inside ? idleState(state) : state}
             watching={watching}

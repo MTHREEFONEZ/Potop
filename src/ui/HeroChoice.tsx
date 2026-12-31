@@ -1,122 +1,144 @@
-import { useCallback } from 'react'
-import { HEROES, HUMAN } from '../game/reducer.ts'
-import type { HeroKind, Phase } from '../game/types.ts'
-import { drawFigure } from '../render/figures.ts'
-import { C, pack, PLAYER_LOOKS, sheer } from '../render/palette.ts'
-import { SKETCH_FPS } from '../render/model.ts'
-import { hash2, type PixelBuffer } from '../render/spray.ts'
-import { drawFrame } from './icons.ts'
-import { PixelCanvas } from './PixelCanvas.tsx'
+import { useContext, useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { BOT_INDEX, HEROES } from '../game/reducer.ts'
+import type { GameState, HeroKind } from '../game/types.ts'
+import { PLAYER_LOOKS } from '../render/palette.ts'
+import { riteLayout, RiteView, slotOf, type RitePhase } from '../render/rite.ts'
+import { PixelBuffer } from '../render/spray.ts'
+import { PausedContext } from './paused.ts'
 import { HERO_TEXT } from './text.ts'
 
-const WINDOW = { width: 292, height: 168 }
-const CARD = { width: 90, height: 91 }
-/** Postać oglądana z daleka, na wysokości pasa; razem z piórami ma się zmieścić na karcie. */
-const LENS = { x: 0, y: 0, h: 45, fx: 0, fy: -1, focal: 228, horizon: 52, center: CARD.width / 2 }
-const PLACE = { x: 0, y: -300, unit: 1 }
-/** Tak szybko wybrana postać obraca się wokół siebie, w radianach na sekundę. */
-const SPIN = 0.8
-
-/** Czarna dama jest ciemna i prześwituje, więc za nią stoi blada mgła. */
-const FOG = pack('#7fa6b8')
+const FPS = 30
 
 /** Kliknięcie w interfejs nie może odebrać grze klawiatury. */
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
 
 interface Props {
-  phase: Extract<Phase, { name: 'heroes' }>
+  state: GameState
+  phase: RitePhase
+  width: number
+  height: number
   onAim: (hero: HeroKind) => void
   onPick: () => void
   onCancel: () => void
 }
 
-const look = PLAYER_LOOKS[HUMAN]
-const frame = (buffer: PixelBuffer) => drawFrame(buffer, look.light, 93)
-
-/** Przed grą człowiek wybiera postać, a bot bierze jedną z pozostałych. Okno i opis umiejętności mają stały rozmiar. */
-export function HeroChoice({ phase, onAim, onPick, onCancel }: Props) {
-  const { choice } = phase
+/** Wybór postaci nad workiem: od ducha, który w niego wstępuje, aż po przebudzenie w lochu. */
+export function HeroChoice({ state, phase, width, height, onAim, onPick, onCancel }: Props) {
+  const layout = useMemo(() => riteLayout(width, height), [width, height])
+  const px = (value: number) => `calc(var(--px) * ${Math.round(value)})`
   return (
-    <div className="shade">
-      <div role="dialog" aria-modal="true" aria-labelledby="postac-tytul" className="window window--heroes" data-testid="okno" data-choice={choice}>
-        <PixelCanvas {...WINDOW} draw={frame} className="window__frame" />
-        <header className="window__header" data-testid="okno-naglowek">
-          <h2 id="postac-tytul" className="label" style={{ color: look.hex }}>
-            {look.name}: kim zagrasz?
-          </h2>
-          <span className="hint">{PLAYER_LOOKS[1].name} to bot</span>
-        </header>
-        <div className="heroes">
-          {HEROES.map((hero, index) => (
-            <HeroCard key={hero} hero={hero} focused={hero === choice} testId={`przelacz-${index + 1}`} onAim={() => onAim(hero)} />
-          ))}
+    <div className="rite" data-testid="obrzed">
+      <RiteCanvas state={state} phase={phase} width={width} height={height} />
+      {phase.name === 'heroes' && (
+        <div data-testid="wybor" data-choice={phase.choice}>
+          <Skills phase={phase} bottom={px(height - layout.top + 2)} />
+          {phase.plan === null && (
+            <>
+              {HEROES.filter((hero) => !phase.chosen.includes(hero)).map((hero) => {
+                const slot = slotOf(hero, phase.choice)
+                const wide = (slot === 0 ? 84 : 66) * layout.scale
+                const place: CSSProperties = {
+                  left: px(layout.center + slot * Math.sin((Math.PI * 2) / HEROES.length) * layout.reach - wide / 2),
+                  top: px(layout.top),
+                  width: px(wide),
+                  height: px(layout.ground - layout.top - (slot === 0 ? 0 : 40 * layout.scale)),
+                }
+                return (
+                  <button
+                    key={hero}
+                    type="button"
+                    tabIndex={-1}
+                    className="rite__hero"
+                    style={place}
+                    aria-label={slot === 0 ? `${HERO_TEXT[hero].name}: wybierz` : HERO_TEXT[hero].name}
+                    data-testid={`postac-${hero}`}
+                    onMouseDown={keepFocus}
+                    onClick={slot === 0 ? onPick : () => onAim(hero)}
+                  />
+                )
+              })}
+              <footer className="rite__keys" data-testid="obrzed-klawisze">
+                <button type="button" tabIndex={-1} className="hint hint--button" data-testid="wroc" onMouseDown={keepFocus} onClick={onCancel}>
+                  <kbd>Esc</kbd> wróć
+                </button>
+                <span className="hint">
+                  <kbd>A</kbd> <kbd>D</kbd> zmień postać
+                </span>
+                <button type="button" tabIndex={-1} className="hint hint--strong hint--button" data-testid="wybierz" onMouseDown={keepFocus} onClick={onPick}>
+                  <kbd>Enter</kbd> biorę
+                </button>
+              </footer>
+            </>
+          )}
         </div>
-        <dl className="skills" data-testid="umiejetnosci">
-          {HERO_TEXT[choice].skills.map(({ name, text }) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{text}</dd>
-            </div>
-          ))}
-        </dl>
-        <footer className="window__footer" data-testid="okno-stopka">
-          <button type="button" tabIndex={-1} className="hint hint--button" data-testid="wroc" onMouseDown={keepFocus} onClick={onCancel}>
-            <kbd>Esc</kbd> wróć
-          </button>
-          <span className="hint">
-            <kbd>A</kbd> <kbd>D</kbd> zmień postać
-          </span>
-          <button type="button" tabIndex={-1} className="hint hint--strong hint--button" data-testid="wybierz" onMouseDown={keepFocus} onClick={onPick}>
-            <kbd>Enter</kbd> biorę
-          </button>
-        </footer>
-      </div>
+      )}
     </div>
   )
 }
 
-interface CardProps {
-  hero: HeroKind
-  focused: boolean
-  testId: string
-  onAim: () => void
-}
-
-function HeroCard({ hero, focused, testId, onAim }: CardProps) {
-  const paint = useCallback(
-    (buffer: PixelBuffer, time: number) => {
-      if (hero === 'dama') drawSpotlight(buffer, FOG, focused ? 0.62 : 0.34)
-      else if (focused) drawSpotlight(buffer, look.main, 0.34)
-      drawFigure(
-        buffer,
-        LENS,
-        { ...PLACE, facing: Math.PI + (focused ? time * SPIN : 0.3) },
-        { hero, look, stance: focused ? 'show' : 'idle', candle: true, fencing: focused && hero === 'kmicic' },
-        time,
-        { light: focused ? 1 : 0.66 },
-      )
-      drawFrame(buffer, focused ? C.yellow : C.greyDark, 94)
-    },
-    [hero, focused],
-  )
+/** Imię i umiejętności postaci, która wisi nad workiem. Miejsce jest stałe, więc nic nie skacze. */
+function Skills({ phase, bottom }: { phase: Extract<RitePhase, { name: 'heroes' }>; bottom: string }) {
+  const { name, skills } = HERO_TEXT[phase.choice]
+  const player = phase.chosen.length
+  const look = PLAYER_LOOKS[player]
   return (
-    <button type="button" tabIndex={-1} className="hero" data-focused={focused} data-testid={testId} data-hero={hero} onMouseDown={keepFocus} onClick={onAim}>
-      <PixelCanvas {...CARD} draw={paint} fps={focused ? 24 : SKETCH_FPS} />
-      <span className="hero__name">{HERO_TEXT[hero].name}</span>
-    </button>
+    <section key={phase.choice} className="rite__text" style={{ bottom }} data-testid="umiejetnosci" aria-live="polite">
+      <h2 className="label">
+        <span style={{ color: look.hex }}>
+          {look.name}
+          {player === BOT_INDEX && ' (bot)'}:
+        </span>{' '}
+        {name}
+      </h2>
+      <dl className="skills">
+        {skills.map(({ name: skill, text }) => (
+          <div key={skill}>
+            <dt>{skill}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
-/** Plama sprayu za postacią i kałuża światła pod jej stopami. */
-function drawSpotlight(buffer: PixelBuffer, color: number, strength: number): void {
-  const { width, height } = buffer
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const back = 1 - Math.hypot((x - width / 2) / (width * 0.46), (y - height * 0.5) / (height * 0.6))
-      const floor = 1 - Math.hypot((x - width / 2) / (width * 0.34), (y - height + 6) / 7)
-      const thick = Math.max(back * 0.5, floor * 0.9)
-      // Grube ziarna, takie jak w lochu.
-      if (thick > 0 && hash2(Math.floor(x / 3), Math.floor(y / 3)) < thick) buffer.set(x, y, sheer(color, strength))
-    }
-  }
+function RiteCanvas({ state, phase, width, height }: Pick<Props, 'state' | 'phase' | 'width' | 'height'>) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const paused = useContext(PausedContext)
+  const shown = useRef({ state, phase, paused })
+  useEffect(() => {
+    shown.current = { state, phase, paused }
+  }, [state, phase, paused])
+  /** Zegar sceny; w pauzie stoi razem z odliczaniem etapów. */
+  const clock = useRef({ phaseId: -1, began: 0, time: 0 })
+
+  useEffect(() => {
+    const canvas = ref.current!
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')!
+    const buffer = new PixelBuffer(width, height)
+    const view = new RiteView(width, height)
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let last = performance.now()
+    let drawn = -Infinity
+    let frame = requestAnimationFrame(function loop(now) {
+      frame = requestAnimationFrame(loop)
+      const { state, phase, paused } = shown.current
+      const time = clock.current
+      if (!paused) time.time += Math.max(0, now - last)
+      last = now
+      if (time.phaseId !== state.phaseId) {
+        time.phaseId = state.phaseId
+        time.began = time.time
+      }
+      if (now - drawn < 1000 / FPS - 4) return
+      drawn = now
+      view.draw(buffer, { phase, players: state.players, elapsed: time.time - time.began, time: time.time / 1000, still: calm.matches })
+      buffer.flush(ctx)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [width, height])
+
+  return <canvas ref={ref} className="vista pixels" aria-hidden="true" />
 }

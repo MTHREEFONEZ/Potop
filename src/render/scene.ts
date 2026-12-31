@@ -21,7 +21,7 @@ import {
   otherPlayer,
 } from '../game/reducer.ts'
 import type { Cell, Dir, GameState, ItemKind, Monster, Phase, Player, PlayerIndex, SpellKind, Tile, Tiles } from '../game/types.ts'
-import { actOf, type Act } from './acting.ts'
+import { actOf, bystanderPose, type Act } from './acting.ts'
 import {
   CAST,
   EYE,
@@ -29,6 +29,7 @@ import {
   flown,
   MORPH,
   ridden,
+  risingAt,
   FOCAL,
   GUST,
   isDuel,
@@ -59,6 +60,7 @@ import { flameOf, shadowsFrom, type Light } from './lights.ts'
 import { drawMonster, MONSTERS } from './monsters.ts'
 import { drawDizzyStars, drawSpellCast, drawSpellFlight, drawSpellHit } from './spells.ts'
 import { drawPhantom, phantomStance } from './phantoms.ts'
+import type { BodyPose } from './poses.ts'
 import { C, PLAYER_LOOKS, tones, type Color } from './palette.ts'
 import { Raycaster, type Eye, type Shade, type VisibleTile } from './raycast.ts'
 import { DATA } from './shaders.ts'
@@ -118,6 +120,8 @@ interface Actor {
   /** Czy ma turę; wtedy `act` mówi, co robi jego ciało. */
   active: boolean
   act: Act | null
+  /** Ułożenie ciała, gdy nie stoi spokojnie. */
+  body: BodyPose | null
   /** Jak mocno płonie jego świeca: 0 – zgaszona, 1 – normalnie. */
   flame: number
 }
@@ -200,6 +204,7 @@ export class SceneRenderer {
   private gpu: Gpu | null
   private readonly view = new View()
   private readonly rays = new Raycaster()
+  private readonly stillness = window.matchMedia('(prefers-reduced-motion: reduce)')
   /** Czy punktu modelu, odległego o `z`, nie zasłania mur. */
   private readonly seen = (x: number, y: number, z: number): boolean => this.view.isOpen(x, y, z - 0.02)
   /** Pierwszy plan: dłonie, ślady pazurów, pył. */
@@ -256,6 +261,7 @@ export class SceneRenderer {
     const elapsed = now - this.phaseStart
     const time = now / 1000
 
+    camera.calm = this.body.calm = this.stillness.matches
     camera.update(state, elapsed, dt, time)
     const near = state.phase.name === 'batFlight' ? ridden(state.phase, elapsed) : 1
     const mode: Mode = !isBotTurn(state) ? (near < 1 ? 'ride' : 'eyes') : this.inside ? 'body' : 'watch'
@@ -263,6 +269,7 @@ export class SceneRenderer {
     const own = mode === 'eyes' || mode === 'ride' ? state : mode === 'body' ? idleState(state) : null
     if (mode === 'body') {
       this.body.borrow(camera, HUMAN, this.mode !== 'body')
+      this.body.struck = state.phase.name === 'curseStrike' && state.phase.victim === HUMAN ? elapsed : null
       this.body.update(own!, elapsed, dt, time)
       this.body.giveBack(camera, HUMAN)
     }
@@ -295,7 +302,7 @@ export class SceneRenderer {
     /** Ile w obrazie jest z oczu gracza, a ile z latającego oka. */
     const part = mode === 'watch' ? 0 : mode === 'ride' ? near : 1
     const place = part ** 3
-    const yaw = part === 1 ? eyes.yaw : lens.yaw + turnBetween(lens.yaw, eyes.yaw) * part
+    const yaw = part === 1 ? eyes.yaw + eyes.twist : lens.yaw + turnBetween(lens.yaw, eyes.yaw) * part
     const roll = eyes.roll * part
     view.frame(front.width, front.height, roll)
     this.eye = {
@@ -353,16 +360,19 @@ export class SceneRenderer {
       lurk: [0, 0, 0],
       warp: 0,
       passage: isIntro(phase) || !own ? 0 : camera.passage,
+      blur: isIntro(phase) || !own ? 0 : camera.blur * front.height,
+      lids: isIntro(phase) || !own ? 1 : camera.lids,
     }
     if (!own) {
       // Oko pod sklepieniem nie czuje bólu ani strachu; widzi tylko, że zaczyna się nowa tura.
-      if (phase.name === 'turnIntro') mood.shown = smooth((elapsed - 350) / 900)
+      if (phase.name === 'rise' || (phase.name === 'turnIntro' && !phase.awake)) mood.shown = smooth((elapsed - 250) / 800)
       mood.gale = phase.name === 'gust' ? mood.gale * 0.6 : 0
       return mood
     }
+    if (camera.struck !== null) mood.violet = 0.9 * fading(DURATION.curseStrike)
     switch (phase.name) {
       case 'turnIntro':
-        mood.shown = smooth((elapsed - 350) / 900)
+        if (!phase.awake) mood.shown = smooth((elapsed - 350) / 900)
         break
       case 'portalIn':
         mood.warp = smooth((elapsed - 260) / 600)
@@ -435,14 +445,19 @@ export class SceneRenderer {
     const cast: Actor[] = []
     if (mode !== 'body') {
       const player = otherPlayer(state)
-      cast.push({ index: state.current === 0 ? 1 : 0, player, cell: player.cell, pose: camera.companion, active: false, act: null, flame: givesLight(player) ? 1 : 0 })
+      const index = state.current === 0 ? 1 : 0
+      const body = bystanderPose(state, index, elapsed)
+      const flame = givesLight(player) && !(body && body.limp + body.brace > 0.6) ? 1 : 0
+      cast.push({ index, player, cell: player.cell, pose: camera.companion, active: false, act: null, body, flame })
     }
     if (mode !== 'eyes') {
       const player = currentPlayer(state)
       const { x, y } = camera.self
-      const lit = !player.downed && !isFencing(player)
+      const act = actOf(state, elapsed, camera.steps)
+      const body = act.pose
+      const lit = !player.downed && !isFencing(player) && !(body && (body.limp + body.brace > 0.6 || body.flip !== 0 || body.tumble !== 0))
       const pose = { ...camera.self, yaw: camera.yaw }
-      cast.push({ index: state.current, player, cell: { x: Math.round(x), y: Math.round(y) }, pose, active: true, act: actOf(state, elapsed, camera.steps), flame: lit ? flameLevel(state, elapsed, time) : 0 })
+      cast.push({ index: state.current, player, cell: { x: Math.round(x), y: Math.round(y) }, pose, active: true, act, body, flame: lit ? flameLevel(state, elapsed, time) : 0 })
     }
     return cast
   }
@@ -519,7 +534,7 @@ export class SceneRenderer {
           lights.push({ x: 0, y: 0, h: 0.07, power: flare * (1.1 + wave(time * 9, 8) * 0.5), core: 0.05, reach: 1, shadows: null, warmth: 0.35 })
         }
       } else if (tile.healing) {
-        lights.push({ x: tile.x, y: tile.y, h: 0.24, power: 0.55 + wave(time * 2, 9) * 0.2 + flare, core: 0.05, reach: 0.9, shadows: null, warmth: -0.35 })
+        lights.push({ x: tile.x, y: tile.y, h: 0.24, power: (0.55 + wave(time * 2, 9) * 0.2) * (tile.lit ? 1 : 0.25) + flare, core: 0.05, reach: 0.9, shadows: null, warmth: -0.35 })
       }
       const veils: Door[] = []
       for (const door of geometry.doors) {
@@ -571,7 +586,7 @@ export class SceneRenderer {
     const { eye, rays, view, front } = this
     const out: Halo[] = []
     // Własna świeca jest tuż przy oku, więc jej poświata to stałe miejsce na ekranie.
-    if (own && flame > 0.01 && !currentPlayer(own).downed && !isIntro(own.phase) && !isWinged(own.phase, elapsed)) {
+    if (own && flame > 0.01 && !currentPlayer(own).downed && !isIntro(own.phase) && own.phase.name !== 'wake' && own.phase.name !== 'rise' && !isWinged(own.phase, elapsed)) {
       const { x, y } = this.candleSpot()
       out.push({ x, y: y - 41 * (front.height / HAND_UNITS), radius: front.height * 0.42, power: (0.34 + wave(time * 6, 1) * 0.1) * flame })
     }
@@ -687,7 +702,7 @@ export class SceneRenderer {
     for (const object of queue) object.draw()
   }
 
-  private addActor(add: Add, visible: VisibleTile, { index, player, pose, act, active, flame }: Actor, close: boolean, time: number): void {
+  private addActor(add: Add, visible: VisibleTile, { index, player, pose, act, body, active, flame }: Actor, close: boolean, time: number): void {
     const { view, eye } = this
     const solid = act?.solid ?? 1
     if (solid <= 0) return
@@ -705,7 +720,8 @@ export class SceneRenderer {
       hero,
       look: PLAYER_LOOKS[index],
       stance: act?.stance ?? (downed ? 'lying' : 'idle'),
-      candle: active ? flame > 0.05 : player.candle,
+      pose: body,
+      candle: active || body ? flame > 0.05 : player.candle,
       fencing,
       gaze,
       stride: act?.stride ?? 0,
@@ -713,7 +729,7 @@ export class SceneRenderer {
     } as const
     // Kto stoi tuż obok, tego widać nawet w zupełnej ciemności.
     const glow = Math.max(flame > 0.01 ? 0.85 : 0.12, close ? (active ? 1 : 0.45) : 0)
-    add(visible, x, y, 0, FIGURE_UNIT, ({ light }) => drawFigure(view, eye, { x, y, h: lift, facing: pose.yaw, unit: FIGURE_UNIT, turn, stretch }, figure, time, { light, solid, hurt, visible: this.seen }), { glow })
+    add(visible, x, y, 0, FIGURE_UNIT, ({ light }) => drawFigure(view, eye, { x, y, h: lift, facing: pose.yaw + (act?.twist ?? 0), unit: FIGURE_UNIT, turn, stretch }, figure, time, { light, solid, hurt, visible: this.seen }), { glow })
   }
 
   /** Latające oko, którym ktoś podgląda gracza w jego turze. */
@@ -1265,12 +1281,13 @@ export class SceneRenderer {
     if (gale > 0) drawGale(front, time, gale, scale)
     const player = currentPlayer(state)
     const outfit = outfitOf(player.hero, PLAYER_LOOKS[state.current])
-    if (!player.downed && !isIntro(phase) && !isWinged(phase, elapsed)) this.drawHands(state, outfit, elapsed, dt, time, flame, scale)
+    if (!player.downed && !isIntro(phase) && phase.name !== 'wake' && phase.name !== 'rise' && !isWinged(phase, elapsed)) this.drawHands(state, outfit, elapsed, dt, time, flame, scale)
     else {
       this.guard = null
       this.blade = null
       if (phase.name === 'crawl') this.drawCrawlingHands(outfit, elapsed, scale, currentTile(state).lit ? 0.8 : 0.5)
       if (phase.name === 'heal') this.drawSippingHand(state, outfit, elapsed, scale, 0.8)
+      this.drawFloorHands(state, outfit, elapsed, scale, currentTile(state).lit ? 0.75 : 0.5)
     }
     if (phase.name === 'batFlight' || phase.name === 'batLand') this.drawFlight(state, elapsed, time, scale)
     if (phase.name === 'ritualCast') drawSpellCast(front, phase.spell, elapsed, DURATION.spellCast, this.targetOf(state, phase.spell), scale, isGhost(player))
@@ -1392,6 +1409,9 @@ export class SceneRenderer {
         drop += reach * 9
       }
     }
+    const flinch = this.flinch()
+    drop += flinch.drop
+    side += flinch.side
     const x = Math.round(spot.x + side * scale)
     const y = Math.round(spot.y + drop * scale)
     const bend = gale > 0 ? Math.min(1, gale * 1.1 + Math.sin(time * 21) * 0.15) : Math.max(-0.5, Math.min(0.5, -camera.stride * 0.25))
@@ -1440,13 +1460,47 @@ export class SceneRenderer {
       : { x: -reach + 4, y: 14 - drop + Math.sin(time * 1.7) * 0.8, turn: -0.36, quick: false }
     this.guard ??= { x: -reach, y: -80, turn: 0 }
     follow(this.guard, target, dt)
-    drawBlade(mirrorOf(front), outfit, 'sword', this.guard, phase, elapsed, scale, light, true)
+    const { drop: low, side } = this.flinch()
+    drawBlade(mirrorOf(front), outfit, 'sword', { ...this.guard, x: this.guard.x - side, y: this.guard.y - low }, phase, elapsed, scale, light, true)
   }
 
   /** Jak daleko od środka ekranu trzymane są dłonie, w jednostkach rysunku. */
   private reachOf(scale: number): number {
     const { width, height } = this.front
     return Math.min(width * 0.27, height * 0.56) / scale + 6
+  }
+
+  /** O ile dłonie uciekają w dół i na bok, gdy ciało robi unik albo obrywa. */
+  private flinch(): { drop: number; side: number } {
+    const { seen } = this.eyes
+    if (!seen) return { drop: 0, side: 0 }
+    return { drop: (1 - seen.up) * 42 + Math.max(0, -seen.ahead) * 150, side: seen.side * -90 - seen.twist * 12 }
+  }
+
+  /** Dłonie przy upadku i wstawaniu: najpierw szukają oparcia w powietrzu, a potem opierają się o ziemię. */
+  private drawFloorHands(state: GameState, outfit: Outfit, elapsed: number, scale: number, light: number): void {
+    const { front } = this
+    const { phase } = state
+    const rising = risingAt(phase, elapsed)
+    const bump = (t: number, from: number, to: number) => Math.sin(clamp01((t - from) / (to - from)) * Math.PI) ** 0.6
+    let [left, right, grip] = [0, 0, 0.1]
+    if (rising !== null) {
+      // Najpierw jedna dłoń, potem druga; odrywają się razem, gdy gracz staje na nogi.
+      left = bump(rising, 0.16, 0.72) * 0.62
+      right = bump(rising, 0.27, 0.78) * 0.62
+    } else if (phase.name === 'fall') {
+      const t = elapsed / DURATION.fall
+      const flung = bump(t, 0.02, 0.3)
+      left = Math.max(flung * 0.95, bump(t, 0.3, 0.66) * 0.55)
+      right = Math.max(flung * 0.8, bump(t, 0.34, 0.68) * 0.6)
+      grip = 0.05 + 0.3 * smooth((t - 0.3) / 0.2)
+    } else return
+    const { roll } = this.eyes
+    const hand = (buffer: ReturnType<typeof mirrorOf>, up: number, sun: number, lean: number) => {
+      if (up > 0.02) drawFreeHand(buffer, { x: front.width * (0.33 - up * 0.04), y: front.height * (1.42 - up * 1.04 + lean), scale: scale * 1.08, seed: 29, light, sun: [sun, 0.5, 0.62] }, outfit, grip)
+    }
+    hand(front, left, 0.6, roll * 0.12)
+    hand(mirrorOf(front), right, -0.6, roll * -0.12)
   }
 
   /** Czołganie: dłonie na zmianę wysuwają się do przodu i podciągają ciało. */
@@ -1496,9 +1550,10 @@ export class SceneRenderer {
     this.blade ??= { x: -reach, y: -80, turn: 0 }
     follow(this.blade, target, dt)
     const player = currentPlayer(state)
+    const flinch = this.flinch()
     const held = isFencing(player) ? 'sword' : isGhost(player) ? 'claws' : (bestWeapon(player.weapons) ?? 'knife')
     if (!fighting && this.blade.y < -66) this.blade = null
-    else drawBlade(this.front, outfit, held, this.blade, phase, elapsed, scale, light)
+    else drawBlade(this.front, outfit, held, { ...this.blade, x: this.blade.x + flinch.side, y: this.blade.y - flinch.drop }, phase, elapsed, scale, light)
   }
 
   /** Miejsce na ekranie, w którym widać punkt podłogi albo coś nad nią. */

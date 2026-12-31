@@ -72,6 +72,19 @@ export interface Tile extends Cell {
 
 export type Tiles = Readonly<Record<string, Tile>>
 
+/** Jak zachowują się potwory w swojej turze: stoją, krążą po ciemnych korytarzach albo gonią graczy. */
+export type Prowling = 'still' | 'restless' | 'bloodthirsty'
+/** Ile jest pochodni: żadnych, zwyczajnie, dużo albo wszędzie. */
+export type Lighting = 'dark' | 'dungeon' | 'tour' | 'exhibition'
+
+/** Ustawienia świata, wybierane przed grą. */
+export interface World {
+  prowling: Prowling
+  /** Potwory, które mogą się pojawić. */
+  monsters: readonly MonsterKind[]
+  lighting: Lighting
+}
+
 /** Postacie do wyboru przed grą. */
 export type HeroKind = 'kmicic' | 'szamanka' | 'dama'
 
@@ -117,9 +130,23 @@ export type Phase =
   | { name: 'title' }
   /** Po „Graj": ziemia pod nogami się zapada i gracz spada w ciemność. */
   | { name: 'plunge' }
-  /** Przed grą: człowiek ogląda postać `choice` i decyduje, czy nią zagra. */
-  | { name: 'heroes'; choice: HeroKind }
-  | { name: 'turnIntro' }
+  /**
+   * Wybór postaci po kolei dla każdego gracza. `chosen` to postacie wzięte przez poprzednich, a `choice` – ta nad workiem.
+   * Najpierw pojawia się worek: pierwszy leży na ziemi i wstępuje w niego duch, a każdy następny spada na stos.
+   */
+  | { name: 'sack'; choice: HeroKind; chosen: readonly HeroKind[] }
+  /** Gracz wybiera. `plan` to postać, którą upatrzył sobie bot; null – decyduje człowiek. */
+  | { name: 'heroes'; choice: HeroKind; chosen: readonly HeroKind[]; plan: HeroKind | null }
+  /** Wybrana postać wstępuje w worek. */
+  | { name: 'possess'; choice: HeroKind; chosen: readonly HeroKind[] }
+  /** Wszyscy mają już postacie: człowiek ustawia świat. */
+  | { name: 'world' }
+  /** Świat gotowy: worki zamieniają się w postacie. */
+  | { name: 'rouse' }
+  /** Postacie budzą się na płytce startowej. */
+  | { name: 'wake' }
+  /** `awake` – gracz dopiero co otworzył oczy, więc obraz nie wyłania się drugi raz z mroku. */
+  | { name: 'turnIntro'; awake?: boolean }
   | { name: 'explore' }
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
   | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number }
@@ -187,7 +214,10 @@ export type Phase =
   /** Gracz zapala świecę od kręgu na starcie, od pochodni, od świecy innego gracza albo czarami. */
   | { name: 'relight' }
   /** Gracz odzyskuje życie przy źródle albo na starcie; kto się tam doczołgał, wstaje. */
-  | { name: 'heal' }
+  /** `rising` – uzdrowiony leżał na ziemi, więc jeszcze z niej wstaje. */
+  | { name: 'heal'; rising?: boolean }
+  /** Kto odzyskał siły na ziemi, na początku swojej tury wstaje. */
+  | { name: 'rise' }
   /** Gracz stoi w teleporcie i wybiera na mapie, z którego innego wyjdzie. */
   | { name: 'portal'; options: readonly Cell[]; choice: number }
   | { name: 'portalIn'; to: Cell }
@@ -232,6 +262,7 @@ export type NoticeCode =
 
 export interface GameState {
   rng: number
+  world: World
   tiles: Tiles
   players: readonly [Player, Player]
   current: PlayerIndex
@@ -252,6 +283,9 @@ export type Action =
   | { type: 'start' }
   | { type: 'aimHero'; hero: HeroKind }
   | { type: 'pickHero' }
+  | { type: 'setWorld'; world: World }
+  /** Świat ustawiony: gra rusza. */
+  | { type: 'enterWorld' }
   | { type: 'face'; dir: Dir }
   /** Gracz dostrzegł zjawę, zanim ta zaatakowała. */
   | { type: 'spot' }

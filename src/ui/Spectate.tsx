@@ -60,6 +60,8 @@ function doing(state: GameState): string {
     case 'downed':
     case 'rest':
       return 'leży i zbiera siły'
+    case 'rise':
+      return 'wstaje z ziemi'
     case 'crawl':
       return 'czołga się'
     case 'pickup':

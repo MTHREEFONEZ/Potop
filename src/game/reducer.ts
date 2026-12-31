@@ -1,6 +1,7 @@
 import {
   CRAWL_STEPS,
   CURSE,
+  DEFAULT_WORLD,
   DODGE_KEYS,
   DURATION,
   FEAR_MAX,
@@ -10,7 +11,7 @@ import {
   FORESEEN_TILES,
   GHOST_DIE,
   INVENTORY_SLOTS,
-  LIT_CHANCE,
+  LIGHTS,
   MONSTER_CHANCE,
   MONSTERS,
   MOVES_PER_TURN,
@@ -38,6 +39,7 @@ import {
   DIRS,
   distanceToLight,
   drawTiles,
+  huntPath,
   isBreach,
   neighbour,
   passageAt,
@@ -71,16 +73,26 @@ import type {
   SpellKind,
   Tile,
   WeaponKind,
+  World,
 } from './types.ts'
 
 const START: Cell = { x: 0, y: 0 }
 export const HEROES: readonly HeroKind[] = ['kmicic', 'szamanka', 'dama']
-const MONSTER_KINDS = Object.keys(MONSTERS) as MonsterKind[]
+
+/** Najbliższa wolna postać na kole, licząc w prawo (`step` 1) albo w lewo (−1). */
+export function nextHero(from: HeroKind, step: 1 | -1, chosen: readonly HeroKind[]): HeroKind {
+  for (let i = 1; i < HEROES.length; i++) {
+    const hero = HEROES[(HEROES.indexOf(from) + step * i + HEROES.length * i) % HEROES.length]
+    if (!chosen.includes(hero)) return hero
+  }
+  return from
+}
+export const MONSTER_KINDS = Object.keys(MONSTERS) as MonsterKind[]
 const SCARE_KINDS: readonly ScareKind[] = ['wraith', 'hands', 'maw']
 /** Skąd może nadejść zjawa: z lewej, z prawej albo zza pleców. */
 const SCARE_SIDES = [-1, 1, 2] as const
 
-export function createGame(seed: number): GameState {
+export function createGame(seed: number, world: World = DEFAULT_WORLD): GameState {
   const start: Tile = {
     ...START,
     kind: 'chamber',
@@ -112,6 +124,7 @@ export function createGame(seed: number): GameState {
   })
   return {
     rng: seed | 0,
+    world,
     tiles: { [cellKey(START)]: start },
     players: [player('kmicic', 0), player('szamanka', 2)],
     current: 0,
@@ -264,6 +277,16 @@ export function phaseDuration(phase: Phase): number | null {
   switch (phase.name) {
     case 'plunge':
       return DURATION.plunge
+    case 'sack':
+      return phase.chosen.length === 0 ? DURATION.sackFirst : DURATION.sackNext
+    case 'heroes':
+      return phase.plan ? DURATION.botAim : null
+    case 'possess':
+      return DURATION.possess
+    case 'rouse':
+      return DURATION.rouse
+    case 'wake':
+      return DURATION.wake
     case 'turnIntro':
       return DURATION.turnIntro
     case 'walk':
@@ -307,6 +330,8 @@ export function phaseDuration(phase: Phase): number | null {
       return DURATION.retreatStep
     case 'fall':
       return DURATION.fall
+    case 'rise':
+      return DURATION.rise
     case 'pickup':
       return DURATION.pickup
     case 'unlock':
@@ -328,7 +353,7 @@ export function phaseDuration(phase: Phase): number | null {
     case 'relight':
       return DURATION.relight
     case 'heal':
-      return DURATION.heal
+      return phase.rising ? DURATION.healRising : DURATION.heal
     case 'portalIn':
       return DURATION.portalIn
     case 'portalOut':
@@ -341,7 +366,8 @@ export function phaseDuration(phase: Phase): number | null {
 }
 
 /** Czy to jeszcze ekran przed grą. */
-export const isIntro = ({ name }: Phase): boolean => name === 'title' || name === 'plunge' || name === 'heroes'
+export const isIntro = ({ name }: Phase): boolean => INTRO.has(name)
+const INTRO: ReadonlySet<Phase['name']> = new Set<Phase['name']>(['title', 'plunge', 'sack', 'heroes', 'possess', 'world', 'rouse'])
 
 /** Czy powalony Kmicic ma jeszcze siły się czołgać; może się wtedy rozglądać. */
 export const canCrawl = (state: GameState): boolean =>
@@ -392,13 +418,19 @@ function patchTile(state: GameState, patch: Partial<Tile>): GameState {
   return { ...state, tiles: { ...state.tiles, [cellKey(tile)]: tile } }
 }
 
-/** Gracz bierze postać, którą ogląda, a bot losuje jedną z pozostałych. */
-function pickHero(state: GameState): GameState {
-  if (state.phase.name !== 'heroes') return state
-  const { choice } = state.phase
-  const rival = pick(state.rng, HEROES.filter((hero) => hero !== choice))
-  const chosen = patchPlayer(patchPlayer(state, { hero: choice }, HUMAN), { hero: rival.value }, BOT_INDEX)
-  return go({ ...chosen, rng: rival.rng }, { name: 'turnIntro' })
+/** Worek już wisi: człowiek wybiera sam, a bot upatruje sobie jedną z wolnych postaci. */
+function beginChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKind[]): GameState {
+  if (chosen.length === HUMAN) return go(state, { name: 'heroes', choice, chosen, plan: null })
+  const plan = pick(state.rng, HEROES.filter((hero) => !chosen.includes(hero)))
+  return go({ ...state, rng: plan.rng }, { name: 'heroes', choice, chosen, plan: plan.value })
+}
+
+/** Wybrana postać jest już w worku: spada następny albo, gdy wybrali wszyscy, przychodzi pora na ustawienia świata. */
+function endChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKind[]): GameState {
+  const taken = [...chosen, choice]
+  const next = patchPlayer(state, { hero: choice }, chosen.length === HUMAN ? HUMAN : BOT_INDEX)
+  if (taken.length === state.players.length) return go(next, { name: 'world' })
+  return go(next, { name: 'sack', choice: nextHero(choice, -1, taken), chosen: taken })
 }
 
 /** Gracz patrzy już gdzie indziej, więc to, co dotyczyło poprzedniego przejścia, znika. */
@@ -439,7 +471,7 @@ function enterPortal(state: GameState): GameState {
 }
 
 /** Płytka tak, jak będzie wyglądać po położeniu; światła i wiatru gracz jeszcze nie zna. */
-export function plannedTile({ target, cards, card, turn }: Extract<Phase, { name: 'choose' }>): Tile {
+export function plannedTile({ target, cards, card, turn }: Extract<Phase, { name: 'choose' }>, { lighting }: World): Tile {
   const { spec, options } = cards[card]
   const spring = spec.wonder === 'spring'
   return {
@@ -447,7 +479,7 @@ export function plannedTile({ target, cards, card, turn }: Extract<Phase, { name
     ...options[turn],
     kind: spec.kind,
     healing: spring,
-    lit: spring,
+    lit: spring && LIGHTS[lighting].spring,
     windy: false,
     visited: spec.kind === 'corridor' || spring,
     monster: null,
@@ -459,11 +491,11 @@ export function plannedTile({ target, cards, card, turn }: Extract<Phase, { name
 function placeTile(state: GameState): GameState {
   if (state.phase.name !== 'choose') return state
   const { target, dir } = state.phase
-  const planned = plannedTile(state.phase)
-  const torches = chance(state.rng, LIT_CHANCE[planned.kind])
+  const planned = plannedTile(state.phase, state.world)
+  const torches = chance(state.rng, LIGHTS[state.world.lighting][planned.kind])
   const wind = chance(torches.rng, WIND_CHANCE)
   const lit = planned.lit || torches.value
-  const tile: Tile = { ...planned, lit, windy: planned.kind === 'chamber' && !lit && wind.value }
+  const tile: Tile = { ...planned, lit, windy: planned.kind === 'chamber' && !lit && !planned.healing && wind.value }
   return go(
     { ...state, rng: wind.rng, tiles: { ...state.tiles, [cellKey(target)]: tile }, movesLeft: state.movesLeft - 1 },
     { name: 'walk', from: currentPlayer(state).cell, to: target, dir, placed: true, breach: false },
@@ -510,15 +542,16 @@ function enterTile(state: GameState): GameState {
   if (tile.windy && currentPlayer(state).candle) return go(state, { name: 'gust' })
   if (tile.monster) return go(state, { name: 'event', event: 'monster', meeting: 'again' })
   if (tile.visited) return go(state, { name: 'explore' })
+  const { monsters } = state.world
   const roll = chance(state.rng, MONSTER_CHANCE)
   // Zjawa potrafi powalić gracza na progu nowej komnaty. Potwór nie zostaje na polu z leżącym, więc tam czeka skarb.
   const other = otherPlayer(state)
   const guarded = other.downed && sameCell(other.cell, tile)
-  if (!roll.value || guarded) {
+  if (!roll.value || guarded || monsters.length === 0) {
     const treasure = patchTile({ ...state, rng: roll.rng }, { visited: true, chest: 'closed' })
     return go(treasure, { name: 'event', event: 'chest', meeting: 'first' })
   }
-  const drawn = pickWeighted(roll.rng, MONSTER_KINDS, (kind) => MONSTERS[kind].weight)
+  const drawn = pickWeighted(roll.rng, monsters, (kind) => MONSTERS[kind].weight)
   const monster = { kind: drawn.value, hp: MONSTERS[drawn.value].hp }
   return go(patchTile({ ...state, rng: drawn.rng }, { visited: true, monster }), { name: 'event', event: 'monster', meeting: 'first' })
 }
@@ -739,20 +772,28 @@ function beginTurn(state: GameState, current: PlayerIndex): GameState {
   const next = { ...state, current, movesLeft: MOVES_PER_TURN, prowling: false }
   const { downed, crawl, hp } = next.players[current]
   const lying = downed && hp === 0
-  return go(patchPlayer(next, { downed: lying, crawl: lying ? crawl : 0 }), { name: 'turnIntro' })
+  return go(patchPlayer(next, { downed: lying, crawl: lying ? crawl : 0 }), { name: downed && !lying ? 'rise' : 'turnIntro' })
 }
 
-/** Tura potworów: każdy wybiera drogę, wiedząc już, gdzie stanęły te przed nim. Idą wszystkie naraz. */
+/** Tura potworów: każdy wybiera drogę, wiedząc już, gdzie stanęły te przed nim. Idą wszystkie naraz, a statyczne zostają na miejscu. */
 function prowl(state: GameState): GameState {
   const placesOf = (downed: boolean) => new Set(state.players.filter((player) => player.downed === downed).map(({ cell }) => cellKey(cell)))
   const standing = placesOf(false)
   const lying = placesOf(true)
-  const [least, most] = PROWL_STEPS
+  const { prowling } = state.world
+  const most = PROWL_STEPS[prowling]
   let { tiles, rng } = state
   const moves: Prowl[] = []
   for (const { x, y, monster } of Object.values(state.tiles)) {
-    if (!monster) continue
-    const wish = randomInt(rng, least, most)
+    if (!monster || prowling === 'still') continue
+    if (prowling === 'bloodthirsty') {
+      const path = huntPath(tiles, { x, y }, most, standing, lying)
+      if (!path) continue
+      moves.push({ monster, path })
+      tiles = moveMonster(tiles, { monster, path })
+      continue
+    }
+    const wish = randomInt(rng, 1, most)
     rng = wish.rng
     const paths = prowlPaths(tiles, { x, y }, wish.value, standing, lying)
     if (paths.length === 0) continue
@@ -789,7 +830,22 @@ function finishPhase(state: GameState): GameState {
   const { phase } = state
   switch (phase.name) {
     case 'plunge':
-      return go(state, { name: 'heroes', choice: state.players[HUMAN].hero })
+      return go(state, { name: 'sack', choice: state.players[HUMAN].hero, chosen: [] })
+    case 'sack':
+      return beginChoice(state, phase.choice, phase.chosen)
+    case 'heroes': {
+      // Bot przegląda postacie, aż trafi na tę, którą sobie upatrzył.
+      const { choice, chosen, plan } = phase
+      if (choice === plan) return go(state, { name: 'possess', choice, chosen })
+      return go(state, { ...phase, choice: nextHero(choice, -1, chosen) })
+    }
+    case 'possess':
+      return endChoice(state, phase.choice, phase.chosen)
+    case 'rouse':
+      return go(state, { name: 'wake' })
+    case 'rise':
+    case 'wake':
+      return go(state, { name: 'turnIntro', awake: true })
     case 'turnIntro': {
       const player = currentPlayer(state)
       if (!player.downed) {
@@ -797,7 +853,7 @@ function finishPhase(state: GameState): GameState {
         return go(patchPlayer(state, { hp: Math.max(0, player.hp - CURSE.bite) }), { name: 'curseBite' })
       }
       // Czar śmierci mógł powalić Kmicica przy samym źródle.
-      if (player.crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal' })
+      if (player.crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal', rising: true })
       return go({ ...patchPlayer(state, { hp: player.hp + 1 }), movesLeft: 0 }, { name: 'rest' })
     }
     case 'walk':
@@ -851,7 +907,10 @@ function finishPhase(state: GameState): GameState {
       return go(patchPlayer(state, { ...healthy, cell, dir, heading: dir }), { name: 'batLand' })
     }
     case 'batLand':
-      return state.prowling ? ambush(state) : notify(go(state, { name: 'explore' }), 'batHealed')
+      if (state.prowling) return ambush(state)
+      // Żądny krwi potwór mógł zająć źródło.
+      if (currentTile(state).monster) return go(state, { name: 'event', event: 'monster', meeting: 'again' })
+      return notify(go(state, { name: 'explore' }), 'batHealed')
     case 'foeRolling':
       return go(state, { name: 'foeStrike', face: phase.face })
     case 'foeStrike': {
@@ -863,11 +922,11 @@ function finishPhase(state: GameState): GameState {
     case 'retreat':
       return retreatStep(patchPlayer(state, { cell: phase.path[phase.step + 1], heading: phase.dir }), phase.path, phase.step + 1)
     case 'fall':
-      if (currentPlayer(state).crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal' })
+      if (currentPlayer(state).crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal', rising: true })
       return state.prowling ? ambush(state) : go(state, { name: 'downed' })
     case 'crawl': {
       const moved = patchPlayer(state, { cell: phase.to, heading: phase.dir })
-      if (currentTile(moved).healing) return go(moved, { name: 'heal' })
+      if (currentTile(moved).healing) return go(moved, { name: 'heal', rising: true })
       return go(moved, { name: phase.resting ? 'rest' : 'downed' })
     }
     case 'glow': {
@@ -904,6 +963,7 @@ function finishPhase(state: GameState): GameState {
       if (!downed) return notify(go(healed, { name: 'explore' }), 'healed')
       // Kto się doczołgał, wstaje od razu, ale ruszy się dopiero w następnej turze.
       if (state.prowling) return ambush(healed)
+      if (currentTile(healed).monster) return go({ ...healed, movesLeft: 0 }, { name: 'event', event: 'monster', meeting: 'again' })
       return notify(go({ ...healed, movesLeft: 0 }, { name: 'explore' }), 'crawlHealed')
     }
     case 'portalIn': {
@@ -934,13 +994,27 @@ export function reduce(state: GameState, action: Action): GameState {
       return action.type === 'start' ? go(state, { name: 'plunge' }) : state
 
     case 'heroes':
+      if (phase.plan) return state
       switch (action.type) {
         case 'aimHero':
-          return { ...state, phase: { ...phase, choice: action.hero } }
+          return phase.chosen.includes(action.hero) ? state : { ...state, phase: { ...phase, choice: action.hero } }
         case 'pickHero':
-          return pickHero(state)
+          return go(state, { name: 'possess', choice: phase.choice, chosen: phase.chosen })
         case 'cancel':
           return go(state, { name: 'title' })
+        default:
+          return state
+      }
+
+    case 'world':
+      switch (action.type) {
+        case 'setWorld':
+          return { ...state, world: action.world }
+        case 'enterWorld':
+          return go(state, { name: 'rouse' })
+        case 'cancel':
+          // Jeszcze raz od wyboru własnej postaci; bot też wybierze od nowa.
+          return go(state, { name: 'heroes', choice: state.players[HUMAN].hero, chosen: [], plan: null })
         default:
           return state
       }

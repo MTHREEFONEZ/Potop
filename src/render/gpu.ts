@@ -48,6 +48,10 @@ export interface Mood {
   warp: number
   /** Przejście między płytkami: do 1 ekran ciemnieje, od 1 do 2 się rozjaśnia. */
   passage: number
+  /** Rozmyty wzrok: siła 0–1 pomnożona przez wysokość obrazu. */
+  blur: number
+  /** Powieki: 1 – otwarte, poniżej 0 – zamknięte. */
+  lids: number
 }
 
 // Odcienie od ciemności do pełnego światła. Każdy materiał ma dwie odmiany,
@@ -257,6 +261,7 @@ export class Gpu {
     gl.uniform3f(present.at.uLurk, ...mood.lurk)
     gl.uniform1f(present.at.uWarp, mood.warp)
     gl.uniform1f(present.at.uPass, mood.passage)
+    gl.uniform2f(present.at.uDaze, mood.blur, mood.lids)
     gl.bindVertexArray(this.emptyArray)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
