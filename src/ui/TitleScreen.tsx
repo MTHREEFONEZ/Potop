@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { DURATION } from '../game/config.ts'
 import { CastleView } from '../render/castle.ts'
 import { HEX } from '../render/palette.ts'
 import { PixelBuffer } from '../render/spray.ts'
@@ -13,13 +12,12 @@ const DAWN = 1100
 const wantsStillness = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 interface VistaProps {
-  /** Etap przed grą: skarpa, upadek albo ciemność za wyborem postaci. */
-  stage: 'title' | 'plunge' | 'heroes'
+  stage: 'title' | 'plunge'
   width: number
   height: number
 }
 
-/** Zamek w Kamieńcu za ekranem tytułowym. Zasłania loch, dopóki gra się nie zacznie. */
+/** Zamek w Kamieńcu za ekranem tytułowym. Zasłania loch pod spodem. */
 export function Vista({ stage, width, height }: VistaProps) {
   const ref = useRef<HTMLCanvasElement>(null)
   const clock = useRef({ stage, since: 0 })
@@ -42,7 +40,7 @@ export function Vista({ stage, width, height }: VistaProps) {
       last = now
       const { stage, since } = clock.current
       const spent = Math.max(0, now - since)
-      const falling = stage === 'title' ? null : stage === 'plunge' ? spent : DURATION.plunge + spent
+      const falling = stage === 'title' ? null : spent
       view.draw(buffer, now / 1000, { falling, veil: Math.max(0, 1 - spent / DAWN), still: wantsStillness() })
       buffer.flush(ctx)
     })

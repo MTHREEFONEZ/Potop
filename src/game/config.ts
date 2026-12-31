@@ -145,6 +145,15 @@ export const DODGE_KEYS = ['Z', 'X', 'C', 'V', 'B'] as const
 export const DURATION = {
   /** Skarpa na ekranie tytułowym pęka i osuwa się w mrok. */
   plunge: 3700,
+  /** Duch wstępuje w pierwszy worek; każdy następny szybko spada na stos. */
+  sackFirst: 4100,
+  sackNext: 1050,
+  /** Tyle bot ogląda jedną postać. */
+  botAim: 1150,
+  /** Wybrana postać wchodzi w worek, worki zamieniają się w postacie, a te otwierają oczy w lochu. */
+  possess: 1700,
+  rouse: 3750,
+  wake: 2900,
   turnIntro: 1700,
   /** Przejście przez próg na odkrytą płytkę i wejście w mrok nowej. */
   walk: 900,

@@ -117,9 +117,21 @@ export type Phase =
   | { name: 'title' }
   /** Po „Graj": ziemia pod nogami się zapada i gracz spada w ciemność. */
   | { name: 'plunge' }
-  /** Przed grą: człowiek ogląda postać `choice` i decyduje, czy nią zagra. */
-  | { name: 'heroes'; choice: HeroKind }
-  | { name: 'turnIntro' }
+  /**
+   * Wybór postaci po kolei dla każdego gracza. `chosen` to postacie wzięte przez poprzednich, a `choice` – ta nad workiem.
+   * Najpierw pojawia się worek: pierwszy leży na ziemi i wstępuje w niego duch, a każdy następny spada na stos.
+   */
+  | { name: 'sack'; choice: HeroKind; chosen: readonly HeroKind[] }
+  /** Gracz wybiera. `plan` to postać, którą upatrzył sobie bot; null – decyduje człowiek. */
+  | { name: 'heroes'; choice: HeroKind; chosen: readonly HeroKind[]; plan: HeroKind | null }
+  /** Wybrana postać wstępuje w worek. */
+  | { name: 'possess'; choice: HeroKind; chosen: readonly HeroKind[] }
+  /** Wszyscy wybrali: worki zamieniają się w postacie. */
+  | { name: 'rouse' }
+  /** Postacie budzą się na płytce startowej. */
+  | { name: 'wake' }
+  /** `awake` – gracz dopiero co otworzył oczy, więc obraz nie wyłania się drugi raz z mroku. */
+  | { name: 'turnIntro'; awake?: boolean }
   | { name: 'explore' }
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
   | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number }

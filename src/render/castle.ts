@@ -433,7 +433,7 @@ export class CastleView {
   draw(out: PixelBuffer, time: number, { falling, veil = 0, still = false }: Shot): void {
     const { width, height, size, hills, castle, brush, ground, cloud, mist, soil } = this
     if (falling !== null && falling >= PLUNGE.black) {
-      this.drawAbyss(out, still ? 0 : time, clamp01((falling - PLUNGE.black) / 1500))
+      out.clear(BLACK)
       return
     }
     const calm = still ? 0 : 1
@@ -596,22 +596,6 @@ export class CastleView {
       const flap = Math.sin(time * (7 + i) + i * 2)
       const wing = i % 3 === 0 ? 3 : 2
       for (let s = -wing; s <= wing; s++) out.set(Math.round(x + s), Math.round(y - Math.abs(s) * flap * 0.7), CROW)
-    }
-  }
-
-  /** Dno upadku: mrok z ledwie widoczną mgłą i pyłem, który wciąż opada. */
-  private drawAbyss(out: PixelBuffer, time: number, risen: number): void {
-    const { width, height, mist, size } = this
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const haze = sample(mist, x * 0.7 + time * 4, y * 1.1 - time * 9) * 0.6 + sample(mist, x * 0.45 - time * 3 + 80, y * 0.7 - time * 5) * 0.5 - 0.62
-        out.pixels[y * width + x] = haze > 0.35 - risen * 0.33 + hash2((x >> 1) + 31, (y >> 1) + 17) * 0.3 ? FOG[0] : BLACK
-      }
-    }
-    for (let i = 0; i < 46; i++) {
-      const y = (hash2(i, 181) * height + time * (5 + hash2(i, 182) * 16) * size) % height
-      const x = hash2(i, 183) * width + Math.sin(time * 0.6 + i) * 4
-      out.set(Math.round(x), Math.round(y), sheer(SOIL[7], (0.25 + hash2(i, 184) * 0.45) * risen))
     }
   }
 
