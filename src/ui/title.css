@@ -1,0 +1,205 @@
+.title {
+  --logo: min(26.5vw, 48vh);
+  --item: min(3.35vw, 6.4vh);
+  --left: 4.2vw;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.title__backdrop {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  pointer-events: none;
+}
+
+.title__backdrop img {
+  position: absolute;
+  right: 0;
+  top: max(0px, 16vh - 9vw);
+  width: min(100%, 220vh);
+  height: auto;
+}
+
+.title__embers {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+
+.title__name {
+  position: absolute;
+  left: var(--left);
+  top: 11%;
+  width: var(--logo);
+  line-height: 0;
+  filter: drop-shadow(0 0 0.8vw #8d31033d);
+}
+
+.title__name .metal {
+  width: 100%;
+}
+
+.title__name svg {
+  width: 92%;
+  margin: 1% 4% 0;
+}
+
+.title__menu {
+  position: absolute;
+  top: 38%;
+  left: var(--left);
+  display: grid;
+  width: max-content;
+}
+
+.title__info {
+  margin: 0 0 0.6em 1.8em;
+  max-width: 13em;
+  color: #ffcb8b;
+  font-size: calc(var(--item) * 0.63);
+  line-height: 1.15;
+  text-shadow: 2px 2px #4e1b09;
+}
+
+.title__info:empty {
+  display: none;
+}
+
+.title__info strong {
+  display: block;
+  color: #fff1be;
+  font-weight: normal;
+}
+
+.title__button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  font-size: var(--item);
+  height: 1.54em;
+  padding-left: 1.14em;
+  outline: none;
+}
+
+.title__button .metal {
+  height: 1em;
+  filter: drop-shadow(0 2px 1px #000);
+}
+
+.title__button[data-focused='true'] .metal {
+  filter: brightness(1.38) hue-rotate(15deg) drop-shadow(0 0 0.14em #ec570565);
+}
+
+.title__button:active .metal {
+  transform: translateY(0.04em);
+}
+
+/* Wspólne okno pauzy i opcji zachowuje w grze oryginalną paletę. */
+.game[data-phase='title'] .shade--pause {
+  --menu-pixel: min(0.45vw, 0.72vh, max(2px, var(--px)));
+}
+
+.game[data-phase='title'] .window--pause {
+  --px: var(--menu-pixel);
+  font-size: calc(var(--px) * 8);
+}
+
+.game[data-phase='title'] .window--pause :is(.window__frame, .window__header, .window__footer, .slider > span:first-child, .slider > output) {
+  filter: sepia(1) saturate(2.4) hue-rotate(-19deg);
+}
+
+.title__arrow {
+  --px: 0.028em;
+  position: absolute;
+  left: 0.08em;
+  top: 50%;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 0 0.1em #ff590875);
+}
+
+.game[data-phase='title'],
+.game[data-phase='title'] * {
+  cursor: none;
+}
+
+.stone-cursor {
+  z-index: 1;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: clamp(36px, 5vh, 56px);
+  pointer-events: none;
+  filter: drop-shadow(1px 2px 1px #000);
+}
+
+.stone-cursor__eyes {
+  opacity: 0;
+  filter: drop-shadow(0 0 1px #ff4700) drop-shadow(0 0 2px #ff5e00);
+  animation: eyes 6.7s ease-in-out infinite;
+}
+
+@keyframes eyes {
+  0%, 25%, 46%, 72%, 84%, 100% { opacity: 0; }
+  32%, 39%, 78% { opacity: 1; }
+  36% { opacity: 0.6; }
+}
+
+.title[data-falling='true'] .title__backdrop {
+  animation: title-fade 0.42s ease-out 0.3s forwards;
+}
+
+.title[data-falling='true'] .title__backdrop img {
+  animation: title-fade 0.32s ease-in forwards;
+}
+
+.title[data-falling='true'] .title__name {
+  animation: title-quake 0.16s steps(2) 7, title-away 0.55s ease-in 1.12s forwards;
+}
+
+@keyframes title-quake {
+  35% { transform: translate(1%, 2%); }
+  70% { transform: translate(-1%, -2%); }
+}
+
+@keyframes title-away {
+  to { transform: translateY(-55vh); }
+}
+
+@keyframes title-fade {
+  to { opacity: 0; }
+}
+
+@media (max-aspect-ratio: 5/4) {
+  .title {
+    --logo: min(56vw, 41vh);
+    --item: min(7.5vw, 6vh);
+    --left: 7vw;
+  }
+
+  .title__name { top: 5%; }
+
+  .title__backdrop img {
+    width: min(134vw, 134vh);
+    height: auto;
+    top: 22%;
+  }
+
+  .title__menu { top: 55%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stone-cursor__eyes {
+    animation: none;
+  }
+
+  .title[data-falling='true'] .title__name {
+    visibility: hidden;
+    animation: none;
+  }
+
+  .title[data-falling='true'] .title__backdrop {
+    animation-delay: 2.8s;
+  }
+}
