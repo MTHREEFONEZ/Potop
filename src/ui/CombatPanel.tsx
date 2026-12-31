@@ -1,13 +1,13 @@
 import { useCallback, type ReactNode } from 'react'
-import { DODGE_KEYS, FENCER_DIE, MONSTERS } from '../game/config.ts'
-import { bestWeapon, currentPlayer, currentTile, damageOf, fearPenalty, isFencing, isScare, weaponBonus } from '../game/reducer.ts'
-import type { GameState, MonsterKind } from '../game/types.ts'
+import { DODGE_KEYS, FENCER_DIE, MONSTERS, SPELL_ACCURACY, SPELLS } from '../game/config.ts'
+import { bestWeapon, currentPlayer, currentTile, damageOf, fearPenalty, isFencing, isScare, isSpell, weaponBonus } from '../game/reducer.ts'
+import type { GameState, MonsterKind, SpellKind } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { drawDie, drawFrame, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
+import { drawDie, drawFrame, drawItemIcon, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { damageText, MONSTER_TEXT, STRIKE_NAMES } from './text.ts'
+import { damageText, ITEM_NAMES, MONSTER_TEXT, STRIKE_NAMES } from './text.ts'
 
 const DIE = 34
 const KEY = 26
@@ -97,14 +97,44 @@ function describe(state: GameState, kind: MonsterKind): View {
       const { face, extra } = phase
       const damage = damageOf(player, phase)
       const dice = extra === null ? `Kostka ${face}` : `Kostki ${face} + ${extra}`
+      const stunned = damage > 0 && player.items.some(isSpell)
       const sum = extras ? `${dice}${penalty > 0 ? ` − strach ${penalty}` : ''}${bonus > 0 ? ` + broń ${bonus}` : ''}. ` : ''
       return {
         symbol: <Die owner="player" face={phase.face} />,
         title: damage > 0 ? `Zadajesz ${damageText(damage)}!` : 'Pudło ze strachu!',
-        detail: sum + (currentTile(state).monster?.hp === 0 ? foe.dead : `Teraz kolej ${foe.of}.`),
+        detail: sum + (currentTile(state).monster?.hp === 0 ? foe.dead : stunned ? 'Cios ogłusza potwora!' : `Teraz kolej ${foe.of}.`),
         tone: damage > 0 ? 'good' : 'bad',
       }
     }
+    case 'stunned': {
+      const spell = phase.spell ?? player.items.find(isSpell)!
+      const symbol = <SpellIcon spell={spell} />
+      if (phase.spell && phase.score !== null) {
+        return { symbol, title: `Za mało: ${Math.floor(phase.score * 100)}%`, detail: `Znak musi się zgadzać w ${SPELL_ACCURACY * 100}%. Spróbuj jeszcze raz!`, tone: 'bad' }
+      }
+      if (phase.spell) return { symbol, title: 'Narysuj znak!', detail: 'Przytrzymaj przycisk myszy i jedź po śladzie od S do K.', tone: 'plain' }
+      return {
+        symbol,
+        title: 'Potwór jest ogłuszony!',
+        detail: (
+          <>
+            <kbd>E</kbd> {ITEM_NAMES[spell].take} (−{SPELLS[spell].damage})
+            <br />
+            <kbd>T</kbd> nie rzucaj
+          </>
+        ),
+        tone: 'good',
+      }
+    }
+    case 'spellCast':
+      return { symbol: <SpellIcon spell={phase.spell} />, title: 'Znak płonie!', detail: 'Pergamin obraca się w popiół.', tone: 'good' }
+    case 'spellHit':
+      return {
+        symbol: <SpellIcon spell={phase.spell} />,
+        title: `Zadajesz ${damageText(SPELLS[phase.spell].damage)}!`,
+        detail: `${ITEM_NAMES[phase.spell].name}. ${currentTile(state).monster?.hp === 0 ? foe.dead : `Teraz kolej ${foe.of}.`}`,
+        tone: 'good',
+      }
     case 'foeRolling':
       return { symbol: <Die owner={kind} face={phase.face} rolling />, title: `Atak ${foe.of}`, detail: foe.rolls, tone: 'plain' }
     case 'foeStrike':
@@ -121,13 +151,15 @@ function describe(state: GameState, kind: MonsterKind): View {
 interface Props {
   state: GameState
   onRoll: () => void
+  /** Gracz sięga po zaklęcie, gdy potwór jest ogłuszony. */
+  onCast: () => void
 }
 
 /**
  * Panel walki. Nagłówek, treść i pasek czasu mają stałe miejsce i wymiary, więc
  * między unikami, rzutami i wynikami nic w nim nie skacze.
  */
-export function CombatPanel({ state, onRoll }: Props) {
+export function CombatPanel({ state, onRoll, onCast }: Props) {
   const { phase, phaseId } = state
   // Podczas uników przed zjawą na płytce nie ma potwora.
   const { monster } = currentTile(state)
@@ -136,7 +168,8 @@ export function CombatPanel({ state, onRoll }: Props) {
   const kind = monster?.kind ?? 'rat'
   const view = dodging ? describeDodge(phase) : describe(state, kind)
   const waiting = phase.name === 'playerRoll'
-  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : 0
+  const click = waiting ? onRoll : phase.name === 'stunned' && !phase.spell ? onCast : undefined
+  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : 0
   // Miejsce na drugą kostkę czeka przez całą walkę, więc tekst nigdy się nie przesuwa.
   const fencing = !haunted && isFencing(currentPlayer(state))
   const rolled = phase.name === 'playerRolling' || phase.name === 'playerStrike' || phase.name === 'playerHit' ? phase.extra : null
@@ -145,10 +178,10 @@ export function CombatPanel({ state, onRoll }: Props) {
     <div
       role="dialog"
       aria-labelledby="walka-tytul"
-      className={waiting ? 'window window--combat window--click' : 'window window--combat'}
+      className={click ? 'window window--combat window--click' : 'window window--combat'}
       data-testid="panel-walki"
       data-foe={haunted ? phase.by : kind}
-      onClick={waiting ? onRoll : undefined}
+      onClick={click}
     >
       <PixelCanvas width={212} height={64} draw={panelFrame} className="window__frame" />
       <header className="window__header" data-testid="walka-naglowek">
@@ -181,13 +214,16 @@ export function CombatPanel({ state, onRoll }: Props) {
         )}
       </div>
       <footer className="window__footer timer" data-testid="walka-stopka">
-        {phase.name === 'dodge' && (
+        {(phase.name === 'dodge' || phase.name === 'stunned') && (
           <div key={phaseId} className="timer__bar" style={{ animationDuration: `${phase.ms}ms` }} />
         )}
       </footer>
     </div>
   )
 }
+
+const SPELL_PAINT: Record<SpellKind, (buffer: PixelBuffer) => void> = { pain: drawItemIcon('pain') }
+const SpellIcon = ({ spell }: { spell: SpellKind }) => <PixelCanvas width={DIE} height={DIE} draw={SPELL_PAINT[spell]} label={ITEM_NAMES[spell].name} />
 
 const KEY_COLORS: Record<KeyState, Color> = { idle: C.greyDark, wanted: C.yellow, held: C.greenLight, failed: C.red }
 

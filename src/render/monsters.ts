@@ -1,5 +1,5 @@
 import type { MonsterKind } from '../game/types.ts'
-import { battleAxe, broadsword, dagger, keyRing } from './armory.ts'
+import { battleAxe, broadsword, dagger, HELD, keyRing } from './armory.ts'
 import { add, between, dye, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import type { Surface } from './spray.ts'
 
@@ -15,6 +15,8 @@ export interface MonsterPose {
   swipe?: number
   /** Martwy: oczy zgasły. */
   dead?: boolean
+  /** 0–1: ogłuszony kręci głową i skacze z nogi na nogę. */
+  dizzy?: number
 }
 
 interface MonsterModel {
@@ -22,6 +24,10 @@ interface MonsterModel {
   unit: number
   /** Wysokość środka ciała w płytkach – stąd lecą odłamki. */
   middle: number
+  /** Wysokość czubka głowy w jednostkach modelu: nad nim krążą gwiazdki ogłuszonego. */
+  crown: number
+  /** Z krwi i kości: po ciosie tryska krew, a nie odłamki. */
+  flesh?: boolean
   build: (m: Model, pose: Required<MonsterPose>) => void
   /** Same oczy, gdy potwór czai się w ciemności. */
   eyes: (m: Model) => void
@@ -31,13 +37,13 @@ const model = new Model()
 
 export function drawMonster(target: Surface, lens: Lens, placement: Omit<Placement, 'unit'> & { size?: number }, kind: MonsterKind, pose: MonsterPose, options: RenderOptions = {}, eyesOnly = false): void {
   const { unit, build, eyes } = MONSTERS[kind]
-  const { swipe = 0, dead = false, jaw } = pose
+  const { swipe = 0, dead = false, jaw, dizzy = 0 } = pose
   const place = { ...placement, unit: unit * (placement.size ?? 1) }
   const depth = Math.max(0.05, (place.x - lens.x) * lens.fx + (place.y - lens.y) * lens.fy)
   model.begin(dead ? 0 : pose.time, (lens.focal / depth) * place.unit)
   // Oddech i kołysanie przeskakują z klatki na klatkę, jak w filmie rysunkowym.
   if (eyesOnly) eyes(model)
-  else build(model, { jaw, swipe, dead, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
+  else build(model, { jaw, swipe, dead, dizzy: dead ? 0 : dizzy, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
   model.paint(target, lens, place, { fringe: eyesOnly ? undefined : FRINGE, ...options })
 }
 
@@ -69,6 +75,12 @@ function gripAt(swipe: number, [rest, high, low]: readonly [Grip, Grip, Grip]): 
   const [from, to, t] = swipe < 0.5 ? [rest, high, swipe * 2] : [high, low, swipe * 2 - 1]
   return [between(from[0], to[0], t), between(from[1], to[1], t)]
 }
+/** Rytm skakania ogłuszonego potwora: od −1 (stoi na lewej nodze) do 1 (na prawej). */
+export const hopAt = (time: number): number => Math.sin(time * 6.4)
+/** O ile jednostek ogłuszony podnosi stopę po stronie `side`. */
+const footLift = (side: number, dizzy: number, time: number): number => Math.max(0, -side * hopAt(time)) * dizzy * 5
+/** Głowa ogłuszonego zatacza kółka; `rest` to jej zwykłe ustawienie. */
+const reeling = ([pitch, yaw, roll]: Vec, dizzy: number, time: number): Vec => [pitch + Math.sin(time * 5) * 0.2 * dizzy, yaw, roll + Math.cos(time * 5) * 0.34 * dizzy]
 /** Pochylenie tułowia: przy zamachu do tyłu, przy ciosie do przodu. */
 const leanOf = (swipe: number): number => (swipe < 0.5 ? -0.24 * swipe : mix(-0.12, 0.34, swipe * 2 - 1))
 
@@ -130,15 +142,16 @@ function boneArm(m: Model, side: number, shoulder: Vec, hand: Vec, long = 11): v
   m.tube([elbow, hand], [1.4, 1.2], BONE, { sides: 5 })
 }
 
-function boneLegs(m: Model, stride = 0): void {
+function boneLegs(m: Model, stride: number, dizzy: number, time: number): void {
   for (const side of SIDES) {
     const hip: Vec = [side * 4.4, 31, 0]
-    const foot: Vec = [side * 7, 3, side * stride]
+    const lift = footLift(side, dizzy, time)
+    const foot: Vec = [side * 7, 3 + lift, side * stride]
     const knee = jointOf(hip, foot, 14.6, 14.4, [side * 0.5, 0, 1])
     m.tube([hip, knee], [2, 1.6], BONE, { sides: 5 })
     m.ball(knee, [2.5, 2.4, 2.4], BONE, 6)
     m.tube([knee, foot], [1.7, 1.4], BONE, { sides: 5 })
-    m.within([foot[0], 0, foot[2]], [0, side * 0.3, 0], () => {
+    m.within([foot[0], lift, foot[2]], [0, side * 0.3, 0], () => {
       m.merged(() => {
         m.tube([[0, 2.2, -2.4], [0, 1.8, 4]], [[2, 1.6], [2.6, 1.3]], BONE, { sides: 5 })
         for (const x of [-1.7, 0, 1.7]) m.tube([[x, 1.3, 3.6], [x * 1.3, 0.9, 8]], [1, 0.6], BONE, { sides: 4 })
@@ -177,7 +190,7 @@ const KEEPER_GRIPS: readonly [Grip, Grip, Grip] = [
 const KEEPER_HEAD: Vec = [0, 61.5, 2]
 
 /** Szkielet klucznik: ciemna szata z kapturem i ciężki pęk kluczy na żelaznym kółku. */
-function buildKeeper(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>): void {
+function buildKeeper(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
   const sway = Math.sin(time * 1.8)
   // Szata rozszerza się ku ziemi i kończy strzępami.
   m.loft([
@@ -196,7 +209,7 @@ function buildKeeper(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>
     }
     m.loft([{ y: 34, rx: 10.8, rz: 8.8 }, { y: 36.6, rx: 10.7, rz: 8.7 }], 10, GOLD)
 
-    m.within(KEEPER_HEAD, [0, 0, dead ? 0.2 : sway * 0.03], () => skull(m, jaw, dead, GOLD_EYES))
+    m.within(KEEPER_HEAD, reeling([0, 0, dead ? 0.2 : sway * 0.03], dizzy, time), () => skull(m, jaw, dead, GOLD_EYES))
     // Kaptur: z przodu otwarty, w środku czarny.
     const hood: readonly Ring[] = [
       { y: 53, rx: 9.4, rz: 8 },
@@ -251,9 +264,9 @@ const SWORD_GRIPS: readonly [Grip, Grip, Grip] = [
 const SWORDSMAN_HEAD: Vec = [0, 62, 1.4]
 
 /** Szkielet z mieczem: zardzewiały hełm, strzęp płaszcza i okrągła tarcza. */
-function buildSwordsman(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>): void {
+function buildSwordsman(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
   const sway = Math.sin(time * 2.2)
-  boneLegs(m, 1.6)
+  boneLegs(m, 1.6, dizzy, time)
   m.bent([0, 32, 0], [leanOf(swipe), -0.18 + 0.4 * swipe, sway * 0.02], () => {
     // Podarty płaszcz na plecach.
     const drift = sway * 1.4
@@ -267,7 +280,7 @@ function buildSwordsman(m: Model, { jaw, swipe, dead, time }: Required<MonsterPo
     m.loft([{ y: 32.6, rx: 7.8, rz: 5.8 }, { y: 35.6, rx: 7.6, rz: 5.6 }], 8, HIDE)
     m.box([0, 34, 5.6], [3.6, 3.6, 1.6], GOLD)
 
-    m.within(SWORDSMAN_HEAD, [0, 0.12, dead ? 0.24 : sway * 0.03], () => {
+    m.within(SWORDSMAN_HEAD, reeling([0, 0.12, dead ? 0.24 : sway * 0.03], dizzy, time), () => {
       skull(m, jaw, dead, COLD_EYES)
       m.loft([{ y: 3.4, rx: 8.6, rz: 9 }, { y: 7.6, rx: 8.2, rz: 8.6, z: -0.4 }, { y: 11.6, rx: 5.4, rz: 5.8, z: -0.6 }, { y: 14.6, rx: 1, rz: 1, z: -0.8 }], 8, RUST)
       m.loft([{ y: 2.4, rx: 9.2, rz: 9.6 }, { y: 4.4, rx: 9.2, rz: 9.6 }], 8, IRON)
@@ -307,9 +320,9 @@ const AXE_GRIPS: readonly [Grip, Grip, Grip] = [
 const AXEMAN_HEAD: Vec = [0, 63.5, 3]
 
 /** Topornik: najcięższy ze szkieletów, w rogatym hełmie i futrze, z toporem na długim drzewcu. */
-function buildAxeman(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>): void {
+function buildAxeman(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
   const sway = Math.sin(time * 1.6)
-  boneLegs(m, -1.6)
+  boneLegs(m, -1.6, dizzy, time)
   // Skórzany fartuch.
   for (const way of [1, -1]) {
     m.ribbon([[-7, 35, way * 5.6], [-8.6 + sway * 0.6, 16, way * 8.4]], [[0, 35, way * 6.6], [0.4 + sway * 0.6, 13, way * 9.6]], HIDE)
@@ -323,7 +336,7 @@ function buildAxeman(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>
     m.loft([{ y: 32.4, rx: 9, rz: 7 }, { y: 36.4, rx: 8.8, rz: 6.8 }], 10, HIDE)
     m.ball([0, 34.4, 7], [2.8, 2.8, 1.4], GOLD, 6)
 
-    m.within(AXEMAN_HEAD, [0.06, -0.14, dead ? 0.24 : sway * 0.03], () => {
+    m.within(AXEMAN_HEAD, reeling([0.06, -0.14, dead ? 0.24 : sway * 0.03], dizzy, time), () => {
       skull(m, jaw, dead, RED_EYES)
       m.loft([{ y: 3.2, rx: 9, rz: 9.4 }, { y: 8, rx: 8.4, rz: 8.8, z: -0.4 }, { y: 12.4, rx: 5, rz: 5.4, z: -0.6 }, { y: 14.4, rx: 1.2, rz: 1.2, z: -0.8 }], 8, IRON)
       m.loft([{ y: 2.4, rx: 9.6, rz: 10 }, { y: 4.8, rx: 9.5, rz: 9.9 }], 8, RUST)
@@ -385,7 +398,7 @@ function ratEyes(m: Model): void {
 }
 
 /** Zgarbiony szczur na dwóch łapach, w każdej dłoni ma sztylet. */
-function buildRat(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>): void {
+function buildRat(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
   const breath = Math.sin(time * 5) * 0.6
   const whip = Math.sin(time * 4)
   // Łysy ogon wije się za plecami.
@@ -400,7 +413,7 @@ function buildRat(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>): 
       m.ball([side * 9, 12, -1], [6, 8, 8], COAT, 6)
       m.tube([[side * 10, 9, 4], [side * 10, 3, -1]], [3.4, 2.4], COAT, { sides: 5 })
     })
-    m.within([side * 10, 0, -1], [0, side * 0.3, 0], () => {
+    m.within([side * 10, footLift(side, dizzy, time), -1], [0, side * 0.3, 0], () => {
       m.merged(() => {
         m.tube([[0, 1.8, -2], [0, 1.6, 7]], [[2.2, 1.7], [3.2, 1.3]], RAW, { sides: 5 })
         for (const x of [-2.4, 0, 2.4]) m.tube([[x, 1.5, 6], [x * 1.3, 1.2, 10.4]], [1.2, 0.9], RAW, { sides: 4 })
@@ -427,7 +440,7 @@ function buildRat(m: Model, { jaw, swipe, dead, time }: Required<MonsterPose>): 
     m.loft([{ y: 11.6, rx: 12.6, rz: 11.8, z: -3 }, { y: 14.6, rx: 13, rz: 12, z: -2.8 }], 10, HIDE)
     m.box([0, 13.2, 9.2], [4, 3.6, 1.6], GOLD)
 
-    m.within(add(RAT_HEAD, [0, breath * 0.6, 0]), [0.24 - jaw * 0.16, whip * 0.05, dead ? 0.3 : 0], () => ratHead(m, jaw, dead))
+    m.within(add(RAT_HEAD, [0, breath * 0.6, 0]), reeling([0.24 - jaw * 0.16, whip * 0.05, dead ? 0.3 : 0], dizzy, time), () => ratHead(m, jaw, dead))
 
     const arms = (side: 1 | -1, [hand, up]: Grip) => {
       const shoulder: Vec = [side * 10, 34, 4]
@@ -486,12 +499,140 @@ function ratHead(m: Model, jaw: number, dead: boolean): void {
   if (!dead) ratEyes(m)
 }
 
+// ---------- Młody bies ----------
+
+const FUR = dye('#7d5a48', '#4b3230', '#251a20')
+const SHAG = dye('#5c4238', '#33232a', '#191218')
+const SKIN = dye('#b5654c', '#7c3b35', '#43202a')
+const SNOUT = dye('#d39a86', '#96594f', '#542f35')
+const HOOF = dye('#6d6270', '#3a333f', '#1d1922')
+
+const BIES_HEAD: Vec = [0, 41, 19]
+/** O tyle bies pochyla łeb, jak byk przed szarżą. */
+const BIES_BOW = 0.3
+/** Prawa łapa: wisi tuż nad ziemią, idzie nad łeb i spada na gracza. */
+const BIES_PAW: readonly [Vec, Vec, Vec] = [[21, 11, 19], [21, 60, 12], [-2, 27, 36]]
+/** Grzbiet od zadu do karku: bies jest zgarbiony i pochylony do przodu. */
+const BIES_SPINE: readonly Vec[] = [[0, 21, -16], [0, 33, -14], [0, 45, -7], [0, 46, 3], [0, 41, 12]]
+const BIES_GIRTH = [8, 12.6, 16.4, 15, 8.8] as const
+const biesEye = (side: number, out: number): Vec => [side * (6.2 + out * 0.5), 3.4 + out * 0.2, 6.6 + out]
+
+function biesEyes(m: Model): void {
+  for (const side of SIDES) {
+    m.ball(biesEye(side, 0.6), [2.2, 1.7, 1.6], RED_EYES[0], 6)
+    m.ball(biesEye(side, 1.8), [1.1, 1, 0.9], RED_EYES[1], 5)
+  }
+}
+
+/** Młody bies: byczy łeb, rogi i kudłaty garb. Na wpół stoi, a na wpół chodzi na czworaka. */
+function buildBies(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+  const breath = Math.sin(time * 3.4) * 0.7
+  const whip = Math.sin(time * 2.6)
+  // Cienki ogon z kitą.
+  m.tube([[0, 22, -22], [9, 21, -27], [19, 26 + whip, -27], [25 + whip * 2, 35, -26]], [1.7, 1.4, 1.2, 1], SKIN, { sides: 5 })
+  m.tube([[25 + whip * 2, 34, -26], [27 + whip * 3, 40, -26], [26 + whip * 4, 46, -26]], [1.4, 3, 0.2], SHAG, { sides: 5 })
+  // Zgięte tylne nogi z kopytami.
+  for (const side of SIDES) {
+    const lift = footLift(side, dizzy, time)
+    const hip: Vec = [side * 8, 21, -13]
+    const hock: Vec = [side * 14, 4 + lift, -7]
+    const knee = jointOf(hip, hock, 12, 11.6, [side * 0.7, 0, 1])
+    m.merged(() => {
+      m.ball(hip, [7, 8, 8], FUR, 7)
+      m.tube([hip, knee], [7, 5.4], FUR, { sides: 7 })
+      m.tube([knee, hock], [5.2, 3], FUR, { sides: 6 })
+    })
+    m.tube([add(hock, [0, 3, 0]), add(hock, [side, -1.6, 1])], [4.6, 3.6], SHAG, { sides: 6 })
+    m.loft([{ y: lift, rx: 4.4, rz: 5.2, x: side * 14.6, z: -5 }, { y: 4 + lift, rx: 3.2, rz: 3.6, x: side * 14.4, z: -6 }], 6, HOOF)
+  }
+
+  m.bent([0, 18, -12], [leanOf(swipe) * 0.9, 0, whip * 0.012], () => {
+    m.tube(BIES_SPINE, BIES_GIRTH.map((girth) => girth + breath * 0.6), FUR, { sides: 9 })
+    // Goła, szeroka pierś pod kudłami.
+    m.loft([{ y: 20, rx: 8, rz: 6, z: -2 }, { y: 29, rx: 11.6, rz: 8, z: 3 + breath * 0.5 }, { y: 37, rx: 11, rz: 7, z: 8 }], 8, SKIN)
+    // Kudły sterczą rzędami od zadu po kark, a na bokach opadają.
+    for (const [row, [, y, z]] of BIES_SPINE.entries()) {
+      const girth = BIES_GIRTH[row]
+      for (const turn of [-1.5, -1, -0.5, 0, 0.5, 1, 1.5]) {
+        const out = (far: number, down: number): Vec => [Math.sin(turn) * girth * far, y + Math.cos(turn) * girth * far * 0.96 - down, z - far * 3]
+        const long = 1.6 + ((row * 3 + Math.round(turn * 2) + 9) % 3) * 0.16
+        m.tube([out(0.84, 0), out(1.16, 0.4), out(long, 3 + Math.abs(turn) * 3)], [4.8, 3.8, 0.3], (row + Math.round(turn * 2)) % 2 ? SHAG : FUR, { sides: 4 })
+      }
+    }
+
+    // Lewa łapa opiera się knykciami o ziemię, prawa bije.
+    const [from, to, t] = swipe < 0.5 ? [BIES_PAW[0], BIES_PAW[1], swipe * 2] : [BIES_PAW[1], BIES_PAW[2], swipe * 2 - 1]
+    biesArm(m, -1, [-21, 4.6 + footLift(-1, dizzy, time), 19], 0)
+    biesArm(m, 1, add(between(from, to, t), [0, breath + footLift(1, dizzy, time), 0]), arc(swipe) + swipe)
+    // Zwój z zaklęciem przywiązany do ramienia.
+    m.within([-20.6, 31, 9.6], [0, 0.3, 1.2], () => HELD.pain(m))
+
+    m.within(add(BIES_HEAD, [0, breath * 0.6, 0]), reeling([BIES_BOW - jaw * 0.18, whip * 0.05, dead ? 0.3 : 0], dizzy, time), () => biesHead(m, jaw, dead, breath))
+  })
+}
+
+/** Gruba łapa z pazurami; `open` rozcapierza palce. */
+function biesArm(m: Model, side: 1 | -1, hand: Vec, open: number): void {
+  const shoulder: Vec = [side * 14, 38, 5]
+  const elbow = jointOf(shoulder, hand, 18, 17, [side, 0, -0.5])
+  m.merged(() => {
+    m.ball(shoulder, [8, 8, 8], FUR, 7)
+    m.tube([shoulder, elbow], [7, 4.8], FUR, { sides: 7 })
+  })
+  m.tube([elbow, between(elbow, hand, 0.45), hand], [4.6, 5.4, 3.8], SKIN, { sides: 7 })
+  // Kudły na łokciu.
+  for (const x of [-2.4, 2.4]) m.tube([add(elbow, [x, 2, 1]), add(elbow, [x * 1.6 + side * 2, -6, -3])], [3.2, 0.2], SHAG, { sides: 4 })
+  m.ball(hand, [5, 4.4, 4.8], SKIN, 7)
+  for (const x of [-3.6, -1.2, 1.2, 3.6]) {
+    const knuckle = add(hand, [x * (1 + open * 0.3), 0.6 + open * 2, 4.2])
+    const tip = add(knuckle, [x * 0.2, -2.6 + open * 2, 2.6 + open * 1.4])
+    m.tube([add(hand, [x * 0.8, 0.6, 1]), knuckle, tip], [1.8, 1.7, 1.3], SKIN, { sides: 5 })
+    m.tube([tip, add(tip, [0, -1.8, 2.2])], [1.1, 0.2], HORN, { sides: 4 })
+  }
+}
+
+/** Byczy łeb: szerokie czoło, długi pysk z kółkiem w nozdrzach i rogi. */
+function biesHead(m: Model, jaw: number, dead: boolean, breath: number): void {
+  // Żuchwa z krzywymi kłami.
+  m.within([0, -5, 3], [0.06 + jaw * 0.5, 0, 0], () => {
+    m.along([0, 0, 0], [0, 0, 1], [0, 1, 0], () => m.loft([{ y: -2, rx: 6, rz: 2.8, z: -1.6 }, { y: 8, rx: 4.8, rz: 2.2, z: -1.8 }, { y: 14, rx: 3.6, rz: 1.6, z: -1.6 }], 7, FUR))
+    m.ribbon([[-3.6, 0.7, 1], [-3, 0.6, 9], [-1.6, 0.5, 13]], [[3.6, 0.7, 1], [3, 0.6, 9], [1.6, 0.5, 13]], TONGUE)
+    for (const side of SIDES) m.tube([[side * 3.6, 0, 11], [side * 4.6, 5, 12]], [1.2, 0.2], TOOTH, { sides: 4 })
+  })
+  m.loft([{ y: -7, rx: 4.6, rz: 6, z: 7 }, { y: -2, rx: 5.6, rz: 7, z: 7 }], 6, HOLLOW)
+  m.along([0, 0, 0], [0, 0, 1], [0, 1, 0], () => {
+    m.loft([
+      { y: -7, rx: 7, rz: 6.6, z: 1 },
+      { y: 0, rx: 9.4, rz: 8, z: 1.4 },
+      { y: 6, rx: 8, rz: 6.6, z: 0 },
+      { y: 12, rx: 5.6, rz: 4.8, z: -1.6 },
+    ], 9, FUR)
+    m.loft([{ y: 11, rx: 5.6, rz: 4.7, z: -1.7 }, { y: 16, rx: 6.8, rz: 4.8, z: -2.4 }, { y: 19, rx: 5, rz: 3.4, z: -2.6 }], 8, SNOUT)
+  })
+  for (const side of SIDES) {
+    // Nozdrza rozszerzają się z oddechem.
+    m.ball([side * 3, -1.6, 18.4], [1.5 + breath * 0.3, 1.5, 1], PIT, 6)
+    // Uszy odstają pod rogami.
+    m.tube([[side * 8, 3.4, -1], [side * 13.6, 2, -1], [side * 18, -1.4, 0]], [[1.6, 1.2], [3, 1.2], [0.3, 0.3]], SHAG, { sides: 5 })
+    m.ball([side * 8, 7, -1], [3.2, 3, 3.2], SHAG, 6)
+    m.tube([[side * 8, 7, -1], [side * 14.4, 9, 0.6], [side * 18.6, 14.6, 3.4], [side * 17.4, 22, 6.6]], [3, 2.7, 1.9, 0.2], HORN, { sides: 6 })
+    if (dead) m.tube([biesEye(side, 0.4), add(biesEye(side, 0.6), [side * 2.2, 0.8, -1.6])], [0.8], HOLLOW, { sides: 4 })
+    else m.ball(biesEye(side, 0), [2.9, 2.3, 1.9], HOLLOW, 6)
+    m.tube([[side * 9.4, 7.4, 3], [side * 2.4, 4.6, 9.6]], [[1.9, 1.6], [1.4, 1.3]], SHAG, { sides: 4 })
+  }
+  // Żelazne kółko w nosie i zmierzwiona grzywka między rogami.
+  m.tube([[-1.8, -3.4, 18.6], [-2.4, -6, 19.6], [0, -7.8, 20], [2.4, -6, 19.6], [1.8, -3.4, 18.6]], [0.7], GOLD, { sides: 4 })
+  for (const [x, long] of [[-4, 4], [-1.4, 6], [1.6, 5], [4.2, 3.6]]) m.tube([[x, 9, 0], [x * 1.1, 9.6, 5], [x * 1.2, 9.4 - long, 8.4]], [2.8, 2.2, 0.2], SHAG, { sides: 4 })
+  if (!dead) biesEyes(m)
+}
+
 /** Oczy szkieletu w ciemności, na wysokości jego głowy. */
 const lurking = (head: Vec, eyes: Glare) => (m: Model) => m.within(head, [0, 0, 0], () => skullEyes(m, eyes))
 
 export const MONSTERS: Record<MonsterKind, MonsterModel> = {
-  rat: { unit: 0.005, middle: 0.12, build: buildRat, eyes: (m) => m.within(RAT_HEAD, [0.2, 0, 0], () => ratEyes(m)) },
-  keeper: { unit: 0.0054, middle: 0.2, build: buildKeeper, eyes: lurking(KEEPER_HEAD, GOLD_EYES) },
-  swordsman: { unit: 0.0054, middle: 0.2, build: buildSwordsman, eyes: lurking(SWORDSMAN_HEAD, COLD_EYES) },
-  axeman: { unit: 0.0057, middle: 0.22, build: buildAxeman, eyes: lurking(AXEMAN_HEAD, RED_EYES) },
+  rat: { unit: 0.005, middle: 0.12, crown: 60, flesh: true, build: buildRat, eyes: (m) => m.within(RAT_HEAD, [0.2, 0, 0], () => ratEyes(m)) },
+  keeper: { unit: 0.0054, middle: 0.2, crown: 80, build: buildKeeper, eyes: lurking(KEEPER_HEAD, GOLD_EYES) },
+  swordsman: { unit: 0.0054, middle: 0.2, crown: 79, build: buildSwordsman, eyes: lurking(SWORDSMAN_HEAD, COLD_EYES) },
+  axeman: { unit: 0.0057, middle: 0.22, crown: 82, build: buildAxeman, eyes: lurking(AXEMAN_HEAD, RED_EYES) },
+  bies: { unit: 0.0056, middle: 0.17, crown: 72, flesh: true, build: buildBies, eyes: (m) => m.within(BIES_HEAD, [BIES_BOW, 0, 0], () => biesEyes(m)) },
 }

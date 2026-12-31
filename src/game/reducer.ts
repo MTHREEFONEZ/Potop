@@ -22,6 +22,9 @@ import {
   SCARE_CHANCE,
   SCARE_DAMAGE,
   SCARE_TIME,
+  SPELL_ACCURACY,
+  SPELLS,
+  STUN_TIME,
   WEAPON_BONUS,
   WEAPON_SLOTS,
   WIND_CHANCE,
@@ -42,6 +45,7 @@ import {
   turnDir,
 } from './dungeon.ts'
 import { chance, pick, pickWeighted, randomInt } from './rng.ts'
+import { accuracyOf, type Point } from './spells.ts'
 import type {
   Action,
   Attacker,
@@ -58,6 +62,7 @@ import type {
   PlayerIndex,
   Prowl,
   ScareKind,
+  SpellKind,
   Tile,
   WeaponKind,
 } from './types.ts'
@@ -117,6 +122,8 @@ export const currentPlayer = (state: GameState): Player => state.players[state.c
 export const currentTile = (state: GameState): Tile => tileAt(state.tiles, currentPlayer(state).cell)!
 
 export const isWeapon = (item: ItemKind): item is WeaponKind => item in WEAPON_BONUS
+
+export const isSpell = (item: ItemKind | undefined): item is SpellKind => item !== undefined && item in SPELLS
 
 export const isScare = (attacker: Attacker): attacker is ScareKind => !(attacker in MONSTERS)
 
@@ -211,6 +218,7 @@ export function phaseDuration(phase: Phase): number | null {
     case 'event':
       return phase.event === 'monster' ? DURATION.eventMonster : DURATION.eventChest
     case 'dodge':
+    case 'stunned':
     case 'scareWarning':
       return phase.ms
     case 'dodgeResult':
@@ -226,6 +234,10 @@ export function phaseDuration(phase: Phase): number | null {
     case 'playerHit':
     case 'foeHit':
       return DURATION.diceResult
+    case 'spellCast':
+      return DURATION.spellCast
+    case 'spellHit':
+      return DURATION.spellHit
     case 'foeDead':
       return DURATION.foeDead
     case 'retreat':
@@ -283,6 +295,9 @@ export function isCombat(phase: Phase): boolean {
     case 'playerRolling':
     case 'playerStrike':
     case 'playerHit':
+    case 'stunned':
+    case 'spellCast':
+    case 'spellHit':
     case 'foeRolling':
     case 'foeStrike':
     case 'foeHit':
@@ -487,6 +502,31 @@ function rollFoeDie(state: GameState): GameState {
   return go({ ...state, rng: roll.rng }, { name: 'foeRolling', face: roll.value })
 }
 
+/** Potwór bez życia pada i zostawia łup. */
+function slay(state: GameState): GameState {
+  const { monster, items } = currentTile(state)
+  const { kind } = monster!
+  return go(patchTile(state, { monster: null, items: [...items, MONSTERS[kind].drop] }), { name: 'foeDead', kind })
+}
+
+/** Gracz rozwija pergamin z plecaka. Czas ogłuszenia biegnie dalej, więc to wciąż ten sam etap. */
+function unrollSpell(state: GameState, slot: number): GameState {
+  const spell = currentPlayer(state).items[slot]
+  if (state.phase.name !== 'stunned' || state.phase.spell || !isSpell(spell)) return state
+  return { ...state, phase: { ...state.phase, spell, score: null } }
+}
+
+/** Dość dokładny znak zużywa zaklęcie. Nieudany można poprawiać, dopóki potwór jest ogłuszony. */
+function drawSpell(state: GameState, stroke: readonly Point[]): GameState {
+  const { phase } = state
+  if (phase.name !== 'stunned' || !phase.spell) return state
+  const { spell } = phase
+  const score = accuracyOf(spell, stroke)
+  if (score < SPELL_ACCURACY) return { ...state, phase: { ...phase, score } }
+  const { items } = currentPlayer(state)
+  return go(patchPlayer(state, { items: items.toSpliced(items.indexOf(spell), 1) }), { name: 'spellCast', spell })
+}
+
 function retreat(state: GameState): GameState {
   const { cell, dir } = currentPlayer(state)
   const path = pathToSafety(state.tiles, cell, turnDir(dir, 2))
@@ -566,7 +606,7 @@ function stow(state: GameState, item: ItemKind, slot: number): GameState {
   const { items } = currentTile(state)
   const player = currentPlayer(state)
   const cleared = patchTile(state, { items: items.toSpliced(items.indexOf(item), 1) })
-  if (!isWeapon(item)) return notify(go(patchPlayer(cleared, { items: [...player.items, item] }), { name: 'explore' }), 'pickedKey')
+  if (!isWeapon(item)) return notify(go(patchPlayer(cleared, { items: [...player.items, item] }), { name: 'explore' }), isSpell(item) ? 'pickedSpell' : 'pickedKey')
   const armed = { ...player, weapons: player.weapons.toSpliced(slot, 0, item) }
   const fencing = isFencing(armed)
   // Druga szabla zajmuje rękę, w której była świeca.
@@ -661,11 +701,21 @@ function finishPhase(state: GameState): GameState {
       return go(patchTile(state, { monster: { ...monster, hp } }), { ...phase, name: 'playerHit' })
     }
     case 'playerHit': {
-      const { monster, items } = currentTile(state)
-      if (monster!.hp > 0) return rollFoeDie(state)
-      const { drop } = MONSTERS[monster!.kind]
-      return go(patchTile(state, { monster: null, items: [...items, drop] }), { name: 'foeDead', kind: monster!.kind })
+      if (currentTile(state).monster!.hp === 0) return slay(state)
+      const player = currentPlayer(state)
+      // Celny cios ogłusza. Czekamy tylko na gracza, który ma czym to wykorzystać.
+      if (damageOf(player, phase) === 0 || !player.items.some(isSpell)) return rollFoeDie(state)
+      return go(state, { name: 'stunned', ms: STUN_TIME, spell: null, score: null })
     }
+    case 'stunned':
+      return rollFoeDie(state)
+    case 'spellCast': {
+      const monster = currentTile(state).monster!
+      const hp = Math.max(0, monster.hp - SPELLS[phase.spell].damage)
+      return go(patchTile(state, { monster: { ...monster, hp } }), { name: 'spellHit', spell: phase.spell })
+    }
+    case 'spellHit':
+      return currentTile(state).monster!.hp === 0 ? slay(state) : rollFoeDie(state)
     case 'foeRolling':
       return go(state, { name: 'foeStrike', face: phase.face })
     case 'foeStrike': {
@@ -770,6 +820,7 @@ export function reduce(state: GameState, action: Action): GameState {
         case 'castLight':
           return castLight(state)
         case 'useItem':
+          if (isSpell(currentPlayer(state).items[action.slot])) return notify(state, 'spellNeedsFoe')
           if (currentPlayer(state).items[action.slot] !== 'key') return state
           return currentTile(state).chest === 'closed' ? openChest(state) : notify(state, 'keyNeedsChest')
         case 'endTurn':
@@ -835,6 +886,23 @@ export function reduce(state: GameState, action: Action): GameState {
       const extra = pick(roll.rng, FENCER_DIE)
       return go({ ...state, rng: extra.rng }, { name: 'playerRolling', face: roll.value, extra: extra.value })
     }
+
+    case 'stunned':
+      switch (action.type) {
+        case 'interact':
+          return unrollSpell(state, currentPlayer(state).items.findIndex(isSpell))
+        case 'useItem':
+          return unrollSpell(state, action.slot)
+        case 'drawSpell':
+          return drawSpell(state, action.stroke)
+        case 'cancel':
+          return phase.spell ? { ...state, phase: { ...phase, spell: null, score: null } } : state
+        case 'endTurn':
+          // Gracz nie chce rzucać zaklęcia: potwór od razu oddaje cios.
+          return rollFoeDie(state)
+        default:
+          return state
+      }
 
     case 'downed':
     case 'rest':

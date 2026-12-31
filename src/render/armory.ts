@@ -1,4 +1,4 @@
-import type { WeaponKind } from '../game/types.ts'
+import type { SpellKind, WeaponKind } from '../game/types.ts'
 import { between, dye, flat, type Dye, type Model, type Vec } from './model.ts'
 import { pack } from './palette.ts'
 
@@ -68,8 +68,12 @@ export function keyRing(m: Model): void {
 
 // ---------- Broń i klucz z bliska: w dłoni gracza, na podłodze i w locie ----------
 
+const PAPER = dye('#ecd3a0', '#b98f5c', '#6d4a30')
+const RIBBON = dye('#d9434d', '#96202f', '#4f101f')
 const EDGE = dye('#ffffff', '#d5e2ea', '#8b9db0')
 const WORN = dye('#d9cbb4', '#a08f7c', '#5f4f48')
+
+const PAIN: Dye = { tones: ['#96202f', '#d9434d', '#ff6a55', '#ffb0a0'].map(pack), glows: true }
 
 /** Głownia o przekroju rombu: grań pośrodku dzieli ją na jasną i ciemną płaszczyznę. Każdy przekrój to [y, pół szerokości, pół grubości]. */
 function taper(m: Model, cuts: readonly Vec[], material: Dye): void {
@@ -90,7 +94,7 @@ function handle(m: Model, from: number, to: number, radius: number, material: Dy
 }
 
 /** Rzeczy w skali dłoni; punkt (0, 0, 0) to miejsce, w którym trzyma je pięść. */
-export const HELD: Record<WeaponKind | 'knife' | 'key', (m: Model) => void> = {
+export const HELD: Record<WeaponKind | SpellKind | 'knife' | 'key', (m: Model) => void> = {
   knife(m) {
     taper(m, [[8, 2.9, 2], [28, 2.5, 1.7], [37, 0.2, 0.2]], WORN)
     m.box([0, 7.6, 0], [9, 2.4, 4.6], IRON)
@@ -138,6 +142,15 @@ export const HELD: Record<WeaponKind | 'knife' | 'key', (m: Model) => void> = {
       m.box([5.7, -1.9, 0], [1.9, 3.4, 1.7], GOLD)
     })
     m.tube([[-2.2, 0, 0], [-0.8, 0, 0]], [2], GOLD, { sides: 6 })
+  },
+  // Zwinięty pergamin przewiązany czerwoną wstążką, z żarzącą się pieczęcią.
+  pain(m) {
+    m.tube([[-10, 0, 0], [10, 0, 0]], [3.2], PAPER, { sides: 7 })
+    for (const x of [-10, 10]) m.tube([[x * 0.94, 0, 0], [x * 1.1, 0, 0]], [3.8], PAPER, { sides: 7 })
+    m.tube([[-1.4, 0, 0], [1.4, 0, 0]], [3.8], RIBBON, { sides: 7 })
+    m.ribbon([[-1, -3, 2.4], [-2.4, -8, 3]], [[1, -3, 2.4], [0, -7, 3]], RIBBON)
+    m.ball([0, 0, 3.6], [2.4, 2.4, 1.2], PAIN, 6)
+    m.shine([0, 0, 4], 7, pack('#ff6a55'))
   },
 }
 

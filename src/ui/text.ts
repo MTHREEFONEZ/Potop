@@ -39,6 +39,7 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
 /** Nazwa przedmiotu i ta sama nazwa po słowie „podnieś". */
 export const ITEM_NAMES: Record<ItemKind, { name: string; take: string }> = {
   key: { name: 'Klucz', take: 'klucz' },
+  pain: { name: 'Zaklęcie bólu', take: 'zaklęcie bólu' },
   daggers: { name: 'Sztylety', take: 'sztylety' },
   sword: { name: 'Miecz', take: 'miecz' },
   axe: { name: 'Topór', take: 'topór' },
@@ -131,6 +132,21 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     hitDetail: 'Topór trafia.',
     dead: 'Topornik pokonany!',
   },
+  bies: {
+    name: 'Młody bies',
+    short: 'bies',
+    banner: 'BIES!',
+    first: 'Atakuje cię młody bies!',
+    again: 'Bies znów atakuje!',
+    ambush: 'Bies cię dopadł!',
+    of: 'biesa',
+    rolls: 'Bies rzuca swoją kostką…',
+    strikes: 'Bies szarżuje!',
+    strikeDetail: 'Pochyla rogi i wali łapą z góry.',
+    missDetail: 'Pazury ryją kamień tuż obok ciebie.',
+    hitDetail: 'Łapa biesa trafia.',
+    dead: 'Bies pokonany!',
+  },
 }
 
 export const NOTICES: Record<NoticeCode, string> = {
@@ -142,6 +158,8 @@ export const NOTICES: Record<NoticeCode, string> = {
   keyNeedsChest: 'Klucz pasuje do skrzyni skarbów. Szukaj jej w komnatach.',
   pickedKey: 'Klucz ląduje w kieszeni.',
   pickedWeapon: 'Broń w garści: od teraz zadajesz większe obrażenia.',
+  pickedSpell: 'Zaklęcie w plecaku. Dorzucisz je, gdy twój cios ogłuszy potwora.',
+  spellNeedsFoe: 'Zaklęcie rzuca się w walce, zaraz po celnym ciosie.',
   candleLit: 'Świeca znów płonie. Uważaj na wiatr.',
   healed: 'Rany się zasklepiają. Masz znów pełne życie.',
   portalAsleep: 'Teleport śpi. Obudzi go drugi teleport, gdy go odkryjecie.',

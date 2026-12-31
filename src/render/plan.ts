@@ -1,6 +1,6 @@
 import { DURATION } from '../game/config.ts'
 import { cellKey, DIRS, inGlow, joinAt, neighbour, passageAt, portalsAwake, sameCell, tileAt, turnDir } from '../game/dungeon.ts'
-import { currentPlayer, isWeapon, plannedTile } from '../game/reducer.ts'
+import { currentPlayer, isSpell, isWeapon, plannedTile } from '../game/reducer.ts'
 import type { Cell, Dir, GameState, MonsterKind, Phase, Tile, Tiles } from '../game/types.ts'
 import { bitmap, drawBitmap, drawCentered, enlarge, recolor, rotate, type Bitmap } from './bitmap.ts'
 import { C, pack, PLAYER_LOOKS, type Color } from './palette.ts'
@@ -158,6 +158,7 @@ interface MarkSet {
   monsters: Record<MonsterKind, Bitmap>
   chest: Bitmap
   key: Bitmap
+  scroll: Bitmap
   weapon: Bitmap
   wind: Bitmap
   heart: Bitmap
@@ -177,9 +178,11 @@ const SMALL: MarkSet = {
     keeper: bitmap('VVVVV', ...tint(SMALL_SKULL.slice(1, 4), 'I', 'Y'), '.Y.Y.'),
     swordsman: bitmap(...tint(SMALL_SKULL, 'I', 'w')),
     axeman: bitmap('R...R', ...tint(SMALL_SKULL.slice(1), 'I', 'O')),
+    bies: bitmap('I...I', 'IbbbI', 'bRbRb', '.bbb.', '.PPP.'),
   },
   chest: bitmap('.....', 'BBBBB', 'yyYyy', 'BBYBB', 'BBBBB'),
   key: bitmap('.YYY.', '.Y.Y.', '.YYY.', '..Y..', '..YY.'),
+  scroll: bitmap('IIIII', '.IRI.', '.RIR.', '.IRI.', 'IIIII'),
   weapon: bitmap('....w', '...w.', 'y.w..', '.y...', 'B.y..'),
   wind: bitmap('CCC', '..C'),
   heart: bitmap('.R.R.', 'RPRRR', 'RRRRr', '.RRr.', '..r..'),
@@ -194,8 +197,10 @@ const LARGE: MarkSet = {
     keeper: bitmap('.kkkkkkk.', 'kVVVVVVVk', 'kVkkkkkVk', 'kVIkIkIVk', 'kVIIIIIVk', 'kVkIkIkVk', 'kVkkkkYYk', 'kVVkkYkYk', '.kkk.kYYk'),
     swordsman: bitmap(...LARGE_SKULL),
     axeman: bitmap('kRk...kRk', 'kRkkkkkRk', 'kIIIIIIIk', 'kIRRIRRIk', 'kIRRIRRIk', 'kIIIkIIIk', '.kIIIIIk.', '.kIkIkIk.', '..kkkkk..'),
+    bies: bitmap('kIk...kIk', 'kIIkkkIIk', '.kIBBBIk.', 'kBBBBBBBk', 'kBRkBkRBk', '.kBBBBBk.', '.kPPPPPk.', '.kPkPkPk.', '..kkkkk..'),
   },
   chest: bitmap('.kkkkkkk.', 'kBBBBBBBk', 'kBBBBBBBk', 'kyyyYyyyk', 'kbbbYbbbk', 'kbbbbbbbk', 'kbbbbbbbk', 'kkkkkkkkk'),
+  scroll: bitmap('kkkkkkkkk', 'kIIIIIIIk', 'kkIIIIIkk', '.kIRRIIk.', '.kRIIRIk.', '.kIIRRIk.', 'kkIIIIIkk', 'kIIIIIIIk', 'kkkkkkkkk'),
   key: bitmap('.kkkkk.', 'kYYYYYk', 'kYkkkYk', 'kYYYYYk', '.kkYkk.', '..kYkk.', '..kYYYk', '..kYkk.', '..kYYYk'),
   weapon: bitmap('......kkk', '.....kwwk', '....kwwk.', 'kk.kwwk..', 'kykwwk...', '.kywk....', '.kyyk....', 'kBkkyk...', 'kk..kk...'),
   wind: bitmap('CCCCC.', '.....C', '.CCCC.', 'CCC...', '...C..'),
@@ -225,7 +230,7 @@ const inkOf = (tile: Tile, glow: Cell | null): TileColors => (tile.lit ? LIT : i
 function marksOf(tile: Tile, marks: MarkSet): Bitmap | null {
   if (tile.monster) return marks.monsters[tile.monster.kind]
   if (tile.chest) return marks.chest
-  if (tile.items.length > 0) return tile.items.some(isWeapon) ? marks.weapon : marks.key
+  if (tile.items.length > 0) return tile.items.some(isWeapon) ? marks.weapon : tile.items.some(isSpell) ? marks.scroll : marks.key
   return null
 }
 
@@ -412,6 +417,7 @@ const MONSTER_MARKS: Record<MonsterKind, (buffer: PixelBuffer) => void> = {
   keeper: mark(LARGE.monsters.keeper),
   swordsman: mark(LARGE.monsters.swordsman),
   axeman: mark(LARGE.monsters.axeman),
+  bies: mark(LARGE.monsters.bies),
 }
 
 /** Znaczek potwora do list obok mapy. */
@@ -423,9 +429,11 @@ export const LEGEND: readonly { name: string; draw: (buffer: PixelBuffer) => voi
   { name: 'klucznik', draw: monsterMark('keeper') },
   { name: 'szkielet', draw: monsterMark('swordsman') },
   { name: 'topornik', draw: monsterMark('axeman') },
+  { name: 'bies', draw: monsterMark('bies') },
   { name: 'skrzynia', draw: mark(LARGE.chest) },
   { name: 'klucz', draw: mark(LARGE.key) },
   { name: 'broń', draw: mark(LARGE.weapon) },
+  { name: 'zaklęcie', draw: mark(LARGE.scroll) },
   { name: 'uzdrowienie', draw: mark(LARGE.heart) },
   { name: 'teleport', draw: mark(LARGE.portal) },
   { name: 'światło', draw: swatch(LIT) },

@@ -84,6 +84,7 @@ export function SceneView({ state, camera, width, height, grabbed, paused, onGra
       const { name } = stateRef.current.phase
       // Schwytany kursor nie trafi w przycisk rzutu, więc kośćmi rzuca każde kliknięcie.
       if (name === 'playerRoll') dispatch({ type: 'roll' })
+      else if (name === 'stunned') dispatch({ type: 'interact' })
       else if (name === 'explore' && rendererRef.current!.hotspotAt(width / 2, height / 2)) dispatch({ type: 'interact' })
     }
     document.addEventListener('mousemove', onMove)

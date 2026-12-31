@@ -22,6 +22,7 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 | `F` | światło Szamanki |
 | `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz |
 | `Spacja` / `Enter` / kliknięcie | rzut kostką |
+| `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony; `T` rezygnuje |
 | `T` | oddaj turę (gdy zostały ruchy, naciśnij dwa razy) |
 | `M` | mapa lochu |
 | `Esc` | pauza, a w niej opcje: czułość myszy i szybkość obrotu `A` `D`; przeglądarka pamięta je na tym komputerze |
@@ -34,6 +35,7 @@ W oknach:
 | wybór postaci | `A` `D` zmienia postać, `Enter` ją bierze, `Esc` wraca |
 | nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
 | zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
+| znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K, `Esc` zwija pergamin |
 | teleport | `A` `D`, cyfra albo kliknięcie na mapie wybiera cel, `Enter` przenosi, `Esc` rezygnuje |
 
 ## Zasady
@@ -81,10 +83,18 @@ Przed grą każdy wybiera postać. Obaj gracze mogą wziąć tę samą.
 | Szkielet klucznik | 8 | ✕ 1 1 1 2 2 | 3–5 | 1,65 s | 1–2 | klucz |
 | Szkielet z mieczem | 9 | ✕ ✕ 1 1 2 3 | 2–5 | 1,48 s | 1–3 | miecz |
 | Topornik | 10 | ✕ ✕ ✕ 2 2 3 | 2–4 | 1,3 s | 1–3 | topór |
+| Młody bies | 8 | ✕ ✕ 1 1 2 2 | 2–4 | 1,65 s | 1–3 | zaklęcie bólu |
 
 Im więcej życia ma potwór na początku walki, tym mniej czasu na unik. Rany go nie przyspieszają ani nie spowalniają.
 
 Unikniesz wszystkich ataków: zaczynasz walkę. Pomylisz klawisz albo nie zdążysz: zaczyna potwór. Potem rzucacie na zmianę.
+
+### Zaklęcia
+
+- Zaklęcie bólu wypada z młodego biesa i zajmuje miejsce w plecaku. Zabiera potworowi 2 punkty życia i działa raz.
+- Celny cios ogłusza potwora: kręci mu się w głowie i skacze z nogi na nogę. Kto ma zaklęcie, ma wtedy 10 sekund, żeby je dorzucić. Bez zaklęcia potwór od razu oddaje cios.
+- Na pergaminie trzeba jedną kreską narysować znak, od S do K. Gdy pokryje się w co najmniej 50%, pergamin płonie, a potwór dostaje obrażenia. Liczy się kierunek, a zbędne kreski obniżają wynik.
+- Nieudany znak nie zużywa zaklęcia. Można próbować, dopóki nie minie czas.
 
 ### Broń
 
@@ -119,6 +129,7 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | Stała | Co zmienia |
 | --- | --- |
 | `MONSTERS`, `WEAPON_BONUS` | życie, kostki, uniki i liczba klawiszy naraz oraz premie z broni |
+| `SPELLS`, `STUN_TIME`, `SPELL_ACCURACY` | obrażenia zaklęć, czas ogłuszenia i wymagane pokrycie znaku |
 | `REACTION` | ile czasu na unik daje potwór i ile zabiera każdy punkt jego życia |
 | `PANIC_STEP`, `SCARE_TIME`, `FEAR_PENALTY` | jak szybko rośnie panika, ile daje czasu i o ile strach osłabia ataki |
 | `LIT_CHANCE`, `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się światło, wiatr, źródło i teleport |
@@ -138,4 +149,4 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 - `src/render/` – kamera, mury, światło, walka, zjawy i rysunki; programy karty graficznej są w `shaders.ts`
 - `src/ui/` – okna i elementy ekranu
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.

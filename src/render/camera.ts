@@ -328,6 +328,12 @@ export class Camera {
         roll = -0.035 * (1 - smooth(elapsed / 380)) + Math.sin(elapsed * 0.08) * 0.012 * force * Math.max(0, 1 - elapsed / 260)
         break
       }
+      case 'spellHit': {
+        const shake = Math.max(0, 1 - elapsed / 420)
+        sway = Math.sin(elapsed * 0.06) * 0.008 * shake
+        roll = Math.sin(elapsed * 0.045) * 0.016 * shake
+        break
+      }
       case 'foeStrike':
         // Odruchowe cofnięcie się przed ciosem.
         lunge = -0.035 * smooth((elapsed / DURATION.foeStrike - 0.35) / 0.65)

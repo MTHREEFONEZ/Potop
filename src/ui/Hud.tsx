@@ -35,6 +35,7 @@ const mapFrame = (b: PixelBuffer) => drawFrame(b, C.greenDark, 30)
 
 const ITEM_PAINT: Record<ItemKind, Paint> = {
   key: drawItemIcon('key'),
+  pain: drawItemIcon('pain'),
   daggers: drawItemIcon('daggers'),
   sword: drawItemIcon('sword'),
   axe: drawItemIcon('axe'),
@@ -51,6 +52,16 @@ function isBusy(phase: Phase): boolean {
 
 /** Gracz właśnie zużywa ruch: but wyskakuje z licznika. */
 const isMoving = ({ name }: Phase): boolean => name === 'walk' || name === 'crawl' || name === 'portalIn'
+
+const WEAPON_TITLE = 'Broń nosi się osobno'
+/** Dymki rzeczy w plecaku. */
+const ITEM_TITLES: Record<ItemKind, string> = {
+  key: 'Klucz – kliknij przy skrzyni skarbów, żeby ją otworzyć',
+  pain: 'Zaklęcie bólu – dorzuć je po celnym ciosie, gdy potwór jest ogłuszony',
+  daggers: WEAPON_TITLE,
+  sword: WEAPON_TITLE,
+  axe: WEAPON_TITLE,
+}
 
 /** Kliknięcie w interfejs nie może odebrać grze klawiatury. */
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
@@ -176,7 +187,7 @@ export function Hud({ state, zoom, onZoom, onUseItem, onOpenMap }: Props) {
                 tabIndex={-1}
                 className="slot"
                 disabled={!item}
-                title={item ? 'Klucz – kliknij przy skrzyni skarbów, żeby ją otworzyć' : 'Puste miejsce w plecaku'}
+                title={item ? ITEM_TITLES[item] : 'Puste miejsce w plecaku'}
                 data-testid={`slot-${slot}`}
                 data-item={item}
                 onMouseDown={keepFocus}

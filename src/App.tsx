@@ -8,6 +8,7 @@ import { DEFAULT_ZOOM, ZOOM_LEVELS } from './render/plan.ts'
 import { HeroChoice } from './ui/HeroChoice.tsx'
 import { isKey, turnOf, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
+import { SpellScroll } from './ui/SpellScroll.tsx'
 import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
 import { Banner, DamageNumber, ScareWarning, TitleScreen, Unsupported } from './ui/Overlays.tsx'
 import { PausedContext } from './ui/paused.ts'
@@ -48,7 +49,8 @@ export default function App() {
   const focusCard = (index: number) => setFocusedCard({ phaseId, index })
   const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
   const mapVisible = mapOpen && phase.name === 'explore'
-  const windowOpen = mapVisible || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
+  const drawing = phase.name === 'stunned' && phase.spell !== null
+  const windowOpen = mapVisible || drawing || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
   const pause = () => {
     pausedAt.current = performance.now()
     setPaused(true)
@@ -81,7 +83,7 @@ export default function App() {
       return
     }
     // W tych oknach Esc rezygnuje z wyboru.
-    if (event.key === 'Escape' && phase.name !== 'heroes' && phase.name !== 'portal' && phase.name !== 'swap') {
+    if (event.key === 'Escape' && phase.name !== 'heroes' && phase.name !== 'portal' && phase.name !== 'swap' && !drawing) {
       pause()
       return
     }
@@ -134,6 +136,12 @@ export default function App() {
       case 'playerRoll':
         if (isConfirm(event)) dispatch({ type: 'roll' })
         break
+      case 'stunned':
+        if (isKey(event, 'E')) dispatch({ type: 'interact' })
+        else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
+        else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
+        else if (event.key === 'Escape') dispatch({ type: 'cancel' })
+        break
       case 'downed':
       case 'rest':
         if (isKey(event, 'W') || event.key === 'ArrowUp') dispatch({ type: 'forward' })
@@ -178,7 +186,8 @@ export default function App() {
         <Banner state={state} />
         <DamageNumber state={state} />
         {phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
-        {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
+        {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} onCast={() => dispatch({ type: 'interact' })} />}
+        {phase.name === 'stunned' && phase.spell && <SpellScroll spell={phase.spell} onDraw={(stroke) => dispatch({ type: 'drawSpell', stroke })} />}
         {phase.name === 'choose' && (
           <TileChoice
             state={state}

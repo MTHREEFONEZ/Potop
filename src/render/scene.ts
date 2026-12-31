@@ -12,6 +12,7 @@ import {
   isFencing,
   isIntro,
   isScare,
+  isWeapon,
   otherPlayer,
 } from '../game/reducer.ts'
 import type { Cell, GameState, ItemKind, Monster, Phase, Tile, Tiles } from '../game/types.ts'
@@ -41,6 +42,7 @@ import { drawCandleHand, drawCoat, drawFreeHand, drawPocket, outfitOf, POCKET, t
 import { bearingTo, distance, QUARTER, turnBetween, vectorOf } from './gaze.ts'
 import { flameOf, shadowsFrom, type Light } from './lights.ts'
 import { drawMonster, MONSTERS } from './monsters.ts'
+import { drawDizzyStars, drawSpellCast, drawSpellHit } from './spells.ts'
 import { drawPhantom, phantomStance } from './phantoms.ts'
 import { C, PLAYER_LOOKS, tones, type Color } from './palette.ts'
 import { Raycaster, type Eye, type Shade, type VisibleTile } from './raycast.ts'
@@ -77,6 +79,8 @@ const FOUNTAIN_UNIT = 0.3 / FOUNTAIN_WIDTH
 const WATER_LEVEL = FOUNTAIN_WATER * FOUNTAIN_UNIT
 /** Wielkość odłamka lecącego z trafionego potwora, w płytkach lochu. */
 const SPLINTER = 0.0052
+/** Tyle przed środkiem płytki stoi potwór trafiony zaklęciem. */
+const FOE_AHEAD = 0.17
 /** Światło Szamanki unosi się nad środkiem każdego oświetlonego pola. */
 const WISP_HEIGHT = 0.43
 
@@ -287,6 +291,9 @@ export class SceneRenderer {
         break
       case 'foeHit':
         if (phase.face > 0) mood.red = fading(900) * (0.75 + phase.face * 0.35)
+        break
+      case 'spellHit':
+        mood.violet = 0.8 * fading(1100)
         break
       case 'dodgeResult':
         if (phase.outcome !== 'dodged') mood.red = 0.45
@@ -676,7 +683,7 @@ export class SceneRenderer {
     const { view, front, night, eye } = this
     const fx = Math.sin(this.camera.front)
     const fy = -Math.cos(this.camera.front)
-    const { unit, middle } = MONSTERS[foe.kind]
+    const { unit, middle, crown, flesh } = MONSTERS[foe.kind]
     const stance = foeStance(foe.kind, active ? phase : { name: 'explore' }, elapsed, time, foe.hp, damage)
     const ahead = active ? stance.ahead : 0
     const x = visible.tile.x + fx * ahead - fy * stance.side
@@ -693,7 +700,13 @@ export class SceneRenderer {
           const light = active ? Math.max(o.light!, 1 - night * 0.52) : o.light!
           const { lift, turn, stretch, solid, hurt } = stance
           const facing = active ? this.camera.front + Math.PI : bearingTo({ x, y }, eye)
+          const top = crown * o.scale * stretch[1]
+          const stars = (behind: boolean) => {
+            if (active && stance.dizzy > 0) drawDizzyStars(view, o.x - Math.sin(turn) * top, o.y - Math.cos(turn) * top, 15 * o.scale, 1.7 * o.scale, time, stance.dizzy, behind)
+          }
+          stars(true)
           drawMonster(view, eye, { x, y, h: lift, facing, turn, stretch }, foe.kind, { ...stance, time }, { light, solid, hurt, visible: this.seen }, stance.eyesOnly || (!active && light < 0.3))
+          stars(false)
         },
         { glow: active ? 0.4 : 0 },
       )
@@ -713,7 +726,7 @@ export class SceneRenderer {
             count: 26 + strong * 14,
             reach: front.height * (0.24 + strong * 0.035),
             fall: front.height * 0.42,
-            colors: foe.kind === 'rat' ? BLOOD : SPLINTERS,
+            colors: flesh ? BLOOD : SPLINTERS,
             size: o.scale * (1.2 + strong * 0.22),
           })
           if (elapsed < 170) drawSparkle(view, o.x, o.y - 6 * o.scale, o.scale * (3 + strong * 1.2) * (1 - elapsed / 190))
@@ -976,6 +989,13 @@ export class SceneRenderer {
       const scare = 'scare' in phase ? phase.scare : 'by' in phase && isScare(phase.by) ? phase.by : null
       if (scare) drawPhantom(front, scare, phantom, time)
     }
+    if (phase.name === 'spellCast' || phase.name === 'spellHit') {
+      const { cell } = player
+      const { kind } = currentTile(state).monster!
+      const chest = this.screenOf(cell.x + Math.sin(this.camera.front) * FOE_AHEAD, cell.y - Math.cos(this.camera.front) * FOE_AHEAD, MONSTERS[kind].middle)
+      if (phase.name === 'spellCast') drawSpellCast(front, phase.spell, elapsed, DURATION.spellCast, chest, scale)
+      else drawSpellHit(front, phase.spell, elapsed, chest, scale)
+    }
     if (phase.name === 'foeHit' && phase.face > 0) {
       drawClaws(front, elapsed, phase.face, scale)
       drawBurst(front, front.width / 2, front.height * 0.45, elapsed / 760, 47, {
@@ -1198,7 +1218,7 @@ export class SceneRenderer {
     const holding = elapsed > grab - 90 && elapsed < stowed
     const grip = elapsed < grab ? smooth((elapsed - grab + 130) / 130) : elapsed < stowed ? 1 : 1 - smooth((elapsed - stowed) / 150)
     const { tiles, width: long } = ITEM_SIZE[item]
-    const full = item === 'key' ? 1.35 : 0.72
+    const full = isWeapon(item) ? 0.72 : 1.35
     const grown = mix((floor.scale * tiles) / long, full * scale, smooth((elapsed - grab) / 380))
     const swing = elapsed > lifted ? mix(-0.35, -1.45, smooth((elapsed - lifted) / 500)) : mix(0, -0.35, smooth((elapsed - grab) / 300))
     drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, grip, (m) => {

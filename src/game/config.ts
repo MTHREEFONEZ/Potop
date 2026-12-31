@@ -1,5 +1,5 @@
 // Wszystkie liczby, którymi stroi się grę. Zmień i zapisz – Vite od razu odświeży grę.
-import type { ItemKind, MonsterKind, WeaponKind } from './types.ts'
+import type { ItemKind, MonsterKind, SpellKind, WeaponKind } from './types.ts'
 
 export const MOVES_PER_TURN = 4
 export const PLAYER_MAX_HP = 5
@@ -27,6 +27,13 @@ export const PLAYER_DIE = [1, 2, 3, 4, 5, 6] as const
 /** O tyle każda broń podnosi obrażenia gracza. */
 export const WEAPON_BONUS: Record<WeaponKind, number> = { daggers: 1, sword: 2, axe: 3 }
 
+/** Zaklęcia: ile obrażeń zadają potworowi. Każde działa raz. */
+export const SPELLS: Record<SpellKind, { damage: number }> = { pain: { damage: 2 } }
+/** Tyle milisekund trafiony potwór jest ogłuszony: w tym czasie trzeba wybrać zaklęcie i narysować znak. */
+export const STUN_TIME = 10000
+/** Jaka część rysunku musi się pokryć ze znakiem, żeby zaklęcie zadziałało. */
+export const SPELL_ACCURACY = 0.5
+
 interface Fighter {
   /** Najmniej i najwięcej ataków w jednej sekwencji uników. */
   attacks: readonly [number, number]
@@ -49,6 +56,7 @@ export const MONSTERS: Record<MonsterKind, MonsterRules> = {
   keeper: { hp: 8, die: [0, 1, 1, 1, 2, 2], attacks: [3, 5], chords: [65, 35, 0], drop: 'key', weight: 7 },
   swordsman: { hp: 9, die: [0, 0, 1, 1, 2, 3], attacks: [2, 5], chords: [45, 45, 10], drop: 'sword', weight: 3 },
   axeman: { hp: 10, die: [0, 0, 0, 2, 2, 3], attacks: [2, 4], chords: [30, 45, 25], drop: 'axe', weight: 3 },
+  bies: { hp: 8, die: [0, 0, 1, 1, 2, 2], attacks: [2, 4], chords: [55, 40, 5], drop: 'pain', weight: 6 },
 }
 
 /**
@@ -126,6 +134,9 @@ export const DURATION = {
   playerStrike: 430,
   foeStrike: 520,
   diceResult: 1250,
+  /** Pergamin płonie i znak leci w potwora, a potem potwór wije się z bólu. */
+  spellCast: 1300,
+  spellHit: 1500,
   foeDead: 1300,
   retreatStep: 700,
   fall: 1100,

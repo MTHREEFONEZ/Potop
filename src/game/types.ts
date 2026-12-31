@@ -35,10 +35,12 @@ export interface Card {
 }
 
 export type WeaponKind = 'daggers' | 'sword' | 'axe'
-export type ItemKind = 'key' | WeaponKind
+/** Jednorazowe zaklęcia spisane na pergaminie. */
+export type SpellKind = 'pain'
+export type ItemKind = 'key' | SpellKind | WeaponKind
 
-/** Szczur, szkielet klucznik, szkielet z mieczem i topornik. */
-export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman'
+/** Szczur, szkielet klucznik, szkielet z mieczem, topornik i młody bies. */
+export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman' | 'bies'
 /** Zjawy totalnego lęku: blada twarz, las rąk i wielka paszcza. */
 export type ScareKind = 'wraith' | 'hands' | 'maw'
 export type Attacker = MonsterKind | ScareKind
@@ -81,7 +83,7 @@ export interface Player {
   /** W którą stronę szedł, gdy tu stanął: za plecami ma wejście, przez które wszedł. */
   heading: Dir
   hp: number
-  /** Plecak: tu trafiają klucze. */
+  /** Plecak: tu trafiają klucze i zaklęcia. */
   items: readonly ItemKind[]
   /** Osobne miejsca na broń (najwyżej WEAPON_SLOTS). */
   weapons: readonly WeaponKind[]
@@ -128,6 +130,14 @@ export type Phase =
   /** Gracz tnie bronią; obrażenia wchodzą na końcu zamachu. */
   | { name: 'playerStrike'; face: number; extra: number | null }
   | { name: 'playerHit'; face: number; extra: number | null }
+  /**
+   * Trafiony potwór jest ogłuszony, a gracz ma `ms` milisekund, żeby dorzucić zaklęcie. `spell` to
+   * zaklęcie, które właśnie rysuje, a `score` – pokrycie (0–1) ostatniej nieudanej próby.
+   */
+  | { name: 'stunned'; ms: number; spell: SpellKind | null; score: number | null }
+  /** Pergamin spala się, a znak leci w potwora; obrażenia wchodzą na końcu. */
+  | { name: 'spellCast'; spell: SpellKind }
+  | { name: 'spellHit'; spell: SpellKind }
   | { name: 'foeRolling'; face: number }
   /** Potwór rzuca się na gracza. */
   | { name: 'foeStrike'; face: number }
@@ -179,6 +189,8 @@ export type NoticeCode =
   | 'keyNeedsChest'
   | 'pickedKey'
   | 'pickedWeapon'
+  | 'pickedSpell'
+  | 'spellNeedsFoe'
   | 'fencing'
   | 'terror'
   | 'scareGone'
@@ -231,5 +243,7 @@ export type Action =
   | { type: 'swapWeapon'; slot: number }
   | { type: 'cancel' }
   | { type: 'useItem'; slot: number }
+  /** Gracz skończył rysować znak zaklęcia; punkty są w jednostkach znaku (patrz `spells.ts`). */
+  | { type: 'drawSpell'; stroke: readonly (readonly [number, number])[] }
   | { type: 'endTurn' }
   | { type: 'phaseEnd'; phaseId: number }

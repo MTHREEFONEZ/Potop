@@ -841,6 +841,16 @@ button.slot:enabled:hover {
   height: calc(var(--px) * 16);
 }
 
+/* Pergamin do rysowania znaku wisi nad panelem walki, więc widać też uciekający czas. */
+.spell-scroll {
+  position: absolute;
+  bottom: calc(var(--px) * var(--bottom));
+  left: 50%;
+  cursor: crosshair;
+  touch-action: none;
+  transform: translateX(-50%);
+}
+
 .keycap {
   position: relative;
 }
@@ -980,6 +990,7 @@ button.slot:enabled:hover {
 .legend li {
   display: flex;
   align-items: center;
+  height: calc(var(--px) * 8);
   gap: calc(var(--px) * 4);
   color: #9badb7;
 }

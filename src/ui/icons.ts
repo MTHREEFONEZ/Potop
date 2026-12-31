@@ -195,6 +195,24 @@ export const ITEM_ICONS: Record<ItemKind, Bitmap> = {
     '.kbk........kbk.',
     '.kk..........kk.',
   ),
+  pain: bitmap(
+    '................',
+    '.kkkkkkkkkkkkkk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkIIIIIIIIIikk.',
+    '..kIIIRRRIIIik..',
+    '..kIIRrIIRIIik..',
+    '..kIRrIRRIRIik..',
+    '..kIRIRIIRRIik..',
+    '..kIRIIRRRIIik..',
+    '..kRIIIIIIIIik..',
+    '.kkIIIIIIIIIikk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkkkkkkkkkkkkk.',
+    '................',
+  ),
   sword: bitmap(
     '.............kkk',
     '............kwwk',
@@ -310,13 +328,14 @@ const PIPS: Record<number, readonly (readonly [number, number])[]> = {
 
 export type DieOwner = 'player' | MonsterKind
 
-/** Każdy potwór ma własną kostkę: ze skóry, z nagrobnego kamienia, z kości i z żelaza. */
+/** Każdy potwór ma własną kostkę: ze skóry, z nagrobnego kamienia, z kości, z żelaza i z kudłatej skóry. */
 const DICE: Record<DieOwner, { body: Ink; pip: Ink }> = {
   player: { body: { ...BONE, ramp: tones(5, '#6d6250', '#b9ab8d', '#efe4c6', '#ffffff'), grain: 0.6 }, pip: { ramp: [C.black] } },
   rat: { body: { ...LEATHER, ramp: tones(5, '#1c0d10', '#4a1f22', '#7a3531', '#a95a48'), grain: 0.8 }, pip: { ...GOLD, edge: undefined } },
   keeper: { body: { ...LEATHER, ramp: tones(5, '#120a1c', '#2c1a40', '#4a2c66', '#76428a'), grain: 0.8 }, pip: { ramp: tones(3, '#dba425', '#fbf236') } },
   swordsman: { body: { ...BONE, ramp: tones(5, '#3a3a34', '#6f6a58', '#a39a7e', '#cfc4ab'), grain: 0.8 }, pip: { ramp: tones(3, '#5a0f1e', '#96202f') } },
   axeman: { body: { ...IRON, ramp: tones(5, '#101014', '#2a2b33', '#474a55', '#747a86'), grain: 0.8 }, pip: { ramp: tones(3, '#d9434d', '#ff9a8a') } },
+  bies: { body: { ...LEATHER, ramp: tones(5, '#170d10', '#33201f', '#553530', '#7d5a48'), grain: 1 }, pip: { ramp: tones(3, '#cdb98f', '#fff3d4') } },
 }
 
 /** Kostka. `spin` to obrót w radianach (0 = leży płasko). Ścianka 0 to pudło: krzyżyk. */
