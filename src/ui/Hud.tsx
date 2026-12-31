@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import {
   CRAWL_STEPS,
   CURSE,
@@ -22,7 +22,7 @@ import type { PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
 import { BOOT, CANDLE_SIZE, CURSE_MARK, drawCandle, drawFear, drawFrame, drawGhostWeapon, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
 import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
-import { fearText, HERO_TEXT, ITEM_NAMES, NOTICES } from './text.ts'
+import { fearText, HERO_TEXT, ITEM_NAMES, itemUse, NOTICES } from './text.ts'
 
 const readyBoot = drawIcon(BOOT)
 const usedBoot = drawIcon(USED_BOOT)
@@ -48,7 +48,7 @@ const ITEM_PAINT: Record<ItemKind, Paint> = {
 
 const SLOT = 22
 /** Bok małej mapy w pikselach gry. */
-const MAP_SIZE = 72
+const MAP_SIZE = 50
 
 /** Walka, zjawa albo napis: środek góry ekranu ma być wolny, a licznik ruchów i tak wtedy nie jest potrzebny. */
 function isBusy(phase: Phase): boolean {
@@ -73,19 +73,34 @@ const ITEM_TITLES: Record<ItemKind, string> = {
 /** Kliknięcie w interfejs nie może odebrać grze klawiatury. */
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
 
+/** Klawisz przy rzeczy, której dotyczy: żółty, gdy można go teraz użyć, a szary, gdy nie. */
+function Key({ name, on = true }: { name: string; on?: boolean }) {
+  return (
+    <kbd className="key" data-on={on}>
+      {name}
+    </kbd>
+  )
+}
+
 interface Props {
   state: GameState
   /** Czy tura jest cudza: plecak można wtedy tylko oglądać. */
   watching: boolean
   /** Numer powiększenia małej mapy (w ZOOM_LEVELS). */
   zoom: number
-  onZoom: (step: 1 | -1) => void
+  /** Czy karta z opisami jest rozwinięta. */
+  help: boolean
+  onHelp: () => void
   onUseItem: (slot: number) => void
   onOpenMap: () => void
+  onEndTurn: () => void
 }
 
-/** Stałe elementy ekranu: życie, broń, plecak, ruchy, mapa i punkty. */
-export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Props) {
+/**
+ * Stałe elementy ekranu, po jednym w każdym rogu: życie, plecak z bronią, ruchy i mapa.
+ * Klawisz H rozwija z lewej kartę z nazwami i opisami; życie zostaje wtedy na swoim miejscu.
+ */
+export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap, onEndTurn }: Props) {
   const player = currentPlayer(state)
   const look = PLAYER_LOOKS[state.current]
   const { fear, panic, candle, weapons } = player
@@ -93,15 +108,22 @@ export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Pro
   const { phase } = state
   const lost = phase.name === 'foeHit' ? phase.face : phase.name === 'scareHit' ? SCARE_DAMAGE : phase.name === 'curseBite' ? CURSE.bite : 0
   const bonus = weaponBonus(player)
-  const fencing = isFencing(currentPlayer(state))
+  const fencing = isFencing(player)
   const ghost = isGhost(player)
-  // Numer na zwoju to klawisz, którym można go teraz rzucić.
-  const castable = watching ? [] : phase.name === 'explore' && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' ? readySpells(state) : []
+  const exploring = !watching && phase.name === 'explore'
+  // Panel walki zajmuje środek dołu, więc plecak i broń stają wtedy po jego bokach.
+  const fighting = !watching && isCombat(phase)
+  // Zwoje, które można teraz rzucić klawiszem z ich numerem.
+  const castable = watching ? [] : exploring && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' && !phase.spell ? readySpells(state) : []
+  const unlocking = exploring && interactionOf(state)?.name === 'unlock'
   const paintFear = useCallback((buffer: PixelBuffer, time: number) => drawFear(buffer, fear, FEAR_MAX, time), [fear])
   // Powalony Kmicic zamiast ruchów liczy pola, o które może się jeszcze przeczołgać.
   const crawling = player.downed && player.hero === 'kmicic'
   const left = crawling ? player.crawl : state.movesLeft
   const most = crawling ? CRAWL_STEPS : MOVES_PER_TURN
+  const lying = phase.name === 'downed' || phase.name === 'rest'
+  const canEnd = !watching && (exploring || lying)
+  const mustEnd = canEnd && (lying ? !canCrawl(state) : state.movesLeft === 0)
   const candleText = fencing
     ? 'Drugi miecz zajmuje rękę, w której była świeca'
     : candle
@@ -114,10 +136,62 @@ export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Pro
     [state, zoom],
   )
 
+  const weaponSlots = Array.from({ length: WEAPON_SLOTS }, (_, slot) => {
+    const weapon = weapons[slot]
+    return (
+      <div
+        key={slot}
+        className={help ? 'entry' : 'slot'}
+        title={weapon ? `${ITEM_NAMES[weapon].name}: +${WEAPON_BONUS[weapon]} do obrażeń` : ghost ? 'Duch nie utrzyma broni' : 'Puste miejsce na broń'}
+        data-off={ghost}
+        data-empty={!weapon}
+        data-testid={`bron-${slot}`}
+        data-item={weapon}
+      >
+        {!help && <PixelCanvas width={SLOT} height={SLOT} draw={weapon ? filledWeaponFrame : weaponFrame} />}
+        <span className="slot__item">
+          <PixelCanvas width={SLOT} height={SLOT} draw={weapon ? ITEM_PAINT[weapon] : drawGhostWeapon} label={weapon && ITEM_NAMES[weapon].name} />
+        </span>
+        {help ? (
+          <Description name={weapon ? ITEM_NAMES[weapon].name : 'Bez broni'} use={weapon ? `+${WEAPON_BONUS[weapon]} do ciosu` : ghost ? 'duch jej nie utrzyma' : 'wolne miejsce'} />
+        ) : (
+          weapon && <span className="slot__bonus">+{WEAPON_BONUS[weapon]}</span>
+        )}
+      </div>
+    )
+  })
+
+  const itemSlots = Array.from({ length: INVENTORY_SLOTS }, (_, slot) => {
+    const item = player.items[slot]
+    const spent = state.spent.includes(slot)
+    return (
+      <button
+        key={slot}
+        type="button"
+        tabIndex={-1}
+        className={help ? 'entry' : 'slot'}
+        disabled={!item || watching}
+        title={spent ? 'Ten zwój zadziałał już w tej walce' : item ? ITEM_TITLES[item] : 'Puste miejsce w plecaku'}
+        data-off={spent}
+        data-empty={!item}
+        data-testid={`slot-${slot}`}
+        data-item={item}
+        onMouseDown={keepFocus}
+        onClick={() => onUseItem(slot)}
+      >
+        {!help && <PixelCanvas width={SLOT} height={SLOT} draw={item ? filledSlotFrame : slotFrame} />}
+        <span className="slot__item">{item && <PixelCanvas width={SLOT} height={SLOT} draw={ITEM_PAINT[item]} label={ITEM_NAMES[item].name} />}</span>
+        {help && <Description name={item ? ITEM_NAMES[item].name : 'Puste miejsce'} use={!item ? '' : spent ? 'już rzucone' : itemUse(item, isCombat(phase))} />}
+        {item && <Key name={item === 'key' ? 'E' : String(slot + 1)} on={item === 'key' ? unlocking : castable.includes(slot)} />}
+      </button>
+    )
+  })
+
   return (
     <>
-      <section className="hud hud--life" data-hit={lost > 0} aria-label={`${look.name}, życie: ${player.hp} z ${PLAYER_MAX_HP}`}>
-        <h2 className="label" style={{ color: look.hex }} data-testid="aktywny-gracz">
+      {help && <div className="help-card" data-testid="karta" />}
+      <section className="hud hud--life" data-hit={lost > 0} data-help={help} aria-label={`${look.name}, życie: ${player.hp} z ${PLAYER_MAX_HP}`}>
+        <h2 className="label" style={{ color: look.hex }} data-testid="aktywny-gracz" hidden={!help && !watching}>
           {look.name} <span className="hero-name">{HERO_TEXT[player.hero].name}</span>
         </h2>
         <div className="vitality" data-testid="zycie" data-hp={player.hp}>
@@ -125,9 +199,11 @@ export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Pro
           <CurseMark on={player.cursed} />
         </div>
         <div className="fear" data-testid="strach" data-fear={fear} title="Strach rośnie w ciemności, a spada w świetle pochodni">
-          <span className="label label--fear" data-terror={terror}>
-            Strach{terror && ` −${FEAR_PENALTY}`}
-          </span>
+          {help && (
+            <span className="label label--fear" data-terror={terror}>
+              Strach{terror && ` −${FEAR_PENALTY} do ciosu`}
+            </span>
+          )}
           <PixelCanvas
             width={FEAR_SIZE[0]}
             height={FEAR_SIZE[1]}
@@ -135,14 +211,17 @@ export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Pro
             fps={terror ? 11 : 0}
             label={`Strach: ${fear} z ${FEAR_MAX}, ${fearText(fear)}`}
           />
-          <span className="label label--panic" data-loaded={panic > 0}>
-            Panika
-          </span>
+          {help && (
+            <span className="label label--panic" data-loaded={panic > 0}>
+              Panika
+            </span>
+          )}
           <div
             className="panic"
             data-testid="panika"
             data-panic={panic}
             data-full={panic >= PANIC_MAX}
+            hidden={!help && panic === 0}
             role="img"
             aria-label={`Panika: ${panic} z ${PANIC_MAX}`}
             title="Ładuje się przy pełnym strachu. Im pełniejsza, tym mniej czasu na reakcję na zjawy. Światło ją zeruje"
@@ -150,13 +229,7 @@ export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Pro
             <div className="panic__fill" style={{ transform: `scaleX(${panic / PANIC_MAX})` }} />
           </div>
         </div>
-        <div
-          className="candle"
-          data-testid="swieca"
-          data-lit={candle}
-          data-fencing={fencing}
-          title={candleText}
-        >
+        <div className="candle" data-testid="swieca" data-lit={candle} data-fencing={fencing} title={candleText}>
           <PixelCanvas
             width={CANDLE_SIZE[0]}
             height={CANDLE_SIZE[1]}
@@ -164,93 +237,55 @@ export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Pro
             fps={fencing ? 0 : 9}
             label={candleText}
           />
+          {player.hero === 'szamanka' && !help && <Key name="F" on={exploring && !state.glow} />}
         </div>
       </section>
 
-      <section className="hud hud--items" aria-label="Ekwipunek">
-        <h3 className="label label--weapons" data-testid="premia" data-bonus={bonus}>
-          Broń{bonus > 0 && ` +${bonus}`}
-        </h3>
-        <div className="slots">
-          {Array.from({ length: WEAPON_SLOTS }, (_, slot) => {
-            const weapon = weapons[slot]
-            return (
-              <div
-                key={slot}
-                className="slot"
-                title={weapon ? `${ITEM_NAMES[weapon].name}: +${WEAPON_BONUS[weapon]} do obrażeń` : ghost ? 'Duch nie utrzyma broni' : 'Puste miejsce na broń'}
-                data-off={ghost}
-                data-testid={`bron-${slot}`}
-                data-item={weapon}
-              >
-                <PixelCanvas width={SLOT} height={SLOT} draw={weapon ? filledWeaponFrame : weaponFrame} />
-                <PixelCanvas width={SLOT} height={SLOT} draw={weapon ? ITEM_PAINT[weapon] : drawGhostWeapon} className="slot__item" label={weapon && ITEM_NAMES[weapon].name} />
-                {weapon && <span className="slot__bonus">+{WEAPON_BONUS[weapon]}</span>}
-              </div>
-            )
-          })}
+      <section className="hud hud--items" data-help={help} data-fight={fighting} aria-label="Ekwipunek">
+        <div className="slots slots--weapons" data-testid="premia" data-bonus={bonus}>
+          {weaponSlots}
         </div>
-        <h3 className="label">Plecak</h3>
-        <div className="slots">
-          {Array.from({ length: INVENTORY_SLOTS }, (_, slot) => {
-            const item = player.items[slot]
-            const spent = state.spent.includes(slot)
-            return (
-              <button
-                key={slot}
-                type="button"
-                tabIndex={-1}
-                className="slot"
-                disabled={!item || watching}
-                title={spent ? 'Ten zwój zadziałał już w tej walce' : item ? ITEM_TITLES[item] : 'Puste miejsce w plecaku'}
-                data-off={spent}
-                data-testid={`slot-${slot}`}
-                data-item={item}
-                onMouseDown={keepFocus}
-                onClick={() => onUseItem(slot)}
-              >
-                <PixelCanvas width={SLOT} height={SLOT} draw={item ? filledSlotFrame : slotFrame} />
-                {item && <PixelCanvas width={SLOT} height={SLOT} draw={ITEM_PAINT[item]} className="slot__item" label={ITEM_NAMES[item].name} />}
-                {castable.includes(slot) && <span className="slot__key">{slot + 1}</span>}
-              </button>
-            )
-          })}
-        </div>
+        <div className="slots slots--pack">{itemSlots}</div>
       </section>
 
-      <section className="hud hud--moves" data-away={isBusy(phase) || (watching && state.current === 0)} aria-label={`${crawling ? 'Pozostałe pola czołgania' : 'Pozostałe ruchy'}: ${left} z ${most}`}>
-        <span className="label">{crawling ? 'Czołganie' : 'Ruchy'}</span>
-        <div className="row" data-testid="ruchy" data-moves={state.movesLeft} data-crawl={player.crawl}>
-          {Array.from({ length: most }, (_, i) => (
-            <span key={i} className="boot">
-              <PixelCanvas width={BOOT.width} height={BOOT.height} draw={i < left ? readyBoot : usedBoot} />
-              {i === left && isMoving(phase) && <PixelCanvas width={BOOT.width} height={BOOT.height} draw={readyBoot} className="boot__spent" />}
-            </span>
-          ))}
+      <section className="hud hud--turn" data-fight={fighting}>
+        <div className="moves" data-away={isBusy(phase) || (watching && state.current === 0)} aria-label={`${crawling ? 'Pozostałe pola czołgania' : 'Pozostałe ruchy'}: ${left} z ${most}`}>
+          <div className="row" data-testid="ruchy" data-moves={state.movesLeft} data-crawl={player.crawl}>
+            {Array.from({ length: most }, (_, i) => (
+              <span key={i} className="boot">
+                <PixelCanvas width={BOOT.width} height={BOOT.height} draw={i < left ? readyBoot : usedBoot} />
+                {i === left && isMoving(phase) && <PixelCanvas width={BOOT.width} height={BOOT.height} draw={readyBoot} className="boot__spent" />}
+              </span>
+            ))}
+          </div>
+          {!watching && (
+            <button type="button" tabIndex={-1} className="action" data-strong={mustEnd} disabled={!canEnd} data-testid="oddaj-ture" onMouseDown={keepFocus} onClick={onEndTurn}>
+              <Key name="T" on={canEnd} /> koniec tury
+            </button>
+          )}
         </div>
+        <button type="button" tabIndex={-1} className="action action--help" data-testid="pomoc" aria-expanded={help} onMouseDown={keepFocus} onClick={onHelp}>
+          <Key name="H" /> {help ? 'zwiń' : 'opisy'}
+        </button>
       </section>
+
+      {help && !fighting && !watching && (
+        <dl className="hud hud--controls" data-testid="sterowanie">
+          <Control name="W / S">idź</Control>
+          <Control name="A / D">obrót</Control>
+          <Control name="Mysz">patrz</Control>
+          {player.hero === 'szamanka' && <Control name="F">światło</Control>}
+          <Control name="M">mapa</Control>
+          <Control name="+ / −">skala mapy</Control>
+          <Control name="Esc">pauza</Control>
+        </dl>
+      )}
 
       <section className="hud hud--map">
-        <button type="button" tabIndex={-1} className="minimap" title="Powiększ mapę (M)" onMouseDown={keepFocus} onClick={onOpenMap}>
+        <button type="button" tabIndex={-1} className="minimap" title="Powiększ mapę (M)" data-testid="mapka" data-zoom={zoom} onMouseDown={keepFocus} onClick={onOpenMap}>
           <PixelCanvas width={MAP_SIZE} height={MAP_SIZE} draw={paintMap} fps={5} label="Mapa okolicy" />
           <PixelCanvas width={MAP_SIZE} height={MAP_SIZE} draw={mapFrame} className="minimap__frame" />
         </button>
-        <div className="zoom" data-testid="zoom" data-zoom={zoom}>
-          <button type="button" tabIndex={-1} title="Oddal mapę (−)" disabled={zoom === 0} data-testid="zoom-minus" onMouseDown={keepFocus} onClick={() => onZoom(-1)}>
-            −
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            title="Przybliż mapę (+)"
-            disabled={zoom === ZOOM_LEVELS.length - 1}
-            data-testid="zoom-plus"
-            onMouseDown={keepFocus}
-            onClick={() => onZoom(1)}
-          >
-            +
-          </button>
-        </div>
         <ul className="scores">
           {state.players.map((other, index) => (
             <li
@@ -270,6 +305,27 @@ export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Pro
         </ul>
       </section>
     </>
+  )
+}
+
+/** Wiersz karty: nazwa rzeczy, a pod nią, do czego służy. */
+function Description({ name, use }: { name: string; use: string }) {
+  return (
+    <span className="entry__text">
+      {name}
+      <small>{use}</small>
+    </span>
+  )
+}
+
+function Control({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>
+        <Key name={name} />
+      </dt>
+      <dd>{children}</dd>
+    </div>
   )
 }
 
@@ -319,11 +375,10 @@ interface HintBarProps {
   state: GameState
   /** Czy mysz obraca głowę bez trzymania przycisku. */
   grabbed: boolean
-  onEndTurn: () => void
 }
 
-/** Dolny pasek: co można teraz zrobić. Komunikat nad nim ma zawsze zarezerwowane miejsce. */
-export function HintBar({ state, grabbed, onEndTurn }: HintBarProps) {
+/** Komunikat na dole i, tuż pod środkiem ekranu, tylko te klawisze, które dotyczą rzeczy przed graczem. */
+export function HintBar({ state, grabbed }: HintBarProps) {
   const { phase, notice } = state
   const player = currentPlayer(state)
   const exploring = phase.name === 'explore'
@@ -375,7 +430,6 @@ export function HintBar({ state, grabbed, onEndTurn }: HintBarProps) {
   const awake = portalsAwake(state.tiles)
   const action = exploring ? describeInteraction(state) : null
   const spent = state.movesLeft === 0
-  const chants = chantSpells(state)
 
   let message = notice ? NOTICES[notice.code] : ''
   if (!message && crawling) message = `Doczołgaj się do źródła albo na start, a wstaniesz zdrowy. Zostało sił na pola: ${player.crawl}.`
@@ -394,48 +448,27 @@ export function HintBar({ state, grabbed, onEndTurn }: HintBarProps) {
           : 'Jest tu ogień. Możesz zapalić świecę.'
   }
 
+  const step = facingPortal && !spent && awake ? 'wejdź w teleport' : breach && !spent ? 'przeniknij przez mur' : crawling && ahead === 'open' ? 'czołgaj się' : null
+
   return (
-    <footer className="hints" data-testid="podpowiedzi">
-      <p className="hints__message" key={notice?.id} role="status">
-        {message}
-      </p>
-      <div className="hints__keys">
-        {exploring && <Hint keyName="W / S">{!spent && ahead === 'dark' ? 'idź w ciemność' : 'idź'}</Hint>}
-        {crawling && ahead === 'open' && (
+    <>
+      <div className="prompt" data-testid="podpowiedzi">
+        {step && (
           <Hint keyName="W" strong>
-            czołgaj się
+            {step}
           </Hint>
         )}
-        {breach && !spent && (
-          <Hint keyName="W" strong>
-            przeniknij przez mur
-          </Hint>
-        )}
-        {facingPortal && !spent && awake && (
-          <Hint keyName="W" strong>
-            wejdź w teleport
-          </Hint>
-        )}
-        {(exploring || crawling) && <Hint keyName="A / D">obrót</Hint>}
-        {(exploring || crawling) && !grabbed && <Hint keyName="Klik">mysz</Hint>}
         {action && (
           <Hint keyName="E" strong={action.strong}>
             {action.text}
           </Hint>
         )}
-        {exploring && player.hero === 'szamanka' && !state.glow && <Hint keyName="F">światło</Hint>}
-        {exploring && !spent && chants.length > 0 && <Hint keyName={chants.map((slot) => slot + 1).join(' / ')}>zaklęcie</Hint>}
-        <button
-          type="button"
-          tabIndex={-1}
-          className={spent || (lying && !crawling) ? 'hint hint--strong hint--button' : 'hint hint--button'}
-          data-testid="oddaj-ture"
-          onMouseDown={keepFocus}
-          onClick={onEndTurn}
-        >
-          <kbd>T</kbd> oddaj turę
-        </button>
       </div>
-    </footer>
+      <footer className="hints">
+        <p className="hints__message" key={notice?.id} role="status">
+          {message}
+        </p>
+      </footer>
+    </>
   )
 }

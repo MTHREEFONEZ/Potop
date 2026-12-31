@@ -11,41 +11,6 @@ import { PixelCanvas } from './PixelCanvas.tsx'
 import { SprayText } from './SprayText.tsx'
 import { MONSTER_TEXT } from './text.ts'
 
-const CONTROLS: readonly (readonly [string, string])[] = [
-  ['mysz', 'rozglądaj się'],
-  ['W / S', 'idź i cofaj się; próg to ruch na następną płytkę'],
-  ['A / D', 'przytrzymaj, żeby się obrócić; obracanie płytki'],
-  ['Z X C V B', 'uniki: wciśnij podświetlone, czasem kilka naraz'],
-  ['E', 'podnieś, zamień broń, otwórz skrzynię, zapal świecę, uzdrów się'],
-  ['F', 'magia światła (tylko Szamanka, raz na turę)'],
-  ['1–4', 'zaklęcie z plecaka, w walce albo poza nią; znak rysujesz myszą'],
-  ['T', 'oddaj turę botowi'],
-  ['P', 'w turze bota: przejdź na swoją postać albo wróć na podgląd'],
-  ['M, + / −', 'mapa lochu; przybliżanie i oddalanie małej mapy'],
-  ['Esc', 'pauza i opcje: szybkość obracania kamery'],
-]
-
-export function TitleScreen({ onStart }: { onStart: () => void }) {
-  return (
-    <div className="title" onClick={onStart} data-testid="tytul">
-      <SprayText text="POTOP" color={HEX.green} size={5} />
-      <dl className="controls">
-        {CONTROLS.map(([key, what]) => (
-          <div key={key}>
-            <dt>
-              <kbd>{key}</kbd>
-            </dt>
-            <dd>{what}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="title__start">
-        <kbd>Enter</kbd> lub kliknij, żeby wejść do lochu
-      </p>
-    </div>
-  )
-}
-
 /** Bez karty graficznej nie da się narysować lochu: mówimy, co z tym zrobić. */
 export function Unsupported() {
   return (

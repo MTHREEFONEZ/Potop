@@ -53,10 +53,16 @@ export function useBot(state: GameState, dispatch: Dispatch<Action>, camera: Cam
 }
 
 /**
- * Najmniej tyle pikseli gry ma ekran na wysokość – klasyczne 320×180. Większa liczba
+ * Najmniej tyle pikseli gry ma ekran na wysokość. Większa liczba
  * daje drobniejszy obraz. Z jednej siatki korzysta wszystko: loch, dłonie, ikony i okna.
  */
 const ART_HEIGHT = 180
+
+/**
+ * I najmniej tyle na szerokość. Na pełnym ekranie (16:9) sama wysokość dałaby większy piksel
+ * niż w zwykłym oknie przeglądarki, a z nim większe ikony. Z tą granicą rozmiar zostaje taki sam.
+ */
+const ART_WIDTH = 360
 
 export interface Scale {
   /** Rozmiar obrazu w pikselach gry. */
@@ -69,7 +75,7 @@ export interface Scale {
 function measure(): Scale {
   const ratio = window.devicePixelRatio || 1
   // Bok to całkowita liczba pikseli ekranu, żeby siatka była równa, a litery ostre.
-  const pixel = Math.max(2, Math.floor((window.innerHeight * ratio) / ART_HEIGHT)) / ratio
+  const pixel = Math.max(2, Math.floor(Math.min(window.innerHeight / ART_HEIGHT, window.innerWidth / ART_WIDTH) * ratio)) / ratio
   return {
     pixel,
     width: Math.ceil(window.innerWidth / pixel),

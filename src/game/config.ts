@@ -143,6 +143,8 @@ export const DODGE_KEYS = ['Z', 'X', 'C', 'V', 'B'] as const
 
 /** Jak długo trwają etapy, które kończą się same (w milisekundach). */
 export const DURATION = {
+  /** Skarpa na ekranie tytułowym pęka i osuwa się w mrok. */
+  plunge: 3700,
   turnIntro: 1700,
   /** Przejście przez próg na odkrytą płytkę i wejście w mrok nowej. */
   walk: 900,
@@ -163,9 +165,10 @@ export const DURATION = {
   /** Czar śmierci leci do ofiary; udręka zabiera życie na początku tury. */
   curseStrike: 2300,
   curseBite: 1700,
-  /** Przemiana w nietoperza, lot przez jedną płytkę i powrót do własnej postaci. */
-  batMorph: 900,
-  batStep: 210,
+  /** Przemiana w nietoperza, lot przez jedną płytkę, najdłuższy cały lot i powrót do własnej postaci. */
+  batMorph: 2400,
+  batStep: 1100,
+  batLongest: 10000,
   batLand: 1700,
   foeDead: 1300,
   retreatStep: 700,

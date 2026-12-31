@@ -67,6 +67,17 @@ export function drawBat(front: PixelBuffer, x: number, y: number, scale: number,
   )
 }
 
+/** Własne skrzydła widziane oczami nietoperza: po bokach ekranu, bez ciała; `shown` od 0 do 1 wsuwa je z dołu. */
+export function drawOwnWings(front: PixelBuffer, { flap, bank }: BatPose, shown: number): void {
+  const { width, height } = front
+  const scale = width / 54
+  drawCloseUp(front, { x: width / 2, y: height * (0.96 + 0.5 * (1 - shown)), scale, seed: 5, light: 1 }, null, (m) =>
+    m.within([0, 0, 0], [PITCH, 0, -bank], () => {
+      for (const side of [-1, 1]) wing(m, side, flap)
+    }),
+  )
+}
+
 /** Kłąb czerwonego dymu, w którym gracz zmienia postać; `t` od 0 do 1. */
 export function drawMorph(front: PixelBuffer, x: number, y: number, t: number, scale: number): void {
   for (const [seed, late] of [[131, 0], [137, 0.12]] as const) {

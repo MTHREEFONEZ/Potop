@@ -27,6 +27,8 @@ import {
   EYE,
   crawlProgress,
   flown,
+  MORPH,
+  ridden,
   FOCAL,
   GUST,
   isDuel,
@@ -42,7 +44,7 @@ import {
   type Marks,
   type Pose,
 } from './camera.ts'
-import { drawBat, drawMorph, drawRush, SMOKE } from './bat.ts'
+import { drawBat, drawMorph, drawOwnWings, drawRush, SMOKE } from './bat.ts'
 import { drawBreach, DUST_MOTES } from './breach.ts'
 import { HAND_UNITS } from './closeup.ts'
 import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, mirrorOf, SECOND_CUT, SPLINTERS, type BladePose } from './combat.ts'
@@ -102,9 +104,9 @@ const mix = (a: number, b: number, t: number): number => a + (b - a) * t
 
 /**
  * Skąd patrzymy: `eyes` – oczami gracza, który ma turę; `watch` – spod sklepienia na cudzą turę;
- * `body` – oczami własnej postaci, która w cudzej turze stoi i czeka.
+ * `body` – oczami własnej postaci, która w cudzej turze stoi i czeka; `ride` – z zewnątrz na siebie samego, gdy zmienia się w nietoperza.
  */
-type Mode = 'eyes' | 'watch' | 'body'
+type Mode = 'eyes' | 'ride' | 'watch' | 'body'
 
 /** Gracz, którego widać z zewnątrz. */
 interface Actor {
@@ -255,9 +257,10 @@ export class SceneRenderer {
     const time = now / 1000
 
     camera.update(state, elapsed, dt, time)
-    const mode: Mode = !isBotTurn(state) ? 'eyes' : this.inside ? 'body' : 'watch'
+    const near = state.phase.name === 'batFlight' ? ridden(state.phase, elapsed) : 1
+    const mode: Mode = !isBotTurn(state) ? (near < 1 ? 'ride' : 'eyes') : this.inside ? 'body' : 'watch'
     /** Gra widziana z miejsca tego, czyimi oczami patrzymy; null, gdy patrzy latające oko. */
-    const own = mode === 'eyes' ? state : mode === 'body' ? idleState(state) : null
+    const own = mode === 'eyes' || mode === 'ride' ? state : mode === 'body' ? idleState(state) : null
     if (mode === 'body') {
       this.body.borrow(camera, HUMAN, this.mode !== 'body')
       this.body.update(own!, elapsed, dt, time)
@@ -286,19 +289,23 @@ export class SceneRenderer {
     this.owner = owner
 
     if (mode === 'watch') this.lens.update(state, camera, 'lens', elapsed, dt, time)
+    else if (mode === 'ride') this.lens.update(state, camera, 'lens', elapsed, dt, time, near)
     else if (mode === 'eyes' && !isIntro(state.phase)) this.drone.update(state, camera, 'drone', elapsed, dt, time)
-    const eyes = this.eyes
-    const { x, y, yaw, tilt } = mode === 'watch' ? this.lens : eyes
-    const roll = mode === 'watch' ? 0 : eyes.roll
+    const { eyes, lens } = this
+    /** Ile w obrazie jest z oczu gracza, a ile z latającego oka. */
+    const part = mode === 'watch' ? 0 : mode === 'ride' ? near : 1
+    const place = part ** 3
+    const yaw = part === 1 ? eyes.yaw : lens.yaw + turnBetween(lens.yaw, eyes.yaw) * part
+    const roll = eyes.roll * part
     view.frame(front.width, front.height, roll)
     this.eye = {
-      x,
-      y,
-      h: mode === 'watch' ? this.lens.h : eyes.eye,
+      x: mix(lens.x, eyes.x, place),
+      y: mix(lens.y, eyes.y, place),
+      h: mix(lens.h, eyes.eye, place),
       fx: Math.sin(yaw),
       fy: -Math.cos(yaw),
-      focal: front.height * (mode === 'watch' ? STYLE.lens.focal : FOCAL),
-      horizon: front.height * (HORIZON - tilt),
+      focal: front.height * mix(STYLE.lens.focal, FOCAL, part),
+      horizon: front.height * (HORIZON - mix(lens.tilt, eyes.tilt, part)),
       center: front.width / 2,
     }
     this.hotspots = []
@@ -377,6 +384,8 @@ export class SceneRenderer {
         mood.red = 0.7 * fading(900)
         break
       case 'batFlight':
+        // Mrugnięcie zakrywa chwilę, w której kamera wychodzi z ciała.
+        mood.shown = smooth(Math.abs(elapsed - MORPH.out) / 260)
         mood.red = 0.35 * smooth(elapsed / DURATION.batMorph)
         break
       case 'batLand':
@@ -453,9 +462,9 @@ export class SceneRenderer {
     const progress =
       phase.name === 'walk' ? walkProgress(phase, elapsed) : phase.name === 'crawl' ? crawlProgress(elapsed) : phase.name === 'batFlight' ? clamp01((flown(phase, elapsed) % 1) * 2) : smooth(elapsed / DURATION.retreatStep)
 
-    const near: Light[] = flame > 0.01 && own ? [this.candle(own, elapsed, time, flame)] : []
+    const near: Light[] = flame > 0.01 && own && mode !== 'ride' ? [this.candle(own, elapsed, time, flame)] : []
     // Latające oko samo słabo świeci, żeby i w zupełnej ciemności było widać, kogo ogląda.
-    if (!own) near.push({ x: eye.x, y: eye.y, h: eye.h, power: lamps.some(({ active }) => active) ? 0.8 : 1.5, core: 0.5, reach: 1.9, shadows: null, warmth: -0.25 })
+    if (!own || mode === 'ride') near.push({ x: eye.x, y: eye.y, h: eye.h, power: lamps.some(({ active }) => active) ? 0.8 : 1.5, core: 0.5, reach: 1.9, shadows: null, warmth: -0.25 })
     return [...new Set([...before, ...after])].slice(0, DATA.maxTiles).map((key) => {
       const tile = tiles[key]
       const geometry = geometryOf(tiles, tile)
@@ -687,7 +696,7 @@ export class SceneRenderer {
     const x = pose.x + fx * ahead - fy * side
     const y = pose.y + fy * ahead + fx * side
     // Kto czeka na swoją turę, odwraca głowę w stronę patrzącego, a w podglądzie – w stronę tego, kto gra.
-    const target = this.mode === 'watch' ? this.camera.self : eye
+    const target = this.mode === 'watch' || this.mode === 'ride' ? this.camera.self : eye
     const gaze = active ? 0 : Math.max(-1.05, Math.min(1.05, turnBetween(pose.yaw, bearingTo({ x, y }, target))))
     const { hero, downed } = player
     const blade = act?.blade ?? null
@@ -752,7 +761,7 @@ export class SceneRenderer {
     if (crossing && phase.dir !== dir && phase.breach) return
     const closed = isCombat(phase) || (phase.name === 'explore' && state.movesLeft === 0)
     // Wyrwa rozwiera się przed duchem, a nie przed tym, kto na niego patrzy.
-    const near = distance(this.mode === 'watch' ? this.camera.self : eye, middle)
+    const near = distance(this.mode === 'watch' || this.mode === 'ride' ? this.camera.self : eye, middle)
     const open = closed ? 0.1 : crossing && phase.breach ? 1.02 + smooth(elapsed / 400) * 0.2 : mix(0.66, 1.02, smooth((0.7 - near) / 0.4)) + Math.sin(time * 2.3 + dir) * 0.025
     const light = clamp01(Math.max(0.16, rays.glowAt(visible, middle.x - into.x * 0.05, middle.y - into.y * 0.05, 0.2) * 1.5))
     const seed = Math.floor(hash2(tile.x * 31 + dir, tile.y * 57 + 3) * 1000)
@@ -1237,10 +1246,10 @@ export class SceneRenderer {
       case 'batFlight':
       case 'batLand': {
         const landing = phase.name === 'batLand'
-        for (const late of [0, 110]) burst((elapsed - (landing ? 200 : 60) - late) / 950, 131 + late, 150, 0.32, -0.08, SMOKE, 1.7)
-        const wings = landing ? 1 - smooth(elapsed / 420) : smooth((elapsed - 260) / (DURATION.batMorph - 200))
+        for (const late of [0, 110]) burst((elapsed - (landing ? 200 : MORPH.burst) - late) / 950, 131 + late, 150, 0.32, -0.08, SMOKE, 1.7)
+        const wings = landing ? 1 - smooth(elapsed / 420) : smooth((elapsed - MORPH.spread) / (MORPH.grown - MORPH.spread))
         if (wings <= 0) break
-        const flap = Math.sin(time * 24)
+        const flap = Math.sin(time * FLAPS)
         const air = this.screenOf(x, y, EYE + 0.05 + flap * 0.008)
         drawBat(front, air.x, air.y, air.scale * 0.0062 * wings, PLAYER_LOOKS[cast[cast.length - 1].index], { flap, bank: camera.bank * 0.8 }, 1)
         break
@@ -1303,25 +1312,19 @@ export class SceneRenderer {
     return { x: width / 2 + Math.tan(Math.max(-1.25, Math.min(1.25, angle))) * height * FOCAL, y: height * 0.42 }
   }
 
-  /** Gracz w postaci nietoperza: wzbija się z kłębu dymu, prowadzi przez korytarze i znika w drugim. */
+  /** Przemiana i lot oczami nietoperza: dym, a potem pęd i własne skrzydła po bokach. Z zewnątrz rysuje go `drawOutside`. */
   private drawFlight(state: GameState, elapsed: number, time: number, scale: number): void {
-    const { front, camera } = this
+    const { front, camera, mode } = this
     const { phase } = state
     const { width, height } = front
     const landing = phase.name === 'batLand'
-    const rise = landing ? 1 : smooth((elapsed - 260) / (DURATION.batMorph - 200))
-    const dive = landing ? smooth(elapsed / 420) : 0
-    if (phase.name === 'batFlight') {
-      const flying = smooth((elapsed - DURATION.batMorph + 150) / 300)
-      if (flying > 0) drawRush(front, time, flying, scale)
+    const near = phase.name !== 'batFlight' ? 1 : elapsed < MORPH.out ? 0 : ridden(phase, elapsed)
+    const shown = landing ? 1 - smooth(elapsed / 480) : smooth((near - 0.82) / 0.18)
+    if (shown > 0) {
+      if (!landing) drawRush(front, time * 0.55, shown * 0.55, scale)
+      drawOwnWings(front, { flap: 0.2 + Math.sin(time * FLAPS) * 0.55, bank: camera.bank * 0.5 }, shown)
     }
-    if (rise > 0 && dive < 1) {
-      const flap = Math.sin(time * 24)
-      const x = width * 0.5 + (camera.bank * 62 + Math.sin(time * 3.1) * 4) * scale
-      const y = mix(mix(height * 1.12, height * 0.5, rise), height * 0.86, dive) - flap * 2.4 * scale
-      drawBat(front, x, y, scale * mix(mix(2.6, 1.05, rise), 3.6, dive), PLAYER_LOOKS[state.current], { flap, bank: camera.bank * 0.8 }, 1)
-    }
-    drawMorph(front, width / 2, height * (landing ? 0.8 : 0.92), (elapsed - (landing ? 260 : 60)) / 950, scale)
+    if (mode !== 'ride') drawMorph(front, width / 2, height * (landing ? 0.8 : 0.92), (elapsed - (landing ? 260 : 60)) / 950, scale)
   }
 
   private drawHands(state: GameState, outfit: Outfit, elapsed: number, dt: number, time: number, flame: number, scale: number): void {
@@ -1608,6 +1611,9 @@ function follow(pose: BladePose, target: BladePose & { quick: boolean }, dt: num
   pose.y += (target.y - pose.y) * rate
   pose.turn += (target.turn - pose.turn) * rate
 }
+
+/** Szybkość machania skrzydłami, w radianach na sekundę. */
+const FLAPS = 13
 
 /** Kiedy w miejsce rąk wyrastają skrzydła i kiedy po lądowaniu ręce wracają (w ms od początku etapu). */
 const WINGS = { grown: 280, gone: 620 } as const

@@ -109,19 +109,59 @@ kbd {
   position: absolute;
 }
 
-/* Ciemne tło, żeby HUD był czytelny także na tle pochodni. */
-.hud--life,
-.hud--moves {
-  background: rgb(0 0 0 / 0.7);
-  box-shadow: 0 0 0 calc(var(--px) * 3) rgb(0 0 0 / 0.7);
+/* Klawisz przy rzeczy, której dotyczy. */
+.key,
+.prompt kbd,
+.hints kbd,
+.combat__text kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: calc(var(--px) * 9);
+  height: calc(var(--px) * 9);
+  margin: 0;
+  padding: 0 calc(var(--px) * 2);
+  border: 0;
+  background: #fbf236;
+  color: #000;
+  font-family: 'Tiny5', monospace;
+  font-size: calc(var(--px) * 8);
+  line-height: 1;
 }
 
+/* Dwa klawisze jeden pod drugim w panelu walki nie mogą się stykać. */
+.combat__text kbd {
+  height: calc(var(--px) * 8);
+}
+
+.key[data-on='false'] {
+  background: #222034;
+  color: #847e87;
+}
+
+/* Lewy górny róg: życie. Karta rozwija się za nim, więc serca nie zmieniają kolumny. */
 .hud--life {
   top: calc(var(--px) * 5);
   left: calc(var(--px) * 6);
   display: grid;
   grid-template-columns: auto auto;
-  gap: calc(var(--px) * 3) calc(var(--px) * 5);
+  justify-content: start;
+  column-gap: calc(var(--px) * 4);
+  background: rgb(0 0 0 / 0.7);
+  box-shadow: 0 0 0 calc(var(--px) * 3) rgb(0 0 0 / 0.7);
+}
+
+.hud--life[data-help='true'] {
+  background: none;
+  box-shadow: none;
+}
+
+.hud--life .label {
+  white-space: nowrap;
+}
+
+.hud--life > .label {
+  grid-area: 1 / 1 / 2 / 3;
+  margin-bottom: calc(var(--px) * 3);
 }
 
 /* Trafiony gracz: cały panel życia drga. */
@@ -146,8 +186,11 @@ kbd {
 }
 
 .candle {
-  grid-area: 1 / 2 / 4 / 3;
-  align-self: center;
+  display: flex;
+  grid-area: 2 / 2 / 4 / 3;
+  align-items: center;
+  align-self: start;
+  gap: calc(var(--px) * 3);
 }
 
 /* Znak udręki ma zawsze swoje miejsce, więc serca i punkty się nie przesuwają. */
@@ -161,6 +204,8 @@ kbd {
 }
 
 .vitality {
+  grid-area: 2 / 1;
+  margin-bottom: calc(var(--px) * 3);
   display: flex;
   align-items: center;
   gap: calc(var(--px) * 3);
@@ -195,8 +240,14 @@ kbd {
 
 .fear {
   display: grid;
+  grid-area: 3 / 1;
+  align-content: start;
+  justify-items: start;
   gap: calc(var(--px) * 2);
-  margin-top: calc(var(--px) * 2);
+}
+
+.hud--life[data-help='true'] .fear {
+  gap: calc(var(--px) * 1);
 }
 
 .label--fear {
@@ -207,9 +258,8 @@ kbd {
   color: #ac3232;
 }
 
-/* Drugi pasek: jednolity, bo się ładuje. Napis jest niski, żeby zmieścił się nad bronią. */
+/* Drugi pasek: jednolity, bo się ładuje. */
 .label--panic {
-  height: calc(var(--px) * 6);
   margin-top: calc(var(--px) * 1);
   color: #5b5b8f;
 }
@@ -236,34 +286,156 @@ kbd {
   animation: pulse 0.5s steps(2) infinite;
 }
 
+/* Lewy dolny róg: plecak, a obok niego broń. */
 .hud--items {
-  top: calc(var(--px) * 67);
+  bottom: calc(var(--px) * 5);
   left: calc(var(--px) * 6);
-  display: grid;
-  gap: calc(var(--px) * 3);
-}
-
-.hud--items .label {
-  justify-self: start;
-  padding: 0 calc(var(--px) * 2);
-  background: rgb(0 0 0 / 0.7);
-}
-
-.label--weapons {
-  color: #df7126;
+  display: flex;
+  flex-direction: row-reverse;
+  gap: calc(var(--px) * 6);
 }
 
 .slots {
+  display: flex;
+  gap: calc(var(--px) * 2);
+}
+
+/* W walce środek dołu zajmuje jej panel: plecak staje z lewej, a broń z prawej. */
+.hud--items[data-fight='true'] {
+  right: calc(var(--px) * 6);
+  align-items: end;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.hud--items[data-fight='true'] .slots--pack {
   display: grid;
   grid-template-columns: auto auto;
-  justify-content: start;
-  gap: calc(var(--px) * 2);
-  margin-bottom: calc(var(--px) * 3);
+  pointer-events: auto;
 }
 
 .slot {
   position: relative;
   background: rgb(0 0 0 / 0.7);
+}
+
+.slot .key {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: calc(var(--px) * 7);
+  height: calc(var(--px) * 8);
+  padding: 0 var(--px);
+}
+
+/* ---------- Karta pod klawiszem H ---------- */
+
+.help-card {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--px) * 102);
+  border-right: var(--px) solid #4b692f;
+  background: #0b0910;
+  animation: unroll 0.16s steps(4);
+}
+
+@keyframes unroll {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+.hud--items[data-help='true'] {
+  top: calc(var(--px) * 66);
+  right: auto;
+  bottom: auto;
+  display: grid;
+  gap: calc(var(--px) * 5);
+  width: calc(var(--px) * 90);
+  animation: unroll 0.16s steps(4);
+}
+
+.hud--items[data-help='true'] .slots {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: calc(var(--px) * 18) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--px) * 3);
+  height: calc(var(--px) * 16);
+  text-align: left;
+}
+
+.entry:disabled {
+  cursor: default;
+}
+
+button.entry:enabled:hover {
+  background: #222034;
+}
+
+.entry[data-off='true'] {
+  opacity: 0.45;
+}
+
+.entry[data-empty='true'] {
+  color: #595652;
+}
+
+.entry .slot__item {
+  position: relative;
+  inset: auto;
+  overflow: hidden;
+  height: calc(var(--px) * 16);
+}
+
+.entry .slot__item canvas {
+  position: absolute;
+  top: calc(var(--px) * -3);
+  left: calc(var(--px) * -2);
+}
+
+.entry__text {
+  line-height: calc(var(--px) * 7);
+  white-space: nowrap;
+}
+
+.entry__text small {
+  display: block;
+  color: #9badb7;
+  font-size: inherit;
+}
+
+.entry[data-empty='true'] small {
+  color: inherit;
+}
+
+/* Sterowanie obok karty, nad licznikiem ruchów. */
+.hud--controls {
+  right: calc(var(--px) * 6);
+  bottom: calc(var(--px) * 24);
+  display: grid;
+  gap: var(--px);
+  padding: calc(var(--px) * 3);
+  background: #0b0910;
+  color: #9badb7;
+}
+
+.hud--controls div {
+  display: grid;
+  grid-template-columns: calc(var(--px) * 26) auto;
+  align-items: center;
+  gap: calc(var(--px) * 4);
+}
+
+.hud--controls dt {
+  text-align: right;
 }
 
 /* Broń, której duch nie uniesie, i zwój, który na razie nie zadziała. */
@@ -272,17 +444,6 @@ kbd {
 }
 
 /* Premia w rogu miejsca na broń. */
-.slot__key {
-  position: absolute;
-  top: 0;
-  left: 0;
-  padding: 0 var(--px);
-  background: #000;
-  color: #fbf236;
-  font-family: 'Tiny5', monospace;
-  line-height: calc(var(--px) * 7);
-}
-
 .slot__bonus {
   position: absolute;
   right: calc(var(--px) * 1);
@@ -307,17 +468,62 @@ button.slot:enabled:hover {
   background: #323c39;
 }
 
-.hud--moves {
-  top: calc(var(--px) * 5);
-  left: 50%;
-  display: grid;
-  justify-items: center;
-  gap: calc(var(--px) * 3);
-  transform: translateX(-50%);
+/* Prawy dolny róg: ruchy, koniec tury i karta z opisami. */
+.hud--turn {
+  right: calc(var(--px) * 6);
+  bottom: calc(var(--px) * 5);
+  display: flex;
+  align-items: stretch;
 }
 
-.hud--moves[data-away='true'] {
+/* W walce w samym rogu stoi broń. */
+.hud--turn[data-fight='true'] {
+  bottom: calc(var(--px) * 31);
+}
+
+.game[data-help='true'] .hud--turn[data-fight='true'] {
+  bottom: calc(var(--px) * 72);
+}
+
+.moves {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 5);
+  padding: calc(var(--px) * 3);
+  background: rgb(0 0 0 / 0.8);
+}
+
+.moves[data-away='true'] {
   visibility: hidden;
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 3);
+  color: #9badb7;
+  white-space: nowrap;
+}
+
+.action:disabled {
+  cursor: default;
+}
+
+.action:enabled:hover {
+  color: #fff;
+}
+
+.action[data-strong='true'] {
+  color: #99e550;
+}
+
+.action[data-strong='true'] .key {
+  animation: pulse 0.9s steps(2) infinite;
+}
+
+.action--help {
+  padding: calc(var(--px) * 3);
+  background: rgb(0 0 0 / 0.8);
 }
 
 .boot {
@@ -347,39 +553,13 @@ button.slot:enabled:hover {
   top: calc(var(--px) * 5);
   right: calc(var(--px) * 6);
   display: grid;
-  grid-template-columns: auto auto;
-  justify-content: space-between;
-  gap: calc(var(--px) * 3);
+  justify-items: end;
+  gap: calc(var(--px) * 2);
 }
 
 .minimap {
   position: relative;
-  grid-column: 1 / 3;
   background: rgb(0 0 0 / 0.88);
-}
-
-.zoom {
-  display: flex;
-  align-self: start;
-  gap: calc(var(--px) * 2);
-}
-
-.zoom button {
-  width: calc(var(--px) * 11);
-  height: calc(var(--px) * 11);
-  border: var(--px) solid #4b692f;
-  background: rgb(0 0 0 / 0.7);
-  color: #99e550;
-  font-family: 'Tiny5', monospace;
-}
-
-.zoom button:hover:enabled {
-  background: #323c39;
-}
-
-.zoom button:disabled {
-  color: #323c39;
-  cursor: default;
 }
 
 .minimap__frame {
@@ -391,7 +571,6 @@ button.slot:enabled:hover {
 .scores {
   display: grid;
   gap: calc(var(--px) * 2);
-  justify-self: end;
   padding: calc(var(--px) * 2);
   background: rgb(0 0 0 / 0.7);
 }
@@ -424,9 +603,32 @@ button.slot:enabled:hover {
 
 /* ---------- Podpowiedzi ---------- */
 
+/* Co można zrobić z rzeczą przed graczem: tuż pod środkiem spojrzenia. */
+.prompt {
+  position: absolute;
+  top: calc(50% + var(--px) * 8);
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--px) * 2);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.prompt .hint {
+  padding: calc(var(--px) * 2) calc(var(--px) * 4) calc(var(--px) * 2) calc(var(--px) * 2);
+  background: rgb(0 0 0 / 0.85);
+  white-space: nowrap;
+}
+
+.prompt .hint--strong {
+  color: #fff;
+}
+
+/* Komunikaty mijają plecak i ruchy górą. */
 .hints {
   position: absolute;
-  bottom: calc(var(--px) * 5);
+  bottom: calc(var(--px) * 31);
   left: 50%;
   display: grid;
   justify-items: center;
@@ -456,6 +658,25 @@ button.slot:enabled:hover {
   padding: calc(var(--px) * 2) calc(var(--px) * 4);
   background: rgb(0 0 0 / 0.75);
   white-space: nowrap;
+}
+
+/* Karta zabiera lewą stronę, więc to, co stoi na dole, przesuwa się na środek reszty ekranu. */
+.game[data-help='true'] .hints,
+.game[data-help='true'] .window--combat {
+  left: calc(50% + var(--px) * 51);
+}
+
+/* Z prawej stoi sterowanie: długi komunikat łamie się obok niego. */
+.game[data-help='true'][data-view='gra'] .hints {
+  left: calc(var(--px) * 107);
+  justify-items: start;
+  max-width: calc(100vw - var(--px) * 203);
+  transform: none;
+}
+
+.game[data-help='true'][data-view='gra'] .hints__message {
+  height: auto;
+  white-space: normal;
 }
 
 .hint {
@@ -894,7 +1115,8 @@ button.slot:enabled:hover {
 }
 
 .combat__text span {
-  height: calc(var(--px) * 16);
+  height: calc(var(--px) * 18);
+  line-height: calc(var(--px) * 9);
 }
 
 /* Pergamin do rysowania znaku wisi nad panelem walki, więc widać też uciekający czas. */
@@ -1195,7 +1417,7 @@ button.slot:enabled:hover {
 
 .warning[data-side='behind'] {
   top: auto;
-  bottom: calc(var(--px) * 34);
+  bottom: calc(var(--px) * 62);
   left: 50%;
   transform: translateX(-50%);
 }
@@ -1276,45 +1498,97 @@ button.slot:enabled:hover {
   font-size: 24px;
 }
 
+.vista {
+  position: absolute;
+  inset: 0;
+  width: calc(var(--px) * var(--view-w));
+  height: calc(var(--px) * var(--view-h));
+}
+
 .title {
   position: absolute;
   inset: 0;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: calc(var(--px) * 7);
-  background: rgb(0 0 0 / 0.62);
-  cursor: pointer;
+  overflow: hidden;
 }
 
-.controls {
-  display: grid;
-  gap: calc(var(--px) * 2);
+.title__name {
+  position: absolute;
+  top: calc(var(--px) * -4);
+  /* Litery nie wypełniają płótna do końca, więc środek napisu wypada trochę w lewo. */
+  left: calc(50% + var(--px) * 4);
+  margin: 0;
+  line-height: 0;
+  transform: translateX(-50%);
 }
 
-.controls div {
-  display: grid;
-  grid-template-columns: calc(var(--px) * 44) auto;
-  align-items: center;
-  gap: calc(var(--px) * 6);
+/* Najpierw napis drży razem z ziemią, a gdy gracz spada, zostaje w górze. */
+.title[data-falling='true'] .title__name {
+  animation:
+    title-quake 0.16s steps(2) 7,
+    title-away 0.55s cubic-bezier(0.5, 0, 0.9, 0.4) 1.12s forwards;
 }
 
-.controls dt {
-  text-align: right;
+@keyframes title-quake {
+  0%,
+  100% {
+    transform: translate(-50%, 0);
+  }
+
+  35% {
+    transform: translate(calc(-50% + var(--px) * 2), var(--px));
+  }
+
+  70% {
+    transform: translate(calc(-50% - var(--px) * 2), calc(var(--px) * -1));
+  }
 }
 
-.title__start {
-  color: #99e550;
-  animation: pulse 1.4s steps(2) infinite;
+@keyframes title-away {
+  from {
+    transform: translate(-50%, 0);
+  }
+
+  to {
+    transform: translate(-50%, -110%);
+  }
+}
+
+.title__menu {
+  position: absolute;
+  bottom: calc(var(--px) * 9);
+  left: 50%;
+  display: flex;
+  gap: calc(var(--px) * 8);
+  transform: translateX(-50%);
+}
+
+/* Za wyborem postaci jest już tylko ciemność, a okno się z niej wyłania. */
+.game[data-phase='heroes'] .shade {
+  background: none;
+  animation: emerge 0.5s steps(6);
+}
+
+@keyframes emerge {
+  from {
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pulse,
   .curse[data-on='true'],
-  .title__start,
+  .game[data-phase='heroes'] .shade,
   .panic[data-full='true'],
   .keycap[data-state='wanted'],
+  .action[data-strong='true'] .key,
+  .help-card,
+  .hud--items[data-help='true'],
   .hud--life[data-hit='true'] {
+    animation: none;
+  }
+
+  .title[data-falling='true'] .title__name {
+    visibility: hidden;
     animation: none;
   }
 

@@ -1,7 +1,7 @@
 import { DURATION } from '../game/config.ts'
 import { bestWeapon, currentPlayer, isGhost } from '../game/reducer.ts'
 import type { GameState, WeaponKind } from '../game/types.ts'
-import { isDuel, PICKUP, risen, SIP, smooth, STRIDE } from './camera.ts'
+import { isDuel, MORPH, PICKUP, risen, SIP, smooth, STRIDE } from './camera.ts'
 import { QUARTER } from './gaze.ts'
 import type { Stance } from './figures.ts'
 
@@ -29,8 +29,8 @@ export interface Act {
   solid: number
 }
 
-/** Kiedy ciało znika w kłębie dymu przemiany i kiedy z niego wraca. */
-const SMOKE = { gone: 320, back: 560 } as const
+/** Kiedy po lądowaniu ciało wraca z kłębu dymu. */
+const BACK = 560
 
 export function actOf(state: GameState, elapsed: number, steps: number): Act {
   const player = currentPlayer(state)
@@ -125,10 +125,13 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
       break
     }
     case 'batFlight':
-      act.solid = elapsed < SMOKE.gone ? 1 : 0
+      // Unosi się i drży coraz mocniej, aż znika w dymie.
+      act.lift = 0.09 * smooth((elapsed - MORPH.out) / (MORPH.gone - MORPH.out))
+      act.side = Math.sin(elapsed * 0.06) * 0.012 * smooth((elapsed - MORPH.out) / 600)
+      act.solid = elapsed < MORPH.gone ? 1 : 0
       break
     case 'batLand':
-      act.solid = elapsed < SMOKE.back ? 0 : 1
+      act.solid = elapsed < BACK ? 0 : 1
       break
     case 'portalIn':
       act.solid = 1 - smooth((elapsed - 420) / 480)

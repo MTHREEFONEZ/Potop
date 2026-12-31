@@ -18,18 +18,20 @@ interface Props {
   settings: Settings
   onChange: (settings: Settings) => void
   onResume: () => void
+  /** Same opcje, bez pauzy: „Wróć" od razu zamyka okno. */
+  optionsOnly?: boolean
 }
 
 /** Pauza: wznowienie gry i opcje. Oba widoki mieszczą się w tym samym oknie o stałym rozmiarze. */
-export function PauseMenu({ settings, onChange, onResume }: Props) {
-  const [view, setView] = useState<'menu' | 'options'>('menu')
+export function PauseMenu({ settings, onChange, onResume, optionsOnly = false }: Props) {
+  const [view, setView] = useState<'menu' | 'options'>(optionsOnly ? 'options' : 'menu')
   const [focused, setFocused] = useState(0)
   const open = (next: 'menu' | 'options', focus = 0) => {
     setView(next)
     setFocused(focus)
   }
   const reset = () => onChange(DEFAULTS)
-  const back = () => open('menu', 1)
+  const back = () => (optionsOnly ? onResume() : open('menu', 1))
   const actions = view === 'menu' ? [onResume, () => open('options')] : [null, null, reset, back]
 
   useKeyboard((event) => {
