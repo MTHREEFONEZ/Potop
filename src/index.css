@@ -1430,7 +1430,7 @@ button.slot:enabled:hover {
 
 .window--pause {
   --w: 212;
-  --h: 124;
+  --h: 151;
   grid-template-rows: calc(var(--px) * 24) minmax(0, 1fr) calc(var(--px) * 18);
 }
 

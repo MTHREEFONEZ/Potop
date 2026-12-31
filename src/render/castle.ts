@@ -20,7 +20,7 @@ export const vistaPixel = (height: number, ratio: number): number => Math.max(2,
 export const vistaMargin = (height: number): number => Math.ceil((height / DRAFT) * 12)
 
 /** Kolejne chwile upadku, w ms od wciśnięcia „Graj": ziemia pęka, osuwa się, a na końcu jest już tylko mrok. */
-const PLUNGE = { drops: 1150, dark: 2300, black: 3300 } as const
+export const PLUNGE = { drops: 1150, dark: 2300, black: 3300 } as const
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t
@@ -82,6 +82,12 @@ const WALL = tones(8, '#160d1e', '#33223c', '#5a3d50', '#8a6060', '#bb8468', '#e
 const BRICK = tones(6, '#24101f', '#52243a', '#8a3638', '#c25a3c', '#ec8a52')
 const SLATE = tones(6, '#140f20', '#2f2540', '#574560', '#8d7084', '#d6a7a0')
 
+
+/** Gotowe wyniki `dim` dla dziesięciu poziomów światła, osobno dla każdej składowej koloru: liczone co piksel spowalniały menu. */
+const dimmed = (shift: number) => Uint32Array.from({ length: 11 * 256 }, (_, i) => dim(((i & 255) << shift) >>> 0, (i >> 8) / 10) & (255 << shift))
+const DIM_RED = dimmed(0)
+const DIM_GREEN = dimmed(8)
+const DIM_BLUE = dimmed(16)
 
 // ---------- Zdjęcie ----------
 
@@ -199,8 +205,11 @@ export class CastleView {
   private readonly castle: Layer
   private readonly brush: Layer
   private readonly ground: Layer
-  /** 0–1: ile światła zostawia w danym miejscu mrok za napisami menu. */
-  private readonly shade: Float32Array
+  /** Ile światła, w dziesiątych częściach, zostawia w danym miejscu mrok za napisami menu. */
+  private readonly shade: Uint8Array
+  /** Niebo płynie powoli, więc w każdej klatce odświeża się tylko co czwarty wiersz. */
+  private readonly sky: Layer
+  private turn = -1
 
   /** `width` i `height` obejmują już margines, który wystaje poza ekran. */
   constructor(width: number, height: number, margin: number, photo: CanvasImageSource) {
@@ -221,10 +230,11 @@ export class CastleView {
     this.brush = this.paintBrush(layer(1))
     this.ground = this.paintGround(new Layer(width + SPARE * 2, Math.round(height * 1.55) + SPARE * 2, 1.5))
     this.soil = this.paintSoil()
-    this.shade = Float32Array.from({ length: width * height }, (_, i) => {
+    this.sky = layer(0.4)
+    this.shade = Uint8Array.from({ length: width * height }, (_, i) => {
       const [x, y] = [i % width, Math.floor(i / width)]
       const aside = (x - margin) / seenWide
-      return Math.min(1, mix(0.2, 1, smooth((aside - (narrow ? -0.2 : 0.14)) / 0.3)) + grainAt(x, y, 28) * 0.1)
+      return Math.ceil(clamp01(mix(0.2, 1, smooth((aside - (narrow ? -0.2 : 0.14)) / 0.3)) + grainAt(x, y, 28) * 0.1) * 10)
     })
   }
 
@@ -368,8 +378,19 @@ export class CastleView {
     }
   }
 
+  private paintSky(time: number): void {
+    const { sky, width, broad, cloud, top, scale, size } = this
+    const horizon = top + HORIZON * scale
+    const rows = Math.min(sky.height, Math.ceil(horizon + 40 * size) + SPARE)
+    for (let j = 0; j < rows; j++) {
+      if (this.turn >= 0 && j % 4 !== this.turn) continue
+      for (let i = 0; i < sky.width; i++) sky.pixels[j * sky.width + i] = skyAt(i - SPARE, j - SPARE, width, horizon, time, cloud, broad)
+    }
+    this.turn = (this.turn + 1) % 4
+  }
+
   draw(out: PixelBuffer, time: number, { falling, veil = 0, still = false }: Shot): void {
-    const { width, height, size, broad, scale, top, hills, castle, brush, ground, cloud, mist, soil, shade } = this
+    const { width, height, size, broad, scale, top, hills, castle, brush, ground, sky, mist, soil, shade } = this
     if (falling !== null && falling >= PLUNGE.black) {
       out.clear(BLACK)
       return
@@ -401,7 +422,7 @@ export class CastleView {
     const [groundX, groundY] = shift(ground.depth, glance * 0.42 + drop)
     const lifted = glance * 0.17 + drop * 0.1
     const [skyX, skyY] = shift(0.4, lifted)
-    const horizon = top + HORIZON * scale
+    this.paintSky(time)
     const night = falling === null ? veil : smooth((t - PLUNGE.dark + 700) / 1300)
     /** Im szybciej gracz spada, tym bardziej ziemia rozmazuje się w pionowe smugi. */
     const smear = 1 + gone * 5
@@ -437,7 +458,7 @@ export class CastleView {
         if (color === 0) {
           color = at(castle, x - castleX, y - castleY)
           if (color === 0) color = at(hills, x - hillX, y - hillY)
-          if (color === 0) color = skyAt(x - skyX, y - skyY, width, horizon, time, cloud, broad)
+          if (color === 0) color = at(sky, x - skyX, y - skyY) || SKY[0]
           // Fioletowa mgła stoi w kanionie i podchodzi pod mury.
           const [fx, fy] = [x - castleX, y - castleY]
           const low = ((fy - top) / scale - CANYON) / 210
@@ -447,8 +468,12 @@ export class CastleView {
             if (thick > 0) color = blend(color, sheer(toneOf(FOG, thick * 1.7 + grainAt(fx, fy, 25) * 0.3), Math.min(0.82, 0.3 + thick)))
           }
         }
-        const light = shade[i] + (1 - shade[i]) * clear
-        pixels[i] = light >= 1 ? color : dim(color, Math.ceil(light * 10) / 10)
+        const light = shade[i] >= 10 ? 10 : Math.ceil(shade[i] + (10 - shade[i]) * clear)
+        if (light < 10) {
+          const row = light << 8
+          color = (0xff000000 | DIM_BLUE[row | ((color >> 16) & 255)] | DIM_GREEN[row | ((color >> 8) & 255)] | DIM_RED[row | (color & 255)]) >>> 0
+        }
+        pixels[i] = color
       }
     }
     /** Punkt planu na ekranie, już po przechyleniu kamery. */

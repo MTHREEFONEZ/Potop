@@ -13,12 +13,12 @@ import { LootWindow } from './ui/LootWindow.tsx'
 import { SpellChoice } from './ui/SpellChoice.tsx'
 import { SpellScroll } from './ui/SpellScroll.tsx'
 import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
-import { useMenuSound } from './ui/menuSound.ts'
 import { Banner, DamageNumber, ScareWarning, Unsupported } from './ui/Overlays.tsx'
 import { PausedContext } from './ui/paused.ts'
 import { PauseMenu } from './ui/PauseMenu.tsx'
 import { SceneView } from './ui/SceneView.tsx'
 import { useSettings } from './ui/settings.ts'
+import { useSounds } from './ui/useSounds.ts'
 import { Spectate } from './ui/Spectate.tsx'
 import { TileChoice } from './ui/TileChoice.tsx'
 import { TitleScreen, Vista } from './ui/TitleScreen.tsx'
@@ -44,7 +44,6 @@ export default function App() {
   const [paused, setPaused] = useState(false)
   /** Opcje otwarte z ekranu tytułowego, a nie z pauzy. */
   const [tuning, setTuning] = useState(false)
-  const playMenuSound = useMenuSound()
   const pausedAt = useRef(0)
   const [settings, setSettings] = useSettings()
   const [state, dispatch] = useGame(paused)
@@ -58,6 +57,7 @@ export default function App() {
   const [supported] = useState(canDraw)
   const [camera] = useState(() => new Camera())
   useBot(state, dispatch, camera, paused)
+  const playMenuSound = useSounds(state, camera, paused, settings.volume)
   /** Oczy własnej postaci, gdy tura jest cudza. */
   const [body] = useState(() => new Camera())
   const [wantsBody, setWantsBody] = useState(false)
@@ -242,7 +242,7 @@ export default function App() {
         <SceneView state={state} camera={camera} body={body} inside={inside} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
         {(phase.name === 'title' || phase.name === 'plunge') && <Vista scale={scale} falling={phase.name === 'plunge'} />}
         {(phase.name === 'title' || phase.name === 'plunge') && (
-          <TitleScreen scale={scale} falling={phase.name === 'plunge'} covered={tuning} playSound={playMenuSound} onStart={() => dispatch({ type: 'start' })} onOptions={() => setTuning(true)} />
+          <TitleScreen falling={phase.name === 'plunge'} covered={tuning} playSound={playMenuSound} onStart={() => dispatch({ type: 'start' })} onOptions={() => setTuning(true)} />
         )}
         {(phase.name === 'sack' || phase.name === 'heroes' || phase.name === 'possess' || phase.name === 'world' || phase.name === 'rouse' || phase.name === 'wake') && (
           <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
@@ -313,7 +313,7 @@ export default function App() {
           />
         )}
         {mapVisible && <MapWindow state={inside ? idleState(state) : state} onClose={() => setMapOpen(false)} />}
-        {paused && <PauseMenu settings={settings} onChange={setSettings} onResume={resume} />}
+        {paused && <PauseMenu playSound={playMenuSound} settings={settings} onChange={setSettings} onResume={resume} />}
         {tuning && <PauseMenu optionsOnly playSound={playMenuSound} settings={settings} onChange={setSettings} onResume={() => setTuning(false)} />}
       </main>
     </PausedContext>

@@ -19,6 +19,9 @@ const TIMES = {
 /** Tyle przed końcem etapu ręce opadają. */
 const DROPS = 480
 
+/** Kiedy młot spada na gwóźdź i kiedy czas zaczyna się cofać. */
+export const hitsOf = ({ through }: Nail) => TIMES[through ? 'through' : 'shallow']
+
 export interface NailMove {
   /** 0–1: jak wysoko są ręce. */
   raised: number
@@ -32,8 +35,9 @@ export interface NailMove {
   rewind: number
 }
 
-export function nailMove({ through }: Nail, elapsed: number): NailMove {
-  const { hits, back } = TIMES[through ? 'through' : 'shallow']
+export function nailMove(nail: Nail, elapsed: number): NailMove {
+  const { through } = nail
+  const { hits, back } = hitsOf(nail)
   const whole = through ? DURATION.nailThrough : DURATION.nail
   const done = hits.filter((at) => elapsed >= at).length
   const next = hits[done]

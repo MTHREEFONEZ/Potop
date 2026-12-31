@@ -1,7 +1,6 @@
 import { tones } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { LIMITS } from './settings.ts'
 
 const granite = tones(16, '#0c0907', '#39312c', '#786956', '#b6a58a', '#f4e3bf')
 
@@ -27,18 +26,19 @@ function drawChannel(buffer: PixelBuffer) {
 
 interface Props {
   testId: string
+  limits: { readonly min: number; readonly max: number; readonly step: number }
   value: number
   onChange: (value: number) => void
 }
 
-export function StoneSlider({ testId, value, onChange }: Props) {
+export function StoneSlider({ testId, limits, value, onChange }: Props) {
   return (
     <span className="stone-slider">
       <PixelCanvas width={388} height={profile.length} draw={drawChannel} />
       <input
         type="range"
         tabIndex={-1}
-        {...LIMITS}
+        {...limits}
         value={value}
         data-testid={testId}
         onChange={(event) => onChange(event.target.valueAsNumber)}

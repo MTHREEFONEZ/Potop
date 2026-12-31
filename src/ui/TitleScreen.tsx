@@ -1,10 +1,9 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CastleView, vistaMargin, vistaPixel } from '../render/castle.ts'
-import { pack } from '../render/palette.ts'
+import { pack, sheer } from '../render/palette.ts'
 import { hash2, PixelBuffer } from '../render/spray.ts'
 import { type Scale, turnOf, useKeyboard, walkOf } from './hooks.ts'
 import { MetalText } from './MetalText.tsx'
-import { PixelCanvas } from './PixelCanvas.tsx'
 import { Arrowhead, StoneCursor } from './TitlePointer.tsx'
 import './title.css'
 
@@ -26,6 +25,32 @@ const loadPhoto = (): Promise<HTMLImageElement> =>
 const gridOf = ({ pixel, width, height }: Scale) => {
   const fine = vistaPixel(height * pixel, window.devicePixelRatio || 1)
   return { fine, wide: Math.ceil((width * pixel) / fine), tall: Math.ceil((height * pixel) / fine) }
+}
+
+const EMBER = pack('#d8440f')
+const sparks = ['#491509', '#8e280b', '#d84c11', '#ff9b37'].map(pack)
+const dither = [0.125, 0.625, 0.875, 0.375]
+
+/** Żar bijący z dołu i iskry. Rysuje się na obrazie zamku, bo osobna warstwa na cały ekran zabierała połowę klatek. */
+function drawEmbers(buffer: PixelBuffer, time: number, power: number) {
+  const { width, height } = buffer
+  const tall = height * 0.45
+  // Szachownica 2 × 2 między pasami czterech odcieni poświaty.
+  for (let y = 0; y < tall * 0.4; y++) {
+    for (let x = 0; x < width; x++) {
+      const light = 4 - (10 * y) / tall - 14 * (x / width - 0.45) ** 2
+      const shade = Math.floor(light + dither[(y % 2) * 2 + (x % 2)])
+      if (shade > 0) buffer.set(x, height - 1 - y, sheer(EMBER, shade * 0.055 * power))
+    }
+  }
+  for (let i = 0; i < width / 11; i++) {
+    const age = (time / (5 + hash2(i, 1) * 6) + hash2(i, 2)) % 1
+    const x = Math.floor(hash2(i, 3) * width + age * 10 + Math.sin(i + age * 9) * 2)
+    const y = height - 1 - Math.floor(age * tall * (0.32 + hash2(i, 4) * 0.68))
+    const heat = Math.floor((1 - age) * 3 + hash2(i, Math.floor(time * 4)))
+    buffer.set(x, y, sheer(sparks[heat], power))
+    if (heat === 3 && i % 3 === 0) buffer.set(x, y + 1, sheer(sparks[1], power))
+  }
 }
 
 interface VistaProps {
@@ -68,7 +93,11 @@ export function Vista({ scale, falling }: VistaProps) {
         if (now - last < 1000 / FPS - 4) return
         last = now
         const start = since.current
-        view.draw(buffer, now / 1000, { falling: start === null ? null : Math.max(0, now - start), veil: Math.max(0, 1 - (now - begun) / 900), still })
+        const falling = start === null ? null : Math.max(0, now - start)
+        const veil = Math.max(0, 1 - (now - begun) / 900)
+        view.draw(buffer, now / 1000, { falling, veil, still })
+        const heat = falling === null ? 1 - veil : Math.max(0, 1 - falling / 500)
+        if (heat > 0) drawEmbers(buffer, still ? 0 : now / 1000, heat)
         buffer.flush(ctx)
       })
     })
@@ -93,7 +122,6 @@ export function Vista({ scale, falling }: VistaProps) {
 }
 
 interface TitleProps {
-  scale: Scale
   /** Ziemia już się zapada: przyciski znikają, a napis ucieka w górę. */
   falling: boolean
   /** Nad ekranem leży okno opcji i to ono słucha klawiatury. */
@@ -103,38 +131,12 @@ interface TitleProps {
   playSound: () => void
 }
 
-const glow = [0, ...['#0b0402', '#160703', '#210b04', '#2d1005'].map(pack)]
-const sparks = ['#491509', '#8e280b', '#d84c11', '#ff9b37'].map(pack)
-const dither = [0.125, 0.625, 0.875, 0.375]
-
-function drawEmbers(buffer: PixelBuffer, time: number) {
-  const { width, height } = buffer
-  // Szachownica 2 × 2 między pasami czterech odcieni poświaty.
-  for (let y = 0; y < height * 0.4; y++) {
-    for (let x = 0; x < width; x++) {
-      const light = 4 - 10 * y / height - 14 * (x / width - 0.45) ** 2
-      const shade = Math.floor(light + dither[(y % 2) * 2 + x % 2])
-      if (shade > 0) buffer.set(x, height - 1 - y, glow[shade])
-    }
-  }
-
-  for (let i = 0; i < width / 11; i++) {
-    const age = (time / (5 + hash2(i, 1) * 6) + hash2(i, 2)) % 1
-    const x = Math.floor(hash2(i, 3) * width + age * 10 + Math.sin(i + age * 9) * 2)
-    const y = height - 1 - Math.floor(age * height * (0.32 + hash2(i, 4) * 0.68))
-    const heat = Math.floor((1 - age) * 3 + hash2(i, Math.floor(time * 4)))
-    buffer.set(x, y, sparks[heat])
-    if (heat === 3 && i % 3 === 0) buffer.set(x, y + 1, sparks[1])
-  }
-}
-
 type Page = 'main' | 'credits' | 'exit' | 'closed'
 
-export function TitleScreen({ scale, falling, covered, onStart, onOptions, playSound }: TitleProps) {
+export function TitleScreen({ falling, covered, onStart, onOptions, playSound }: TitleProps) {
   const [page, setPage] = useState<Page>('main')
   const [focused, setFocused] = useState(0)
   const active = useRef<HTMLButtonElement>(null)
-  const { fine, wide, tall } = gridOf(scale)
   useEffect(() => {
     active.current?.focus({ preventScroll: true })
   }, [page, focused, covered])
@@ -191,9 +193,6 @@ export function TitleScreen({ scale, falling, covered, onStart, onOptions, playS
 
   return (
     <div className="title" data-falling={falling} data-testid="tytul">
-      <div className="title__backdrop" style={{ '--px': `${fine}px` } as CSSProperties}>
-        <PixelCanvas className="title__embers" width={wide} height={Math.ceil(tall * 0.45)} draw={drawEmbers} fps={wantsStillness() ? 0 : 12} />
-      </div>
       <h1 className="title__name" aria-label="POTOP">
         <MetalText text="POTOP" />
         <svg viewBox="0 0 200 14" shapeRendering="crispEdges" aria-hidden="true">

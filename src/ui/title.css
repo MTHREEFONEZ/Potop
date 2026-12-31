@@ -21,20 +21,6 @@
   overflow: hidden;
 }
 
-.title__backdrop {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  /* Żar z dołu tylko rozświetla skarpę, na której stoi gracz. */
-  mix-blend-mode: screen;
-}
-
-.title__embers {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-}
-
 .title__name {
   position: absolute;
   left: var(--left);
@@ -153,10 +139,6 @@
   36% { opacity: 0.6; }
 }
 
-.title[data-falling='true'] .title__backdrop {
-  animation: title-fade 0.42s ease-out 0.3s forwards;
-}
-
 .title[data-falling='true'] .title__name {
   animation: title-quake 0.16s steps(2) 7, title-away 0.55s ease-in 1.12s forwards;
 }
@@ -168,10 +150,6 @@
 
 @keyframes title-away {
   to { transform: translateY(-55vh); }
-}
-
-@keyframes title-fade {
-  to { opacity: 0; }
 }
 
 @media (max-aspect-ratio: 5/4) {
@@ -194,9 +172,5 @@
   .title[data-falling='true'] .title__name {
     visibility: hidden;
     animation: none;
-  }
-
-  .title[data-falling='true'] .title__backdrop {
-    animation-delay: 2.8s;
   }
 }

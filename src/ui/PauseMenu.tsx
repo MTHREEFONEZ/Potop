@@ -10,12 +10,13 @@ import { DEFAULTS, fit, LIMITS, type Settings } from './settings.ts'
 import { StoneSlider } from './StoneSlider.tsx'
 import { Arrowhead } from './TitlePointer.tsx'
 
-const WINDOW = { width: 212, height: 124 }
+const WINDOW = { width: 212, height: 151 }
 const frame = (b: PixelBuffer) => drawFrame(b, C.green, 95)
 
 const SLIDERS: readonly { name: keyof Settings; label: string }[] = [
   { name: 'mouse', label: 'Czułość myszy' },
   { name: 'keys', label: 'Obrót klawiszami A / D' },
+  { name: 'volume', label: 'Głośność' },
 ]
 
 interface Props {
@@ -24,32 +25,45 @@ interface Props {
   onResume: () => void
   /** Same opcje, bez pauzy: „Wróć" od razu zamyka okno. */
   optionsOnly?: boolean
-  playSound?: () => void
+  playSound: () => void
 }
 
 /** Pauza: wznowienie gry i opcje. Oba widoki mieszczą się w tym samym oknie o stałym rozmiarze. */
 export function PauseMenu({ settings, onChange, onResume, optionsOnly = false, playSound }: Props) {
   const [view, setView] = useState<'menu' | 'options'>(optionsOnly ? 'options' : 'menu')
   const [focused, setFocused] = useState(0)
+  const change = (name: keyof Settings, value: number) => {
+    onChange({ ...settings, [name]: value })
+    // Nową głośność od razu słychać.
+    if (name === 'volume' && value !== settings.volume) playSound()
+  }
   const open = (next: 'menu' | 'options', focus = 0) => {
     setView(next)
     setFocused(focus)
   }
   const select = (index: number) => {
     if (focused === index) return
-    playSound?.()
+    playSound()
     setFocused(index)
   }
   const reset = () => {
-    playSound?.()
+    playSound()
     onChange(DEFAULTS)
   }
   const back = () => {
-    playSound?.()
+    playSound()
     if (optionsOnly) onResume()
     else open('menu', 1)
   }
-  const actions = view === 'menu' ? [onResume, () => open('options')] : [null, null, reset, back]
+  const resume = () => {
+    playSound()
+    onResume()
+  }
+  const enter = () => {
+    playSound()
+    open('options')
+  }
+  const actions = view === 'menu' ? [resume, enter] : [...SLIDERS.map(() => null), reset, back]
 
   useKeyboard((event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -58,7 +72,7 @@ export function PauseMenu({ settings, onChange, onResume, optionsOnly = false, p
     const side = turnOf(event)
     if (view === 'options' && focused < SLIDERS.length && side !== 0) {
       const { name } = SLIDERS[focused]
-      onChange({ ...settings, [name]: fit(settings[name] + side * LIMITS.step) })
+      change(name, fit(name, settings[name] + side * LIMITS[name].step))
       return
     }
     if (event.repeat) return
@@ -114,15 +128,16 @@ export function PauseMenu({ settings, onChange, onResume, optionsOnly = false, p
                 <output data-testid={`wartosc-${name}`}>{settings[name]}%</output>
                 <StoneSlider
                   testId={`suwak-${name}`}
+                  limits={LIMITS[name]}
                   value={settings[name]}
-                  onChange={(value) => onChange({ ...settings, [name]: value })}
+                  onChange={(value) => change(name, value)}
                 />
               </label>
             ))}
             <PausedContext value={false}>
               <div className="menu__row">
-                {button(2, 'Domyślne', 'domyslne')}
-                {button(3, 'Wróć', 'wroc-do-pauzy')}
+                {button(SLIDERS.length, 'Domyślne', 'domyslne')}
+                {button(SLIDERS.length + 1, 'Wróć', 'wroc-do-pauzy')}
               </div>
             </PausedContext>
           </div>

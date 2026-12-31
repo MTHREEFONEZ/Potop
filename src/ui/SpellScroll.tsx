@@ -5,6 +5,7 @@ import { drawSpellScroll, SCROLL, toSigil } from '../render/spells.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { PausedContext } from './paused.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
+import { play } from './useSounds.ts'
 
 interface Props {
   spell: SpellKind
@@ -18,6 +19,8 @@ const TAP = 5
 /** Pergamin, na którym gracz jedną kreską rysuje znak zaklęcia. Puszczenie przycisku kończy próbę: następna zaczyna się od nowa. */
 export function SpellScroll({ spell, onDraw }: Props) {
   const stroke = useRef<Point[]>([])
+  /** Kiedy pióro ostatnio zaskrzypiało. */
+  const scratched = useRef(0)
   const paused = useContext(PausedContext)
   const paint = useCallback((buffer: PixelBuffer, time: number) => drawSpellScroll(buffer, spell, stroke.current, time), [spell])
 
@@ -38,6 +41,10 @@ export function SpellScroll({ spell, onDraw }: Props) {
     // Przy szybkim ruchu przeglądarka zbiera kilka punktów w jedno zdarzenie.
     const passed = event.nativeEvent.getCoalescedEvents?.() ?? []
     for (const at of passed.length > 0 ? passed : [event]) stroke.current.push(pointOf(event, at))
+    if (event.timeStamp - scratched.current > 55) {
+      scratched.current = event.timeStamp
+      play('scribble')
+    }
   }
 
   const onPointerUp = () => {
