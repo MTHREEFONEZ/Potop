@@ -164,6 +164,20 @@ export function drawSpellCast(front: PixelBuffer, spell: SpellKind, elapsed: num
   const swell = 1 + Math.sin(clamp01(elapsed / CAST.leaves) * Math.PI) * 0.06
   drawSigil(front, spell, mix(from.x, foe.x, fly), mix(from.y, foe.y, fly), SIGIL.scale * mix(swell, 0.2, fly), fly > 0.6 ? 2 : 3, time)
 }
+/** To samo widziane z boku: znak rozbłyska nad dłonią rzucającego i leci do celu. */
+export function drawSpellFlight(front: PixelBuffer, spell: SpellKind, elapsed: number, length: number, from: { x: number; y: number }, to: { x: number; y: number }, size: number): void {
+  const time = elapsed / 1000
+  const fly = clamp01((elapsed - CAST.leaves) / (length - CAST.leaves)) ** 2
+  const born = smooth(elapsed / 300)
+  const x = mix(from.x, to.x, fly)
+  const y = mix(from.y, to.y, fly)
+  drawSigil(front, spell, x, y, 0.34 * size * born * mix(1, 0.6, fly), 2, time, born)
+  for (let i = 0; i < 26; i++) {
+    const age = (time * 1.6 + hash2(i, 63)) % 1
+    const angle = hash2(i, 64) * Math.PI * 2 + age * 2
+    drawEmber(front, x + Math.cos(angle) * age * 26 * size, y + Math.sin(angle) * age * 20 * size, 1.6 * size, age, LOOKS[spell].motes)
+  }
+}
 const ASH = tones(3, '#1c1616', '#3a2f2f', '#6d5a50')
 
 /** Znak wypala się na ofierze, a po ciele biegają świecące pęknięcia. `size` powiększa znak, gdy widać go z bliska. */

@@ -1,5 +1,5 @@
-import type { HeroKind } from '../game/types.ts'
-import { sabre, SHINE, stone } from './armory.ts'
+import type { HeroKind, WeaponKind } from '../game/types.ts'
+import { battleAxe, dagger, sabre, SHINE, stone } from './armory.ts'
 import { add, between, dye, dyeOf, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import type { PlayerLook } from './palette.ts'
 import { hash2, type Surface } from './spray.ts'
@@ -26,6 +26,10 @@ export interface Figure {
   fencing: boolean
   /** O ile głowa jest obrócona względem ciała, w radianach (dodatnio – w prawo postaci). */
   gaze?: number
+  /** Wymach nóg w marszu, od −1 do 1. */
+  stride?: number
+  /** Broń w lewej ręce i przebieg cięcia: 0 – uniesiona, 1 – po ciosie. */
+  blade?: { kind: WeaponKind | 'knife' | 'claws'; swing: number } | null
 }
 
 const CRIMSON = dye('#d8464a', '#a5252f', '#631321')
@@ -139,6 +143,14 @@ function arm(m: Model, side: number, shoulder: Vec, hand: Vec, long: number, [up
   return elbow
 }
 
+/** Dłoń z bronią w tym miejscu cięcia: znad ramienia w dół i na skos. */
+const cutAt = (swing: number): Vec => between([-17, 62, 2], [-6, 44, 17], swing)
+
+function blade(m: Model, hand: Vec, { kind, swing }: NonNullable<Figure['blade']>): void {
+  if (kind === 'claws') return
+  m.along(hand, between([-0.35, 1, -0.25], [0.35, -0.15, 1], swing), [0.3, 0.4, 1], () => (kind === 'sword' ? sabre(m) : kind === 'axe' ? battleAxe(m) : dagger(m)), kind === 'axe' ? 0.72 : 1)
+}
+
 /** Opaska w poprzek ręki albo nogi, między dwoma miejscami odcinka (0–1). */
 function band(m: Model, from: Vec, to: Vec, [start, end]: readonly [number, number], radius: number, material: Dye): void {
   m.tube([between(from, to, start), between(from, to, end)], [radius], material, { sides: 6 })
@@ -179,7 +191,7 @@ const KMICIC_CHEST: readonly Ring[] = [
   { y: 64, rx: 5.6, rz: 4.8 },
 ]
 
-function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0 }: Figure, t: number): void {
+function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0, stride = 0, blade: held }: Figure, t: number): void {
   const accent = accentOf(look)
   const awake = stance !== 'lying'
   const up = awake ? Math.sin(t * 2.4) * 0.7 : 0
@@ -187,8 +199,10 @@ function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0 }: Figu
 
   // Nogi w szarawarach i żółte safianowe buty z zadartymi noskami.
   for (const side of SIDES) {
-    m.tube([[side * 4, 40, 0], [side * 6.2, 29, 1.2], [side * 6.6, 17, 0]], [3.6, 5.8, 4.6], NAVY, { sides: 6 })
-    m.within([side * 6.8, 0, 0], [0, side * 0.24, 0], () => {
+    const step = stride * side
+    const foot = Math.max(0, step) * 3.4
+    m.tube([[side * 4, 40, 0], [side * 6.2, 29 + foot * 0.6, 1.2 + step * 5], [side * 6.6, 17 + foot, step * 8]], [3.6, 5.8, 4.6], NAVY, { sides: 6 })
+    m.within([side * 6.8, foot, step * 8], [step * -0.22, side * 0.24, 0], () => {
       m.loft([{ y: 0, rx: 4.5, rz: 8.6, z: 3.2 }, { y: 3.4, rx: 4.7, rz: 8.2, z: 2.8 }, { y: 7.6, rx: 4.1, rz: 5.2, z: 0.4 }, { y: 16, rx: 4.6, rz: 5 }], 8, SAFIAN)
       m.tube([[0, 2.2, 9.6], [0, 3.6, 13], [0, 6.8, 13.6]], [[2.8, 2], [1.7, 1.4], [0.4, 0.4]], SAFIAN, { sides: 5 })
       m.loft([{ y: 14.6, rx: 5.8, rz: 6 }, { y: 19, rx: 6.3, rz: 6.5 }], 8, SAFIAN)
@@ -247,13 +261,24 @@ function buildKmicic(m: Model, { look, stance, candle, fencing, gaze = 0 }: Figu
     const show = stance === 'show'
     const swing = Math.sin(t * 3.1) * (show ? 1 : 0.1)
     for (const side of SIDES) {
+      if (held) {
+        // Dwa cięcia, jedno tuż po drugim.
+        const cut = side < 0 ? held.swing : Math.max(0, held.swing * 1.5 - 0.5)
+        const [x, y, z] = cutAt(cut)
+        const hand: Vec = [x * -side, y, z]
+        reach(side, hand)
+        m.along(hand, between([side * 0.35, 1, -0.25], [side * -0.35, -0.15, 1], cut), [side, 0.4, 0.6], () => sabre(m))
+        continue
+      }
       const beat = swing * side
       const hand: Vec = show ? [side * (20 + beat), 59 + beat * 5 + up, 7 + beat * 3] : [side * 16.4, 42 + up * 0.5, 7]
       reach(side, hand)
       m.along(hand, show ? [side * 0.5, 0.9, 0.1 + beat * 0.5] : [side * 0.55, -0.5, 0.75], [side, 0.2, 0.4], () => sabre(m))
     }
   } else {
-    reach(-1, [-13.4, 45 + up * 0.5, 4])
+    const free: Vec = held ? cutAt(held.swing) : [-13.4, 45 + up * 0.5, 4 - stride * 5]
+    reach(-1, free)
+    if (held) blade(m, free, held)
     const hand: Vec = [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]]
     if (candle || stance === 'show') candleIn(m, hand)
     reach(1, hand)
@@ -388,14 +413,17 @@ function mothSkull(m: Model, accent: Dye, t: number, awake: boolean): void {
   }
 }
 
-function buildShaman(m: Model, { look, stance, candle, gaze = 0 }: Figure, t: number): void {
+function buildShaman(m: Model, { look, stance, candle, gaze = 0, stride = 0, blade: held }: Figure, t: number): void {
   const accent = accentOf(look)
   const awake = stance !== 'lying'
   const up = awake ? Math.sin(t * 2.1) * 0.7 : 0
   const sway = awake ? Math.sin(t * 1.4) * 1.2 : 0
 
   // Szare trzewiki i długa, ciemna spódnica w fałdach.
-  for (const side of SIDES) m.loft([{ y: 0, rx: 3.6, rz: 7, x: side * 5.4, z: 9.4 }, { y: 2.6, rx: 3.4, rz: 6.6, x: side * 5.4, z: 9 }, { y: 5, rx: 2.6, rz: 4, x: side * 5.4, z: 7 }], 8, SHOE)
+  for (const side of SIDES) {
+    const step = stride * side
+    m.within([0, Math.max(0, step) * 2.4, step * 6], [0, 0, 0], () => m.loft([{ y: 0, rx: 3.6, rz: 7, x: side * 5.4, z: 9.4 }, { y: 2.6, rx: 3.4, rz: 6.6, x: side * 5.4, z: 9 }, { y: 5, rx: 2.6, rz: 4, x: side * 5.4, z: 7 }], 8, SHOE))
+  }
   const skirt = SHAMAN_SKIRT.map((ring) => ({ ...ring, x: sway * ((43 - ring.y) / 42) }))
   m.loft(skirt, 16, SKIRT)
   for (let i = 0; m.detailed && i < 9; i++) {
@@ -472,8 +500,9 @@ function buildShaman(m: Model, { look, stance, candle, gaze = 0 }: Figure, t: nu
   } else {
     // Popis: uniesiona dłoń wzbudza światło.
     const show = stance === 'show'
-    const cast: Vec = show ? [-22, 62 + Math.sin(t * 2.6) * 2, 11] : [-16.4, 41 + up * 0.5, 6]
+    const cast: Vec = show ? [-22, 62 + Math.sin(t * 2.6) * 2, 11] : held ? cutAt(held.swing) : [-16.4, 41 + up * 0.5, 6 - stride * 4]
     reach(-1, cast)
+    if (held && !show) blade(m, cast, held)
     if (show) {
       const size = 4.6 + Math.sin(t * 5) * 0.8
       const middle = add(cast, [-1, 11, 2])
@@ -635,7 +664,7 @@ function talons(m: Model, at: Vec, out: Vec, open: number): void {
   })
 }
 
-function buildLady(m: Model, { look, stance, candle, gaze = 0 }: Figure, t: number): void {
+function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = null }: Figure, t: number): void {
   const accent = accentOf(look)
   const awake = stance !== 'lying'
   const show = stance === 'show'
@@ -722,8 +751,8 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0 }: Figure, t: numb
     } else {
       // W krzyku i na pokaz unosi szpony, a zwykle ręka wisi bezwładnie.
       const up = Math.max(scream, show ? 0.55 : 0)
-      const hand: Vec = [-13.6 - up * 6 + body * 2, 33.6 + up * 19 + body * 2.4, 3.6 + up * 7]
-      reach(-1, hand, [-0.15 - up * 0.2, -1 + up * 1.7, 0.2 + up * 0.5])
+      const hand: Vec = claws ? add(cutAt(claws.swing), [0, -lift, 0]) : [-13.6 - up * 6 + body * 2, 33.6 + up * 19 + body * 2.4, 3.6 + up * 7]
+      reach(-1, hand, claws ? between([-0.2, 0.9, 0.5], [0.3, -0.4, 1], claws.swing) : [-0.15 - up * 0.2, -1 + up * 1.7, 0.2 + up * 0.5])
       reach(1, add(held, [0, -lift, 0]), null)
     }
 

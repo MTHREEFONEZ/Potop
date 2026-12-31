@@ -75,6 +75,8 @@ const keepFocus = (event: { preventDefault: () => void }) => event.preventDefaul
 
 interface Props {
   state: GameState
+  /** Czy tura jest cudza: plecak można wtedy tylko oglądać. */
+  watching: boolean
   /** Numer powiększenia małej mapy (w ZOOM_LEVELS). */
   zoom: number
   onZoom: (step: 1 | -1) => void
@@ -83,7 +85,7 @@ interface Props {
 }
 
 /** Stałe elementy ekranu: życie, broń, plecak, ruchy, mapa i punkty. */
-export function Hud({ state, zoom, onZoom, onUseItem, onOpenMap }: Props) {
+export function Hud({ state, watching, zoom, onZoom, onUseItem, onOpenMap }: Props) {
   const player = currentPlayer(state)
   const look = PLAYER_LOOKS[state.current]
   const { fear, panic, candle, weapons } = player
@@ -94,7 +96,7 @@ export function Hud({ state, zoom, onZoom, onUseItem, onOpenMap }: Props) {
   const fencing = isFencing(currentPlayer(state))
   const ghost = isGhost(player)
   // Numer na zwoju to klawisz, którym można go teraz rzucić.
-  const castable = phase.name === 'explore' && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' ? readySpells(state) : []
+  const castable = watching ? [] : phase.name === 'explore' && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' ? readySpells(state) : []
   const paintFear = useCallback((buffer: PixelBuffer, time: number) => drawFear(buffer, fear, FEAR_MAX, time), [fear])
   // Powalony Kmicic zamiast ruchów liczy pola, o które może się jeszcze przeczołgać.
   const crawling = player.downed && player.hero === 'kmicic'
@@ -199,7 +201,7 @@ export function Hud({ state, zoom, onZoom, onUseItem, onOpenMap }: Props) {
                 type="button"
                 tabIndex={-1}
                 className="slot"
-                disabled={!item}
+                disabled={!item || watching}
                 title={spent ? 'Ten zwój zadziałał już w tej walce' : item ? ITEM_TITLES[item] : 'Puste miejsce w plecaku'}
                 data-off={spent}
                 data-testid={`slot-${slot}`}
@@ -216,7 +218,7 @@ export function Hud({ state, zoom, onZoom, onUseItem, onOpenMap }: Props) {
         </div>
       </section>
 
-      <section className="hud hud--moves" data-away={isBusy(phase)} aria-label={`${crawling ? 'Pozostałe pola czołgania' : 'Pozostałe ruchy'}: ${left} z ${most}`}>
+      <section className="hud hud--moves" data-away={isBusy(phase) || (watching && state.current === 0)} aria-label={`${crawling ? 'Pozostałe pola czołgania' : 'Pozostałe ruchy'}: ${left} z ${most}`}>
         <span className="label">{crawling ? 'Czołganie' : 'Ruchy'}</span>
         <div className="row" data-testid="ruchy" data-moves={state.movesLeft} data-crawl={player.crawl}>
           {Array.from({ length: most }, (_, i) => (

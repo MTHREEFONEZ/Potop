@@ -102,6 +102,7 @@ export interface Player {
   cursed: boolean
 }
 
+/** 0 to człowiek przy komputerze, a 1 – bot. */
 export type PlayerIndex = 0 | 1
 
 /** Wędrówka jednego potwora: pola po kolei, od tego, na którym stał. */
@@ -114,8 +115,8 @@ export type DodgeOutcome = 'dodged' | 'wrongKey' | 'tooSlow'
 
 export type Phase =
   | { name: 'title' }
-  /** Przed grą: `player` ogląda postać `choice` i decyduje, czy nią zagra. */
-  | { name: 'heroes'; player: PlayerIndex; choice: HeroKind }
+  /** Przed grą: człowiek ogląda postać `choice` i decyduje, czy nią zagra. */
+  | { name: 'heroes'; choice: HeroKind }
   | { name: 'turnIntro' }
   | { name: 'explore' }
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */

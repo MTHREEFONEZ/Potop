@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type RefObject } from 'react'
-import { createGame, phaseDuration, reduce } from '../game/reducer.ts'
+import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch, type RefObject } from 'react'
+import { createGame, isBotTurn, phaseDuration, reduce } from '../game/reducer.ts'
+import type { Action, GameState } from '../game/types.ts'
+import { botMove } from '../game/bot.ts'
 import type { Camera } from '../render/camera.ts'
 
 /** Adres z ?seed=123 pozwala zagrać dwa razy dokładnie tę samą partię. */
@@ -30,6 +32,24 @@ export function useGame(paused: boolean) {
   }, [duration, phaseId, paused])
 
   return [state, dispatch] as const
+}
+
+/** Gdy bot utknie po drodze, po tylu ms gra i tak idzie dalej. */
+const STUCK = 7000
+
+/** Gracz komputerowy: po każdej zmianie w grze zastanawia się, podchodzi tam, gdzie trzeba, i robi swój ruch. W pauzie czeka. */
+export function useBot(state: GameState, dispatch: Dispatch<Action>, camera: Camera, paused: boolean): void {
+  useEffect(() => {
+    const move = !paused && isBotTurn(state) ? botMove(state) : null
+    camera.send(move?.walk ?? null)
+    if (!move) return
+    const began = performance.now()
+    let timer = setTimeout(function act() {
+      if (camera.arrived || performance.now() - began > STUCK) dispatch(move.action)
+      else timer = setTimeout(act, 30)
+    }, move.after)
+    return () => clearTimeout(timer)
+  }, [state, dispatch, camera, paused])
 }
 
 /**
@@ -88,15 +108,15 @@ function movementOf(event: KeyboardEvent): Movement | null {
   return walk === 0 ? null : walk > 0 ? 'ahead' : 'back'
 }
 
-/** Dopóki gracz trzyma klawisz, idzie (W i S) albo obraca głowę (A i D). */
-export function useMoving(camera: Camera, active: boolean): void {
+/** Dopóki gracz trzyma klawisz, idzie (W i S) albo obraca głowę (A i D). Kto nie ma tury (`walks`), tylko się rozgląda. */
+export function useMoving(camera: Camera, active: boolean, walks = true): void {
   const held = useRef(new Set<Movement>())
   useEffect(() => {
     const keys = held.current
     const between = (less: Movement, more: Movement): -1 | 0 | 1 => (!active || keys.has(less) === keys.has(more) ? 0 : keys.has(more) ? 1 : -1)
     const update = () => {
       camera.turn(between('left', 'right'))
-      camera.walk(between('back', 'ahead'))
+      camera.walk(walks ? between('back', 'ahead') : 0)
     }
     const press = (event: KeyboardEvent) => {
       const movement = movementOf(event)
@@ -122,7 +142,7 @@ export function useMoving(camera: Camera, active: boolean): void {
       window.removeEventListener('keyup', release)
       window.removeEventListener('blur', forget)
     }
-  }, [camera, active])
+  }, [camera, active, walks])
 }
 
 /** Po tylu ms od Esc przeglądarka znów pozwala chwycić kursor. */

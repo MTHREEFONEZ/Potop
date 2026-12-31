@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CURSE, SPELLS } from '../game/config.ts'
-import { currentPlayer, currentTile, damageOf } from '../game/reducer.ts'
+import { currentPlayer, currentTile, damageOf, isBotTurn } from '../game/reducer.ts'
 import type { GameState, Phase } from '../game/types.ts'
 import { FOCAL, type Camera } from '../render/camera.ts'
 import { QUARTER, turnBetween } from '../render/gaze.ts'
@@ -19,7 +19,8 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['E', 'podnieś, zamień broń, otwórz skrzynię, zapal świecę, uzdrów się'],
   ['F', 'magia światła (tylko Szamanka, raz na turę)'],
   ['1–4', 'zaklęcie z plecaka, w walce albo poza nią; znak rysujesz myszą'],
-  ['T', 'oddaj turę drugiemu graczowi'],
+  ['T', 'oddaj turę botowi'],
+  ['P', 'w turze bota: przejdź na swoją postać albo wróć na podgląd'],
   ['M, + / −', 'mapa lochu; przybliżanie i oddalanie małej mapy'],
   ['Esc', 'pauza i opcje: szybkość obracania kamery'],
 ]
@@ -60,7 +61,7 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
   const { phase } = state
   switch (phase.name) {
     case 'turnIntro':
-      return { text: `TURA GRACZA ${state.current + 1}`, color: PLAYER_LOOKS[state.current].hex }
+      return { text: isBotTurn(state) ? 'TURA BOTA' : 'TWOJA TURA', color: PLAYER_LOOKS[state.current].hex }
     case 'event': {
       const { monster } = currentTile(state)
       if (!monster || phase.event === 'chest') return { text: 'SKARB!', color: HEX.yellow }
@@ -105,15 +106,26 @@ export function Banner({ state }: { state: GameState }) {
 }
 
 /** Liczba, która wyskakuje przy ciosie: ile życia stracił potwór albo gracz. */
-export function DamageNumber({ state }: { state: GameState }) {
+export function DamageNumber({ state, camera }: { state: GameState; camera: Camera }) {
   const { phase, phaseId } = state
   if (phase.name !== 'playerHit' && phase.name !== 'foeHit' && phase.name !== 'spellHit') return null
   const own = phase.name === 'foeHit'
   const damage = phase.name === 'foeHit' ? phase.face : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : damageOf(currentPlayer(state), phase)
   const missed = damage === 0
   return (
-    <div key={phaseId} className={own && !missed ? 'damage damage--own' : 'damage'} data-testid="obrazenia" aria-hidden="true">
+    <DamageSpot key={phaseId} camera={camera} own={own} strong={own && !missed}>
       <SprayText text={missed ? 'PUDŁO!' : `-${damage}`} color={missed ? HEX.steel : own ? HEX.rose : HEX.yellow} size={missed ? 3 : Math.min(6, 3 + Math.ceil(damage / 3))} />
+    </DamageSpot>
+  )
+}
+
+/** We własnej walce liczba jest na środku, a w podglądzie – nad tym, kto oberwał. */
+function DamageSpot({ camera, own, strong, children }: { camera: Camera; own: boolean; strong: boolean; children: ReactNode }) {
+  const [mark] = useState(() => (own ? camera.marks?.player : camera.marks?.foe))
+  const place = mark && { left: `${(mark.x - 0.5) * 200}%`, top: `${mark.y * 100}%` }
+  return (
+    <div className={strong ? 'damage damage--own' : 'damage'} style={place} data-testid="obrazenia" aria-hidden="true">
+      {children}
     </div>
   )
 }

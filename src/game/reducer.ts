@@ -125,6 +125,16 @@ export function createGame(seed: number): GameState {
   }
 }
 
+/** Którym graczem jest człowiek, a którym bot. */
+export const HUMAN: PlayerIndex = 0
+export const BOT_INDEX: PlayerIndex = 1
+
+/** Czy gra teraz bot: człowiek może wtedy tylko patrzeć. */
+export const isBotTurn = ({ current, phase }: GameState): boolean => current === BOT_INDEX && !isIntro(phase)
+
+/** Gra oczami człowieka, gdy tura jest cudza: stoi na swoim miejscu, rozgląda się i nic więcej nie może. */
+export const idleState = (state: GameState): GameState => ({ ...state, current: HUMAN, movesLeft: 0, phase: { name: 'explore' }, phaseId: -2, spent: [], notice: null })
+
 export const currentPlayer = (state: GameState): Player => state.players[state.current]
 
 export const currentTile = (state: GameState): Tile => tileAt(state.tiles, currentPlayer(state).cell)!
@@ -380,13 +390,13 @@ function patchTile(state: GameState, patch: Partial<Tile>): GameState {
   return { ...state, tiles: { ...state.tiles, [cellKey(tile)]: tile } }
 }
 
-/** Gracz bierze postać, którą ogląda; gdy zrobią to obaj, zaczyna się gra. */
+/** Gracz bierze postać, którą ogląda, a bot losuje jedną z pozostałych. */
 function pickHero(state: GameState): GameState {
   if (state.phase.name !== 'heroes') return state
-  const { player, choice } = state.phase
-  const chosen = patchPlayer(state, { hero: choice }, player)
-  if (player === 1) return go(chosen, { name: 'turnIntro' })
-  return go(chosen, { name: 'heroes', player: 1, choice: HEROES.find((hero) => hero !== choice)! })
+  const { choice } = state.phase
+  const rival = pick(state.rng, HEROES.filter((hero) => hero !== choice))
+  const chosen = patchPlayer(patchPlayer(state, { hero: choice }, HUMAN), { hero: rival.value }, BOT_INDEX)
+  return go({ ...chosen, rng: rival.rng }, { name: 'turnIntro' })
 }
 
 /** Gracz patrzy już gdzie indziej, więc to, co dotyczyło poprzedniego przejścia, znika. */
@@ -914,7 +924,7 @@ export function reduce(state: GameState, action: Action): GameState {
 
   switch (phase.name) {
     case 'title':
-      return action.type === 'start' ? go(state, { name: 'heroes', player: 0, choice: state.players[0].hero }) : state
+      return action.type === 'start' ? go(state, { name: 'heroes', choice: state.players[HUMAN].hero }) : state
 
     case 'heroes':
       switch (action.type) {
@@ -923,7 +933,7 @@ export function reduce(state: GameState, action: Action): GameState {
         case 'pickHero':
           return pickHero(state)
         case 'cancel':
-          return go(state, phase.player === 1 ? { name: 'heroes', player: 0, choice: state.players[0].hero } : { name: 'title' })
+          return go(state, { name: 'title' })
         default:
           return state
       }
