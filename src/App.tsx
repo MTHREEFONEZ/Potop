@@ -240,7 +240,7 @@ export default function App() {
         style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
       >
         <SceneView state={state} camera={camera} body={body} inside={inside} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
-        {phase.name === 'plunge' && <Vista width={scale.width} height={scale.height} />}
+        {(phase.name === 'title' || phase.name === 'plunge') && <Vista scale={scale} falling={phase.name === 'plunge'} />}
         {(phase.name === 'title' || phase.name === 'plunge') && (
           <TitleScreen scale={scale} falling={phase.name === 'plunge'} covered={tuning} playSound={playMenuSound} onStart={() => dispatch({ type: 'start' })} onOptions={() => setTuning(true)} />
         )}

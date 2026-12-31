@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { CastleView } from '../render/castle.ts'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { CastleView, vistaMargin, vistaPixel } from '../render/castle.ts'
 import { pack } from '../render/palette.ts'
 import { hash2, PixelBuffer } from '../render/spray.ts'
 import { type Scale, turnOf, useKeyboard, walkOf } from './hooks.ts'
@@ -12,38 +12,84 @@ const FPS = 30
 
 const wantsStillness = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-interface VistaProps {
-  width: number
-  height: number
+/** Zdjęcie wczytuje się raz, przy starcie gry. */
+let photo: Promise<HTMLImageElement> | null = null
+const loadPhoto = (): Promise<HTMLImageElement> =>
+  (photo ??= new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = reject
+    image.src = '/kamieniec-podolski.png'
+  }))
+
+/** Siatka tej sceny, gęstsza niż w lochu. */
+const gridOf = ({ pixel, width, height }: Scale) => {
+  const fine = vistaPixel(height * pixel, window.devicePixelRatio || 1)
+  return { fine, wide: Math.ceil((width * pixel) / fine), tall: Math.ceil((height * pixel) / fine) }
 }
 
-/** Po wybraniu gry zdjęcie ustępuje animacji upadku w lochu. */
-export function Vista({ width, height }: VistaProps) {
+interface VistaProps {
+  scale: Scale
+  /** Czy skarpa już się zapada. */
+  falling: boolean
+}
+
+/** Widok ze skarpy na zamek. Jedna scena pod menu i podczas upadku, więc ziemia zapada się dokładnie tam, gdzie gracz stał. */
+export function Vista({ scale, falling }: VistaProps) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const since = useRef(0)
+  const since = useRef<number | null>(null)
+  const { fine, wide, tall } = gridOf(scale)
+  const margin = vistaMargin(tall)
 
   useEffect(() => {
-    since.current ||= performance.now()
-    const canvas = ref.current!
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')!
-    const buffer = new PixelBuffer(width, height)
-    const view = new CastleView(width, height)
-    let last = -Infinity
-    let frame = requestAnimationFrame(function loop(now) {
-      frame = requestAnimationFrame(loop)
-      // Mały zapas: przy 60 Hz co druga klatka, a nie co trzecia.
-      if (now - last < 1000 / FPS - 4) return
-      last = now
-      const falling = Math.max(0, now - since.current)
-      view.draw(buffer, now / 1000, { falling, still: wantsStillness() })
-      buffer.flush(ctx)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [width, height])
+    since.current = falling ? performance.now() : null
+  }, [falling])
 
-  return <canvas ref={ref} className="vista pixels" aria-hidden="true" />
+  useEffect(() => {
+    const canvas = ref.current!
+    canvas.width = wide + margin * 2
+    canvas.height = tall + margin * 2
+    const ctx = canvas.getContext('2d')!
+    const buffer = new PixelBuffer(canvas.width, canvas.height)
+    let frame = 0
+    let gone = false
+    void loadPhoto().then((image) => {
+      if (gone) return
+      const view = new CastleView(canvas.width, canvas.height, margin, image)
+      const begun = performance.now()
+      let last = -Infinity
+      frame = requestAnimationFrame(function loop(now) {
+        frame = requestAnimationFrame(loop)
+        const still = wantsStillness()
+        // Kołysanie kamery przesuwa gotowy obraz w każdej klatce ekranu, a plany rysują się od nowa rzadziej.
+        const { x, y, roll } = view.swayAt(now / 1000, still)
+        canvas.style.transform = `translate(${x * fine}px, ${y * fine}px) rotate(${roll}rad)`
+        // Mały zapas: przy 60 Hz co druga klatka, a nie co trzecia.
+        if (now - last < 1000 / FPS - 4) return
+        last = now
+        const start = since.current
+        view.draw(buffer, now / 1000, { falling: start === null ? null : Math.max(0, now - start), veil: Math.max(0, 1 - (now - begun) / 900), still })
+        buffer.flush(ctx)
+      })
+    })
+    return () => {
+      gone = true
+      cancelAnimationFrame(frame)
+    }
+  }, [wide, tall, margin, fine])
+
+  return (
+    <div className="castle">
+      <canvas
+        ref={ref}
+        className="castle__view pixels"
+        style={{ left: -margin * fine, top: -margin * fine, width: (wide + margin * 2) * fine, height: (tall + margin * 2) * fine }}
+        role="img"
+        aria-label="Zamek w Kamieńcu Podolskim"
+        data-testid="zamek"
+      />
+    </div>
+  )
 }
 
 interface TitleProps {
@@ -72,7 +118,7 @@ function drawEmbers(buffer: PixelBuffer, time: number) {
     }
   }
 
-  for (let i = 0; i < width / 7; i++) {
+  for (let i = 0; i < width / 11; i++) {
     const age = (time / (5 + hash2(i, 1) * 6) + hash2(i, 2)) % 1
     const x = Math.floor(hash2(i, 3) * width + age * 10 + Math.sin(i + age * 9) * 2)
     const y = height - 1 - Math.floor(age * height * (0.32 + hash2(i, 4) * 0.68))
@@ -88,6 +134,7 @@ export function TitleScreen({ scale, falling, covered, onStart, onOptions, playS
   const [page, setPage] = useState<Page>('main')
   const [focused, setFocused] = useState(0)
   const active = useRef<HTMLButtonElement>(null)
+  const { fine, wide, tall } = gridOf(scale)
   useEffect(() => {
     active.current?.focus({ preventScroll: true })
   }, [page, focused, covered])
@@ -144,9 +191,8 @@ export function TitleScreen({ scale, falling, covered, onStart, onOptions, playS
 
   return (
     <div className="title" data-falling={falling} data-testid="tytul">
-      <div className="title__backdrop">
-        <img src="/kamieniec-podolski.png" alt="Zamek w Kamieńcu Podolskim" draggable={false} data-testid="zamek" />
-        <PixelCanvas className="title__embers" width={scale.width} height={Math.ceil(scale.height * 0.45)} draw={drawEmbers} fps={wantsStillness() ? 0 : 12} />
+      <div className="title__backdrop" style={{ '--px': `${fine}px` } as CSSProperties}>
+        <PixelCanvas className="title__embers" width={wide} height={Math.ceil(tall * 0.45)} draw={drawEmbers} fps={wantsStillness() ? 0 : 12} />
       </div>
       <h1 className="title__name" aria-label="POTOP">
         <MetalText text="POTOP" />

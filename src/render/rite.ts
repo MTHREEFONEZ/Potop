@@ -15,11 +15,13 @@ export type RitePhase = Extract<Phase, { name: 'sack' | 'heroes' | 'possess' | '
 
 /** Kolejne chwile, w ms od początku etapu. */
 export const RITE = {
-  /** Pierwszy worek: duch nadlatuje, wchodzi w worek, worek się unosi, a z niego wychodzą postacie. */
-  ghost: 900,
-  enters: 2500,
-  lifts: 2650,
-  emerge: 3150,
+  /** Pierwszy worek: spada z góry na ziemię, duch nadlatuje i w niego wchodzi, worek się unosi, a z niego wychodzą postacie. */
+  slips: 420,
+  thuds: 900,
+  ghost: 1600,
+  enters: 3200,
+  lifts: 3350,
+  emerge: 3850,
   /** Następne worki: uderzenie o stos. */
   lands: 400,
   /** Wybrana postać znika w worku, a ten opada na stos. */
@@ -320,10 +322,24 @@ export class RiteView {
     pose.eyes = haunted ? PALE_EYES : null
     if (phase.name === 'sack') {
       if (haunted) {
+        const falls = clamp01((elapsed - RITE.slips) / (RITE.thuds - RITE.slips))
+        if (falls < 1) {
+          // Koziołkuje w smudze światła i wali się na mech.
+          pose.y = rest + 210 * (1 - falls ** 2)
+          pose.tilt += (1 - falls) * 1.5
+          pose.limp = -0.4
+        } else {
+          // Raz się odbija, a potem już leży.
+          const since = elapsed - RITE.thuds
+          const bounce = clamp01(since / 260)
+          pose.y += Math.sin(bounce * Math.PI) * 7
+          pose.tilt += Math.sin(bounce * Math.PI) * 0.1
+          pose.limp = -0.4 * (1 - smooth(since / 220))
+        }
         const inside = elapsed > RITE.enters
         if (!inside) pose.eyes = null
         if (inside && elapsed < RITE.enters + 500) pose.x += Math.sin(time * 52) * 1.4
-        hover(smooth((elapsed - RITE.lifts) / 900))
+        if (elapsed > RITE.lifts) hover(smooth((elapsed - RITE.lifts) / 900))
       } else if (elapsed < RITE.lands) {
         pose.y = rest + 200 * (1 - (elapsed / RITE.lands) ** 2)
         pose.tilt += (1 - elapsed / RITE.lands) * 0.9
@@ -477,6 +493,9 @@ export class RiteView {
         burst(20, 17 * index, RITE.lands, 620, STRAW_BITS, 14, 38, 22, 82)
         return
       }
+      burst(-24, 2, RITE.thuds, 760, DUST, 26, 46, 9, 79)
+      burst(24, 2, RITE.thuds, 760, DUST, 26, 46, 9, 80)
+      burst(0, 8, RITE.thuds, 700, STRAW_BITS, 18, 42, 26, 78)
       this.drawGhost(out, elapsed, top, time)
       const flash = (elapsed - RITE.enters) / 420
       if (flash > 0 && flash < 1) this.halo(out, top.x, top.y, mix(16, 58, flash), pack('#bff4ff'), (1 - flash) * 0.75)

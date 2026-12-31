@@ -1,3 +1,17 @@
+.castle {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  pointer-events: none;
+}
+
+.castle__view {
+  position: absolute;
+  max-width: none;
+  will-change: transform;
+}
+
 .title {
   --logo: min(26.5vw, 48vh);
   --item: min(3.35vw, 6.4vh);
@@ -10,16 +24,9 @@
 .title__backdrop {
   position: absolute;
   inset: 0;
-  background: #000;
   pointer-events: none;
-}
-
-.title__backdrop img {
-  position: absolute;
-  right: 0;
-  top: max(0px, 16vh - 9vw);
-  width: min(100%, 220vh);
-  height: auto;
+  /* Żar z dołu tylko rozświetla skarpę, na której stoi gracz. */
+  mix-blend-mode: screen;
 }
 
 .title__embers {
@@ -150,10 +157,6 @@
   animation: title-fade 0.42s ease-out 0.3s forwards;
 }
 
-.title[data-falling='true'] .title__backdrop img {
-  animation: title-fade 0.32s ease-in forwards;
-}
-
 .title[data-falling='true'] .title__name {
   animation: title-quake 0.16s steps(2) 7, title-away 0.55s ease-in 1.12s forwards;
 }
@@ -179,12 +182,6 @@
   }
 
   .title__name { top: 5%; }
-
-  .title__backdrop img {
-    width: min(134vw, 134vh);
-    height: auto;
-    top: 22%;
-  }
 
   .title__menu { top: 55%; }
 }

@@ -161,8 +161,8 @@ export const DODGE_KEYS = ['Z', 'X', 'C', 'V', 'B'] as const
 export const DURATION = {
   /** Skarpa na ekranie tytułowym pęka i osuwa się w mrok. */
   plunge: 3700,
-  /** Duch wstępuje w pierwszy worek; każdy następny szybko spada na stos. */
-  sackFirst: 4100,
+  /** Pierwszy worek spada na ziemię i wstępuje w niego duch; każdy następny szybko spada na stos. */
+  sackFirst: 4800,
   sackNext: 1050,
   /** Tyle bot ogląda jedną postać. */
   botAim: 1150,
