@@ -49,7 +49,8 @@ export default function App() {
   const focusCard = (index: number) => setFocusedCard({ phaseId, index })
   const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
   const mapVisible = mapOpen && phase.name === 'explore'
-  const drawing = phase.name === 'stunned' && phase.spell !== null
+  const spell = phase.name === 'stunned' || phase.name === 'ritual' ? phase.spell : null
+  const drawing = spell !== null
   const windowOpen = mapVisible || drawing || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
   const pause = () => {
     pausedAt.current = performance.now()
@@ -96,8 +97,8 @@ export default function App() {
         if (isConfirm(event)) start()
         break
       case 'heroes':
-        if (left || right) dispatch({ type: 'aimHero', hero: HEROES[right ? 1 : 0] })
-        else if (event.key === '1' || event.key === '2') dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
+        if (left || right) dispatch({ type: 'aimHero', hero: HEROES[(HEROES.indexOf(phase.choice) + (right ? 1 : HEROES.length - 1)) % HEROES.length] })
+        else if (/^[1-3]$/.test(event.key)) dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
         else if (isConfirm(event)) pickHero()
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
@@ -106,6 +107,7 @@ export default function App() {
         else if (isKey(event, 'F')) dispatch({ type: 'castLight' })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (isKey(event, 'M')) setMapOpen(true)
+        else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
         break
       case 'choose':
         if (left || right) dispatch({ type: 'rotate', step: right ? 1 : -1 })
@@ -141,6 +143,9 @@ export default function App() {
         else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
+        break
+      case 'ritual':
+        if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
       case 'downed':
       case 'rest':
@@ -187,7 +192,7 @@ export default function App() {
         <DamageNumber state={state} />
         {phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
         {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} onCast={() => dispatch({ type: 'interact' })} />}
-        {phase.name === 'stunned' && phase.spell && <SpellScroll spell={phase.spell} onDraw={(stroke) => dispatch({ type: 'drawSpell', stroke })} />}
+        {spell && <SpellScroll spell={spell} onDraw={(stroke) => dispatch({ type: 'drawSpell', stroke })} />}
         {phase.name === 'choose' && (
           <TileChoice
             state={state}

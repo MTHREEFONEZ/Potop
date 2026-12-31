@@ -125,6 +125,8 @@ export interface RenderOptions {
   light?: number
   /** 0–1: jaka część ziaren jest w ogóle rysowana (rozsypywanie się w pył). */
   solid?: number
+  /** 0–1: jak mocno model kryje to, co jest za nim (duchy prześwitują). */
+  sheerness?: number
   hurt?: boolean
   /** Skąd pada światło: w prawo, w górę i od widza. */
   sun?: Vec
@@ -386,7 +388,7 @@ export class Model {
   }
 
   /** Rzuca model na ekran i maluje go na `target`. */
-  paint(target: Surface, lens: Lens, placement: Placement, { light = 1, solid = 1, hurt = false, sun = SUN, fringe, visible }: RenderOptions = {}): void {
+  paint(target: Surface, lens: Lens, placement: Placement, { light = 1, solid = 1, sheerness = 1, hurt = false, sun = SUN, fringe, visible }: RenderOptions = {}): void {
     this.lens = lens
     this.placement = placement
     this.sun = unit(sun)
@@ -435,7 +437,7 @@ export class Model {
     const anchorX = Math.round(base.x)
     const anchorY = Math.round(base.y)
     for (let at = 0; at < faces.length; at += FACE) this.drawFace(at, colors, anchorX, anchorY)
-    this.finish(target, base.scale, level, solid, fringe, visible)
+    this.finish(target, base.scale, level, solid, sheerness, fringe, visible)
     this.scatter(target, solid, visible)
   }
 
@@ -519,7 +521,7 @@ export class Model {
   }
 
   /** Dorysowuje kontur i linie między częściami, a potem przenosi model na obraz. */
-  private finish(target: Surface, scale: number, light: number, solid: number, fringe: RenderOptions['fringe'], visible: RenderOptions['visible']): void {
+  private finish(target: Surface, scale: number, light: number, solid: number, sheerness: number, fringe: RenderOptions['fringe'], visible: RenderOptions['visible']): void {
     const { width, height, left, top, near, shown, parts } = this
     const ink = dim(CONTOUR, Math.max(0.5, light))
     const rims = fringe?.map((color) => dim(color, Math.max(0.3, light)))
@@ -560,7 +562,7 @@ export class Model {
         }
         if (solid < 1 && NOISE[(((y >> 1) & 63) << 6) | ((x >> 1) & 63)] + 0.5 >= solid) continue
         if (visible && !visible(x, y, 1 / depth)) continue
-        target.set(x, y, color)
+        target.set(x, y, sheerness < 1 ? sheer(color, sheerness) : color)
       }
     }
   }

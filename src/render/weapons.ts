@@ -5,11 +5,12 @@ import type { Model } from './model.ts'
 import type { BrushOptions, Surface } from './spray.ts'
 
 /** Broń w dłoni: zwykły nóż ma każdy, a resztę trzeba zdobyć. */
-export type Blade = WeaponKind | 'knife'
+export type Blade = WeaponKind | 'knife' | 'claws'
 
 /** Skąd dokąd sięga ostrze, licząc od środka pięści – tędy biegnie smuga cięcia. */
 export const BLADE_SPAN: Record<Blade, readonly [root: number, tip: number]> = {
   knife: [12, 36],
+  claws: [12, 33],
   daggers: [14, 51],
   sword: [20, 80],
   axe: [40, 72],
@@ -19,6 +20,8 @@ export const BLADE_SPAN: Record<Blade, readonly [root: number, tip: number]> = {
 export const ITEM_SIZE: Record<ItemKind, { tiles: number; width: number }> = {
   key: { tiles: 0.13, width: 20 },
   pain: { tiles: 0.15, width: 24 },
+  death: { tiles: 0.15, width: 24 },
+  healing: { tiles: 0.15, width: 24 },
   daggers: { tiles: 0.17, width: 54 },
   sword: { tiles: 0.27, width: 96 },
   axe: { tiles: 0.25, width: 92 },
@@ -26,7 +29,7 @@ export const ITEM_SIZE: Record<ItemKind, { tiles: number; width: number }> = {
 
 /** Lepi przedmiot tak, jak leży: w poprzek, z chwytem po lewej i ostrzem po prawej. `tilt` go obraca. */
 export function layItem(m: Model, item: ItemKind, tilt: number): void {
-  if (item === 'key' || item === 'pain') {
+  if (item !== 'daggers' && item !== 'sword' && item !== 'axe') {
     m.within([0, 4, 0], [0, 0, tilt], () => HELD[item](m))
     return
   }

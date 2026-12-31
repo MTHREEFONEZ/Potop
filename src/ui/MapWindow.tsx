@@ -10,8 +10,8 @@ import { PixelCanvas } from './PixelCanvas.tsx'
 import { MONSTER_TEXT } from './text.ts'
 
 const MAP = { width: 212, height: 132 }
-/** W oknie teleportu mapa jest węższa, bo obok jest lista. */
-const PORTAL_MAP = { width: 176, height: 132 }
+/** Mapa z listą obok jest węższa: w oknie teleportu i w dużej mapie z legendą. */
+const NARROW_MAP = { width: 176, height: 132 }
 const LEGEND_MARK = 9
 const mapFrame = (b: PixelBuffer) => drawFrame(b, C.green, 90)
 const prowlFrame = (b: PixelBuffer) => drawFrame(b, C.rose, 92)
@@ -22,7 +22,7 @@ const viewOf = (state: GameState, { width, height }: { width: number; height: nu
 
 /** Cała mapa lochu. Okno ma stały rozmiar, a do niego dopasowuje się skala mapy. */
 export function MapWindow({ state, onClose }: { state: GameState; onClose: () => void }) {
-  const paint = useCallback((buffer: PixelBuffer, time: number) => drawMap(buffer, state, { ...viewOf(state, MAP), time }), [state])
+  const paint = useCallback((buffer: PixelBuffer, time: number) => drawMap(buffer, state, { ...viewOf(state, NARROW_MAP), time }), [state])
   return (
     <div className="shade" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="mapa-tytul" className="window window--map" data-testid="okno-mapy">
@@ -35,8 +35,8 @@ export function MapWindow({ state, onClose }: { state: GameState; onClose: () =>
             <kbd>M</kbd> zamknij
           </span>
         </header>
-        <div className="window__body map">
-          <PixelCanvas {...MAP} draw={paint} fps={5} label="Mapa całego odkrytego lochu" />
+        <div className="window__body map map--narrow">
+          <PixelCanvas {...NARROW_MAP} draw={paint} fps={5} label="Mapa całego odkrytego lochu" />
           <ul className="legend">
             {LEGEND.map(({ name, draw }) => (
               <li key={name}>
@@ -123,7 +123,7 @@ interface PortalProps {
 export function PortalWindow({ state, phase, onAim, onTravel, onCancel }: PortalProps) {
   const { options, choice } = phase
   const from = currentPlayer(state).cell
-  const view = useMemo(() => viewOf(state, PORTAL_MAP, options[choice]), [state, options, choice])
+  const view = useMemo(() => viewOf(state, NARROW_MAP, options[choice]), [state, options, choice])
   const paint = useCallback(
     (buffer: PixelBuffer, time: number) => {
       const targets: MapChoice = { cells: options, chosen: choice }
@@ -139,9 +139,9 @@ export function PortalWindow({ state, phase, onAim, onTravel, onCancel }: Portal
   /** Numer teleportu pod kursorem albo -1. */
   const under = (event: MouseEvent<HTMLElement>): number => {
     const box = event.currentTarget.getBoundingClientRect()
-    const x = ((event.clientX - box.left) / box.width) * PORTAL_MAP.width
-    const y = ((event.clientY - box.top) / box.height) * PORTAL_MAP.height
-    const cell = mapCellAt(view, PORTAL_MAP.width, PORTAL_MAP.height, x, y)
+    const x = ((event.clientX - box.left) / box.width) * NARROW_MAP.width
+    const y = ((event.clientY - box.top) / box.height) * NARROW_MAP.height
+    const cell = mapCellAt(view, NARROW_MAP.width, NARROW_MAP.height, x, y)
     return options.findIndex((option) => sameCell(option, cell))
   }
 
@@ -162,7 +162,7 @@ export function PortalWindow({ state, phase, onAim, onTravel, onCancel }: Portal
             </button>
           </span>
         </header>
-        <div className="window__body map map--portal">
+        <div className="window__body map map--narrow">
           <div
             className="map__pick"
             data-testid="mapa-teleportow"
@@ -174,7 +174,7 @@ export function PortalWindow({ state, phase, onAim, onTravel, onCancel }: Portal
               onTravel()
             }}
           >
-            <PixelCanvas {...PORTAL_MAP} draw={paint} fps={8} label="Mapa z teleportami do wyboru" />
+            <PixelCanvas {...NARROW_MAP} draw={paint} fps={8} label="Mapa z teleportami do wyboru" />
           </div>
           <ul className="portals" data-testid="teleporty">
             {options.map((cell, index) => {

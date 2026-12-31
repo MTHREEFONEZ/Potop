@@ -1,5 +1,6 @@
 import {
   CRAWL_STEPS,
+  CURSE,
   DODGE_KEYS,
   DURATION,
   FEAR_MAX,
@@ -7,6 +8,7 @@ import {
   FEAR_RELIEF,
   FENCER_DIE,
   FORESEEN_TILES,
+  GHOST_DIE,
   INVENTORY_SLOTS,
   LIT_CHANCE,
   MONSTER_CHANCE,
@@ -23,6 +25,7 @@ import {
   SCARE_DAMAGE,
   SCARE_TIME,
   SPELL_ACCURACY,
+  SPELL_TIME_BONUS,
   SPELLS,
   STUN_TIME,
   WEAPON_BONUS,
@@ -35,17 +38,20 @@ import {
   DIRS,
   distanceToLight,
   drawTiles,
+  isBreach,
   neighbour,
   passageAt,
+  pathToHealing,
   pathToSafety,
   portalsOf,
   prowlPaths,
   sameCell,
+  stepsBetween,
   tileAt,
   turnDir,
 } from './dungeon.ts'
 import { chance, pick, pickWeighted, randomInt } from './rng.ts'
-import { accuracyOf, type Point } from './spells.ts'
+import { judge, type Point } from './spells.ts'
 import type {
   Action,
   Attacker,
@@ -68,7 +74,7 @@ import type {
 } from './types.ts'
 
 const START: Cell = { x: 0, y: 0 }
-export const HEROES: readonly HeroKind[] = ['kmicic', 'szamanka']
+export const HEROES: readonly HeroKind[] = ['kmicic', 'szamanka', 'dama']
 const MONSTER_KINDS = Object.keys(MONSTERS) as MonsterKind[]
 const SCARE_KINDS: readonly ScareKind[] = ['wraith', 'hands', 'maw']
 /** Skąd może nadejść zjawa: z lewej, z prawej albo zza pleców. */
@@ -102,6 +108,7 @@ export function createGame(seed: number): GameState {
     candle: true,
     downed: false,
     crawl: 0,
+    cursed: false,
   })
   return {
     rng: seed | 0,
@@ -111,6 +118,7 @@ export function createGame(seed: number): GameState {
     movesLeft: MOVES_PER_TURN,
     prowling: false,
     glow: null,
+    spent: [],
     phase: { name: 'title' },
     phaseId: 0,
     notice: null,
@@ -137,6 +145,28 @@ export const bestWeapon = (weapons: readonly WeaponKind[]): WeaponKind | undefin
 
 /** Fechmistrz: Kmicic z mieczem odkłada świecę i walczy dwiema szablami naraz. */
 export const isFencing = ({ hero, weapons }: Player): boolean => hero === 'kmicic' && weapons.includes('sword')
+
+/** Czarna dama jest duchem: przenika przez mury, ale nie utrzyma w dłoni broni. */
+export const isGhost = ({ hero }: Player): boolean => hero === 'dama'
+
+/** Ściany i zawały, przez które przejdzie teraz aktywny gracz. */
+export function breachesOf(state: GameState): readonly Dir[] {
+  const player = currentPlayer(state)
+  return isGhost(player) ? DIRS.filter((dir) => isBreach(state.tiles, player.cell, dir)) : []
+}
+
+/** Czworościenna kostka, którą gracz dorzuca do każdego ataku. */
+export const extraDieOf = (player: Player): readonly number[] | null => (isFencing(player) ? FENCER_DIE : isGhost(player) ? GHOST_DIE : null)
+
+/** Miejsce w plecaku z pierwszym zaklęciem, którego można teraz użyć; −1, gdy takiego nie ma. */
+export const readySpell = (state: GameState): number =>
+  currentPlayer(state).items.findIndex((item, slot) => isSpell(item) && !state.spent.includes(slot))
+
+/** Czy zwój z tego miejsca w plecaku zadziała poza walką. */
+export const canChant = (state: GameState, slot: number): boolean => {
+  const spell = currentPlayer(state).items[slot]
+  return isSpell(spell) && SPELLS[spell].anywhere
+}
 
 /** Tyle strach zabiera graczowi z rzutu kostką. */
 export const fearPenalty = ({ fear }: Player): number => (fear >= FEAR_MAX ? FEAR_PENALTY : 0)
@@ -191,22 +221,27 @@ export type Interaction =
   | { name: 'swap'; item: WeaponKind }
   | { name: 'locked' }
   | { name: 'full' }
+  | { name: 'noGrip' }
 
 export function interactionOf(state: GameState): Interaction | null {
   const tile = currentTile(state)
   const player = currentPlayer(state)
   const fits = tile.items.find((item) =>
-    isWeapon(item) ? player.weapons.length < WEAPON_SLOTS : player.items.length < INVENTORY_SLOTS,
+    isWeapon(item) ? !isGhost(player) && player.weapons.length < WEAPON_SLOTS : player.items.length < INVENTORY_SLOTS,
   )
   if (fits) return { name: 'take', item: fits }
   if (tile.chest === 'closed' && player.items.includes('key')) return { name: 'unlock' }
   if (canRelight(state)) return { name: 'relight' }
-  if (tile.healing && player.hp < PLAYER_MAX_HP) return { name: 'heal' }
+  if (tile.healing && (player.hp < PLAYER_MAX_HP || player.cursed)) return { name: 'heal' }
   const spare = bestWeapon(tile.items.filter(isWeapon))
-  if (spare) return { name: 'swap', item: spare }
+  if (spare && !isGhost(player)) return { name: 'swap', item: spare }
   if (tile.chest === 'closed') return { name: 'locked' }
-  return tile.items.length > 0 ? { name: 'full' } : null
+  if (tile.items.length === 0) return null
+  return { name: tile.items.every(isWeapon) ? 'noGrip' : 'full' }
 }
+
+/** Ile trwa przejście na sąsiednią płytkę: w mrok i przez mur idzie się ostrożniej. */
+export const walkTime = ({ placed, breach }: Extract<Phase, { name: 'walk' }>): number => (placed || breach ? DURATION.walkNewTile : DURATION.walk)
 
 /** Ile trwa etap, który kończy się sam; null = czekamy na gracza. */
 export function phaseDuration(phase: Phase): number | null {
@@ -214,7 +249,7 @@ export function phaseDuration(phase: Phase): number | null {
     case 'turnIntro':
       return DURATION.turnIntro
     case 'walk':
-      return phase.placed ? DURATION.walkNewTile : DURATION.walk
+      return walkTime(phase)
     case 'event':
       return phase.event === 'monster' ? DURATION.eventMonster : DURATION.eventChest
     case 'dodge':
@@ -238,6 +273,16 @@ export function phaseDuration(phase: Phase): number | null {
       return DURATION.spellCast
     case 'spellHit':
       return DURATION.spellHit
+    case 'ritualCast':
+      return DURATION.spellCast
+    case 'curseStrike':
+      return DURATION.curseStrike
+    case 'curseBite':
+      return DURATION.curseBite
+    case 'batFlight':
+      return DURATION.batMorph + DURATION.batStep * (phase.path.length - 1)
+    case 'batLand':
+      return DURATION.batLand
     case 'foeDead':
       return DURATION.foeDead
     case 'retreat':
@@ -350,13 +395,14 @@ function crossThreshold(before: GameState, dir: Dir): GameState {
   const { cell } = currentPlayer(state)
   if (currentTile(state).portal === dir) return enterPortal(state)
   const passage = passageAt(state.tiles, cell, dir)
-  if (passage === 'wall') return before
-  if (passage === 'rubble') return notify(state, 'rubble')
+  const breach = breachesOf(state).includes(dir)
+  if (passage === 'wall' && !breach) return before
+  if (passage === 'rubble' && !breach) return notify(state, 'rubble')
   if (state.movesLeft === 0) return notify(state, 'noMoves')
 
   const target = neighbour(cell, dir)
-  if (passage === 'open') {
-    return go({ ...state, movesLeft: state.movesLeft - 1 }, { name: 'walk', from: cell, to: target, dir, placed: false })
+  if (passage === 'open' || breach) {
+    return go({ ...state, movesLeft: state.movesLeft - 1 }, { name: 'walk', from: cell, to: target, dir, placed: false, breach })
   }
 
   // Ciemność: los wybiera płytkę, a gracz ją obraca. Szamanka widzi dwie i bierze jedną. Odwrotu już nie ma.
@@ -402,7 +448,7 @@ function placeTile(state: GameState): GameState {
   const tile: Tile = { ...planned, lit, windy: planned.kind === 'chamber' && !lit && wind.value }
   return go(
     { ...state, rng: wind.rng, tiles: { ...state.tiles, [cellKey(target)]: tile }, movesLeft: state.movesLeft - 1 },
-    { name: 'walk', from: currentPlayer(state).cell, to: target, dir, placed: true },
+    { name: 'walk', from: currentPlayer(state).cell, to: target, dir, placed: true, breach: false },
   )
 }
 
@@ -506,44 +552,89 @@ function rollFoeDie(state: GameState): GameState {
 function slay(state: GameState): GameState {
   const { monster, items } = currentTile(state)
   const { kind } = monster!
-  return go(patchTile(state, { monster: null, items: [...items, MONSTERS[kind].drop] }), { name: 'foeDead', kind })
+  return go(patchTile({ ...state, spent: [] }, { monster: null, items: [...items, MONSTERS[kind].drop] }), { name: 'foeDead', kind })
+}
+
+/**
+ * Celny cios albo zaklęcie ogłusza potwora. Czekamy tylko na gracza, który ma jeszcze czym to
+ * wykorzystać. Czarnej damie każde udane zaklęcie daje więcej czasu na kolejne.
+ */
+function stun(state: GameState): GameState {
+  if (readySpell(state) < 0) return rollFoeDie(state)
+  return go(state, { name: 'stunned', ms: STUN_TIME + state.spent.length * SPELL_TIME_BONUS, spell: null, slot: -1, score: null, lifted: false })
 }
 
 /** Gracz rozwija pergamin z plecaka. Czas ogłuszenia biegnie dalej, więc to wciąż ten sam etap. */
 function unrollSpell(state: GameState, slot: number): GameState {
   const spell = currentPlayer(state).items[slot]
-  if (state.phase.name !== 'stunned' || state.phase.spell || !isSpell(spell)) return state
-  return { ...state, phase: { ...state.phase, spell, score: null } }
+  if (state.phase.name !== 'stunned' || state.phase.spell || !isSpell(spell) || state.spent.includes(slot)) return state
+  return { ...state, phase: { ...state.phase, spell, slot, score: null, lifted: false } }
 }
 
-/** Dość dokładny znak zużywa zaklęcie. Nieudany można poprawiać, dopóki potwór jest ogłuszony. */
+/** Poza walką zaklęcie kosztuje ruch, ale dopiero wtedy, gdy znak się uda. */
+function beginRitual(state: GameState, slot: number): GameState {
+  const { items, cell } = currentPlayer(state)
+  const spell = items[slot] as SpellKind
+  if (!SPELLS[spell].anywhere) return notify(state, 'spellNeedsFoe')
+  if (state.movesLeft === 0) return notify(state, 'noMoves')
+  if (spell === 'death' && victimsOf(state).length === 0) return notify(state, 'noVictim')
+  if (spell === 'healing' && tileAt(state.tiles, cell)!.healing) return notify(state, 'alreadyHealing')
+  return go(state, { name: 'ritual', spell, slot, score: null, lifted: false })
+}
+
+/** Dość dokładny znak zużywa zaklęcie; Czarnej damie zwój, którym rani potwora, wraca po walce. Nieudany można poprawiać, dopóki potwór jest ogłuszony. */
 function drawSpell(state: GameState, stroke: readonly Point[]): GameState {
   const { phase } = state
-  if (phase.name !== 'stunned' || !phase.spell) return state
-  const { spell } = phase
-  const score = accuracyOf(spell, stroke)
-  if (score < SPELL_ACCURACY) return { ...state, phase: { ...phase, score } }
-  const { items } = currentPlayer(state)
-  return go(patchPlayer(state, { items: items.toSpliced(items.indexOf(spell), 1) }), { name: 'spellCast', spell })
+  if ((phase.name !== 'stunned' && phase.name !== 'ritual') || !phase.spell) return state
+  const { spell, slot } = phase
+  const { score, lifted } = judge(spell, stroke)
+  if (lifted || score < SPELL_ACCURACY) return { ...state, phase: { ...phase, score, lifted } }
+  const player = currentPlayer(state)
+  const fighting = phase.name === 'stunned'
+  const endures = isGhost(player) && fighting && SPELLS[spell].damage > 0
+  const cast = endures ? { ...state, spent: [...state.spent, slot] } : patchPlayer(state, { items: player.items.toSpliced(slot, 1) })
+  return go(fighting ? cast : { ...cast, movesLeft: state.movesLeft - 1 }, { name: fighting ? 'spellCast' : 'ritualCast', spell })
+}
+
+/** Kogo może dosięgnąć czar śmierci: każdego innego gracza, który stoi na nogach. */
+const victimsOf = (state: GameState): PlayerIndex[] => ([0, 1] as const).filter((index) => index !== state.current && !state.players[index].downed)
+
+/** Czar śmierci sam wybiera ofiarę: losowo, ale im bliżej ktoś jest, tym większą ma na to szansę. */
+function curseSomeone(state: GameState): GameState {
+  const { cell } = currentPlayer(state)
+  const victim = pickWeighted(state.rng, victimsOf(state), (index) => 1 / (1 + stepsBetween(state.tiles, cell, state.players[index].cell)))
+  const player = state.players[victim.value]
+  const hp = Math.max(0, player.hp - CURSE.strike)
+  const struck = patchPlayer({ ...state, rng: victim.rng }, hp > 0 ? { hp, cursed: true } : { hp, ...faintOf(player) }, victim.value)
+  return go(struck, { name: 'curseStrike', victim: victim.value })
+}
+
+/** Zwój ozdrowienia: gracz odlatuje jako nietoperz, choćby prosto spod łap potwora. */
+function takeOff(state: GameState): GameState {
+  const { cell, dir } = currentPlayer(state)
+  return go({ ...state, spent: [] }, { name: 'batFlight', path: pathToHealing(state.tiles, cell, dir) })
 }
 
 function retreat(state: GameState): GameState {
   const { cell, dir } = currentPlayer(state)
   const path = pathToSafety(state.tiles, cell, turnDir(dir, 2))
-  return retreatStep(state, path, 0)
+  return retreatStep({ ...state, spent: [] }, path, 0)
 }
+
+/** W którą stronę jest sąsiednie pole. */
+const dirBetween = (from: Cell, to: Cell): Dir => DIRS.find((dir) => sameCell(neighbour(from, dir), to))!
 
 function retreatStep(state: GameState, path: readonly Cell[], step: number): GameState {
   if (step >= path.length - 1) return collapse(state)
-  const dir = DIRS.find((d) => cellKey(neighbour(path[step], d)) === cellKey(path[step + 1]))!
+  const dir = dirBetween(path[step], path[step + 1])
   return go(patchPlayer(state, { dir }), { name: 'retreat', path, step, dir })
 }
 
-/** Gracz traci przytomność. Omdlenie zabiera też cały strach i panikę. Kmicic ma jeszcze siły, żeby się czołgać. */
-function collapse(state: GameState): GameState {
-  const crawl = currentPlayer(state).hero === 'kmicic' ? CRAWL_STEPS : 0
-  return go(patchPlayer(state, { downed: true, crawl, fear: 0, panic: 0 }), { name: 'fall' })
-}
+/** Omdlenie zabiera też strach, panikę i udrękę: inaczej klątwa powalałaby gracza bez końca. Kmicic ma jeszcze siły, żeby się czołgać. */
+const faintOf = ({ hero }: Player): Partial<Player> => ({ downed: true, crawl: hero === 'kmicic' ? CRAWL_STEPS : 0, fear: 0, panic: 0, cursed: false })
+
+/** Gracz traci przytomność. */
+const collapse = (state: GameState): GameState => go(patchPlayer(state, faintOf(currentPlayer(state))), { name: 'fall' })
 
 /** Powalony Kmicic czołga się po odkrytych polach, także pod potworami, ale musi spod nich wyjść. */
 function crawlForward(state: GameState, resting: boolean): GameState {
@@ -584,6 +675,8 @@ function interact(state: GameState): GameState {
       return go(state, { name: 'swap', item: interaction.item })
     case 'full':
       return notify(state, 'inventoryFull')
+    case 'noGrip':
+      return notify(state, 'noGrip')
     default:
       return state
   }
@@ -676,7 +769,12 @@ function finishPhase(state: GameState): GameState {
   switch (phase.name) {
     case 'turnIntro': {
       const player = currentPlayer(state)
-      if (!player.downed) return go(state, { name: 'explore' })
+      if (!player.downed) {
+        if (!player.cursed) return go(state, { name: 'explore' })
+        return go(patchPlayer(state, { hp: Math.max(0, player.hp - CURSE.bite) }), { name: 'curseBite' })
+      }
+      // Czar śmierci mógł powalić Kmicica przy samym źródle.
+      if (player.crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal' })
       return go({ ...patchPlayer(state, { hp: player.hp + 1 }), movesLeft: 0 }, { name: 'rest' })
     }
     case 'walk':
@@ -702,20 +800,35 @@ function finishPhase(state: GameState): GameState {
     }
     case 'playerHit': {
       if (currentTile(state).monster!.hp === 0) return slay(state)
-      const player = currentPlayer(state)
-      // Celny cios ogłusza. Czekamy tylko na gracza, który ma czym to wykorzystać.
-      if (damageOf(player, phase) === 0 || !player.items.some(isSpell)) return rollFoeDie(state)
-      return go(state, { name: 'stunned', ms: STUN_TIME, spell: null, score: null })
+      return damageOf(currentPlayer(state), phase) > 0 ? stun(state) : rollFoeDie(state)
     }
     case 'stunned':
       return rollFoeDie(state)
     case 'spellCast': {
+      if (phase.spell === 'healing') return takeOff({ ...state, movesLeft: Math.max(0, state.movesLeft - 1) })
       const monster = currentTile(state).monster!
       const hp = Math.max(0, monster.hp - SPELLS[phase.spell].damage)
       return go(patchTile(state, { monster: { ...monster, hp } }), { name: 'spellHit', spell: phase.spell })
     }
     case 'spellHit':
-      return currentTile(state).monster!.hp === 0 ? slay(state) : rollFoeDie(state)
+      if (currentTile(state).monster!.hp === 0) return slay(state)
+      // Zwoje Czarnej damy się nie kończą, więc od razu może sięgnąć po następny.
+      return isGhost(currentPlayer(state)) ? stun(state) : rollFoeDie(state)
+    case 'ritualCast':
+      return phase.spell === 'healing' ? takeOff(state) : curseSomeone(state)
+    case 'curseStrike':
+      return notify(go(state, { name: 'explore' }), state.players[phase.victim].downed ? 'victimDown' : 'curseLaid')
+    case 'curseBite':
+      return currentPlayer(state).hp > 0 ? notify(go(state, { name: 'explore' }), 'cursed') : collapse({ ...state, movesLeft: 0 })
+    case 'batFlight': {
+      const [before, cell] = phase.path.slice(-2)
+      const healthy = { hp: PLAYER_MAX_HP, fear: 0, panic: 0, cursed: false }
+      if (!cell) return go(patchPlayer(state, healthy), { name: 'batLand' })
+      const dir = dirBetween(before, cell)
+      return go(patchPlayer(state, { ...healthy, cell, dir, heading: dir }), { name: 'batLand' })
+    }
+    case 'batLand':
+      return state.prowling ? ambush(state) : notify(go(state, { name: 'explore' }), 'batHealed')
     case 'foeRolling':
       return go(state, { name: 'foeStrike', face: phase.face })
     case 'foeStrike': {
@@ -764,7 +877,7 @@ function finishPhase(state: GameState): GameState {
       return notify(go(patchPlayer(state, { candle: true }), { name: 'explore' }), 'candleLit')
     case 'heal': {
       const { downed } = currentPlayer(state)
-      const healed = patchPlayer(state, { hp: PLAYER_MAX_HP, downed: false, crawl: 0 })
+      const healed = patchPlayer(state, { hp: PLAYER_MAX_HP, downed: false, crawl: 0, cursed: false })
       if (!downed) return notify(go(healed, { name: 'explore' }), 'healed')
       // Kto się doczołgał, wstaje od razu, ale ruszy się dopiero w następnej turze.
       if (state.prowling) return ambush(healed)
@@ -820,7 +933,7 @@ export function reduce(state: GameState, action: Action): GameState {
         case 'castLight':
           return castLight(state)
         case 'useItem':
-          if (isSpell(currentPlayer(state).items[action.slot])) return notify(state, 'spellNeedsFoe')
+          if (isSpell(currentPlayer(state).items[action.slot])) return beginRitual(state, action.slot)
           if (currentPlayer(state).items[action.slot] !== 'key') return state
           return currentTile(state).chest === 'closed' ? openChest(state) : notify(state, 'keyNeedsChest')
         case 'endTurn':
@@ -880,29 +993,32 @@ export function reduce(state: GameState, action: Action): GameState {
     case 'playerRoll': {
       if (action.type !== 'roll') return state
       const roll = pick(state.rng, PLAYER_DIE)
-      if (!isFencing(currentPlayer(state))) {
-        return go({ ...state, rng: roll.rng }, { name: 'playerRolling', face: roll.value, extra: null })
-      }
-      const extra = pick(roll.rng, FENCER_DIE)
+      const die = extraDieOf(currentPlayer(state))
+      if (!die) return go({ ...state, rng: roll.rng }, { name: 'playerRolling', face: roll.value, extra: null })
+      const extra = pick(roll.rng, die)
       return go({ ...state, rng: extra.rng }, { name: 'playerRolling', face: roll.value, extra: extra.value })
     }
 
     case 'stunned':
       switch (action.type) {
         case 'interact':
-          return unrollSpell(state, currentPlayer(state).items.findIndex(isSpell))
+          return unrollSpell(state, readySpell(state))
         case 'useItem':
           return unrollSpell(state, action.slot)
         case 'drawSpell':
           return drawSpell(state, action.stroke)
         case 'cancel':
-          return phase.spell ? { ...state, phase: { ...phase, spell: null, score: null } } : state
+          return phase.spell ? { ...state, phase: { ...phase, spell: null, slot: -1, score: null, lifted: false } } : state
         case 'endTurn':
           // Gracz nie chce rzucać zaklęcia: potwór od razu oddaje cios.
           return rollFoeDie(state)
         default:
           return state
       }
+
+    case 'ritual':
+      if (action.type === 'drawSpell') return drawSpell(state, action.stroke)
+      return action.type === 'cancel' ? go(state, { name: 'explore' }) : state
 
     case 'downed':
     case 'rest':

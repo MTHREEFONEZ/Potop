@@ -8,7 +8,7 @@ export const QUARTER = Math.PI / 2
 export const DEGREE = Math.PI / 180
 
 /** Jak daleko od środka płytki, tuż za progiem, gracz staje, gdy na nią wejdzie. */
-const STAND = 0.34
+export const STAND = 0.34
 /** Dopóki inne przejście nie jest wyraźnie bliżej, zostajemy przy dotychczasowym. */
 const STICKY = 4 * DEGREE
 
@@ -44,11 +44,12 @@ export const bearingOf = (tile: Tile, spot: Cell, dir: Dir): number => bearingTo
 /**
  * Przejście, na które gracz patrzy: najbliższe środka ekranu z tych, które mieszczą
  * się w zasięgu spojrzenia. Gdy żadne się nie mieści – ściana, na którą patrzy.
+ * `breaches` to mury, przez które przeniknie duch: liczą się jak przejścia.
  */
-export function aimAt(tile: Tile, spot: Cell, yaw: number, current: Dir): Dir {
+export function aimAt(tile: Tile, spot: Cell, yaw: number, current: Dir, breaches: readonly Dir[] = []): Dir {
   const off = (dir: Dir) => Math.abs(turnBetween(yaw, bearingOf(tile, spot, dir))) - (dir === current ? STICKY : 0)
   const nearest = (dirs: readonly Dir[]) => dirs.reduce((best, dir) => (off(dir) < off(best) ? dir : best))
-  const openings = DIRS.filter((dir) => (tile.exits[dir] || tile.portal === dir) && off(dir) <= GAZE.exit * DEGREE)
+  const openings = DIRS.filter((dir) => (tile.exits[dir] || tile.portal === dir || breaches.includes(dir)) && off(dir) <= GAZE.exit * DEGREE)
   return nearest(openings.length > 0 ? openings : DIRS)
 }
 

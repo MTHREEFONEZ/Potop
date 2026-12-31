@@ -1,6 +1,6 @@
 import type { SpellKind, WeaponKind } from '../game/types.ts'
 import { between, dye, flat, type Dye, type Model, type Vec } from './model.ts'
-import { pack } from './palette.ts'
+import { pack, type Color } from './palette.ts'
 
 // Broń i drobiazgi trzymane w rękach. Rękojeść jest w punkcie (0, 0, 0), a ostrze idzie w górę osi y.
 
@@ -73,7 +73,23 @@ const RIBBON = dye('#d9434d', '#96202f', '#4f101f')
 const EDGE = dye('#ffffff', '#d5e2ea', '#8b9db0')
 const WORN = dye('#d9cbb4', '#a08f7c', '#5f4f48')
 
-const PAIN: Dye = { tones: ['#96202f', '#d9434d', '#ff6a55', '#ffb0a0'].map(pack), glows: true }
+/** Zwoje różnią się wstążką i żarzącą się pieczęcią. */
+const SEALS: Record<SpellKind, { ribbon: Dye; seal: Dye; shine: Color }> = {
+  pain: { ribbon: RIBBON, seal: { tones: ['#96202f', '#d9434d', '#ff6a55', '#ffb0a0'].map(pack), glows: true }, shine: pack('#ff6a55') },
+  death: { ribbon: dye('#8a55c9', '#4c2580', '#251040'), seal: { tones: ['#5a2b9c', '#8f4fd6', '#c48bff', '#efdcff'].map(pack), glows: true }, shine: pack('#a968f0') },
+  healing: { ribbon: dye('#4fc07a', '#1f7a48', '#0f3d2a'), seal: { tones: ['#1f7a48', '#37b36a', '#7df09a', '#e2ffd6'].map(pack), glows: true }, shine: pack('#5fe08c') },
+}
+
+/** Zwinięty pergamin przewiązany wstążką, z żarzącą się pieczęcią. */
+const scroll = (kind: SpellKind) => (m: Model): void => {
+  const { ribbon, seal, shine } = SEALS[kind]
+  m.tube([[-10, 0, 0], [10, 0, 0]], [3.2], PAPER, { sides: 7 })
+  for (const x of [-10, 10]) m.tube([[x * 0.94, 0, 0], [x * 1.1, 0, 0]], [3.8], PAPER, { sides: 7 })
+  m.tube([[-1.4, 0, 0], [1.4, 0, 0]], [3.8], ribbon, { sides: 7 })
+  m.ribbon([[-1, -3, 2.4], [-2.4, -8, 3]], [[1, -3, 2.4], [0, -7, 3]], ribbon)
+  m.ball([0, 0, 3.6], [2.4, 2.4, 1.2], seal, 6)
+  m.shine([0, 0, 4], 7, shine)
+}
 
 /** Głownia o przekroju rombu: grań pośrodku dzieli ją na jasną i ciemną płaszczyznę. Każdy przekrój to [y, pół szerokości, pół grubości]. */
 function taper(m: Model, cuts: readonly Vec[], material: Dye): void {
@@ -143,15 +159,9 @@ export const HELD: Record<WeaponKind | SpellKind | 'knife' | 'key', (m: Model) =
     })
     m.tube([[-2.2, 0, 0], [-0.8, 0, 0]], [2], GOLD, { sides: 6 })
   },
-  // Zwinięty pergamin przewiązany czerwoną wstążką, z żarzącą się pieczęcią.
-  pain(m) {
-    m.tube([[-10, 0, 0], [10, 0, 0]], [3.2], PAPER, { sides: 7 })
-    for (const x of [-10, 10]) m.tube([[x * 0.94, 0, 0], [x * 1.1, 0, 0]], [3.8], PAPER, { sides: 7 })
-    m.tube([[-1.4, 0, 0], [1.4, 0, 0]], [3.8], RIBBON, { sides: 7 })
-    m.ribbon([[-1, -3, 2.4], [-2.4, -8, 3]], [[1, -3, 2.4], [0, -7, 3]], RIBBON)
-    m.ball([0, 0, 3.6], [2.4, 2.4, 1.2], PAIN, 6)
-    m.shine([0, 0, 4], 7, pack('#ff6a55'))
-  },
+  pain: scroll('pain'),
+  death: scroll('death'),
+  healing: scroll('healing'),
 }
 
 // ---------- Kamienie Szamanki ----------

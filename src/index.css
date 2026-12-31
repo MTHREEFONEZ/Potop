@@ -150,6 +150,22 @@ kbd {
   align-self: center;
 }
 
+/* Znak udręki ma zawsze swoje miejsce, więc serca i punkty się nie przesuwają. */
+.curse {
+  visibility: hidden;
+}
+
+.curse[data-on='true'] {
+  visibility: visible;
+  animation: pulse 1.2s steps(2) infinite;
+}
+
+.vitality {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 3);
+}
+
 .heart {
   position: relative;
 }
@@ -248,6 +264,11 @@ kbd {
 .slot {
   position: relative;
   background: rgb(0 0 0 / 0.7);
+}
+
+/* Broń, której duch nie uniesie, i zwój, który na razie nie zadziała. */
+.slot[data-off='true'] {
+  opacity: 0.35;
 }
 
 /* Premia w rogu miejsca na broń. */
@@ -366,7 +387,7 @@ button.slot:enabled:hover {
 
 .scores li {
   display: grid;
-  grid-template-columns: auto auto calc(var(--px) * 7);
+  grid-template-columns: auto auto auto calc(var(--px) * 7);
   align-items: center;
   gap: calc(var(--px) * 2);
   opacity: 0.55;
@@ -692,12 +713,12 @@ button.slot:enabled:hover {
 .heroes {
   display: flex;
   justify-content: center;
-  gap: calc(var(--px) * 6);
+  gap: calc(var(--px) * 4);
 }
 
 .hero {
   position: relative;
-  width: calc(var(--px) * 134);
+  width: calc(var(--px) * 90);
   height: calc(var(--px) * 91);
   background: #0b0a12;
 }
@@ -916,7 +937,7 @@ button.slot:enabled:hover {
   background: #000;
 }
 
-.map--portal {
+.map--narrow {
   grid-template-columns: calc(var(--px) * 176) minmax(0, 1fr);
 }
 
@@ -987,11 +1008,18 @@ button.slot:enabled:hover {
   color: #5fe0b8;
 }
 
+/* Dwie kolumny: potwory i rzeczy po lewej, miejsca po prawej. */
+.legend {
+  display: grid;
+  grid-template-rows: repeat(10, calc(var(--px) * 13));
+  grid-auto-flow: column;
+  justify-content: space-between;
+}
+
 .legend li {
   display: flex;
   align-items: center;
-  height: calc(var(--px) * 8);
-  gap: calc(var(--px) * 4);
+  gap: calc(var(--px) * 2);
   color: #9badb7;
 }
 
@@ -1247,6 +1275,7 @@ button.slot:enabled:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .pulse,
+  .curse[data-on='true'],
   .title__start,
   .panic[data-full='true'],
   .keycap[data-state='wanted'],

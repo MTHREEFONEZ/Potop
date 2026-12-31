@@ -47,6 +47,8 @@ const lyingOf = (kind: MonsterKind): Lying => (kind === 'rat' ? LYING_RAT : kind
 /** Poza potwora w każdej chwili walki. Szczur skacze, a szkielety twardo stąpają. */
 export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time: number, hp: number, damage: number): FoeStance {
   const pose = poseIn(phase, elapsed, time, hp, damage, lyingOf(kind))
+  // Wąpierz wisi nad ziemią, dopóki nie padnie.
+  const hover = kind === 'wapierz' ? (0.055 + Math.sin(time * 2.1) * 0.008) * Math.max(0, 1 - Math.abs(pose.turn) / 1.2) : 0
   if (kind !== 'rat') {
     // Reszta jest wyższa od szczura: stoi głębiej, żeby było widać głowę.
     pose.ahead = Math.max(-0.04, pose.ahead + 0.07)
@@ -56,6 +58,7 @@ export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time
       pose.turn *= 0.55
     }
   }
+  pose.lift += hover
   if (pose.dizzy > 0 && !pose.dead) {
     // Przeskakuje z nogi na nogę i chwieje się w stronę tej, na której stoi.
     const hop = hopAt(time)

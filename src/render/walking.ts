@@ -1,7 +1,7 @@
-import { DIRS, passageAt } from '../game/dungeon.ts'
+import { DIRS, passageAt, turnDir } from '../game/dungeon.ts'
 import type { Cell, Dir, Tile, Tiles } from '../game/types.ts'
 import { bearingTo, DEGREE, distance, QUARTER, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
-import { CORRIDOR, DOOR, geometryOf, type Panel, type TileGeometry } from './geometry.ts'
+import { CORRIDOR, DOOR, geometryOf, ROOM, type Panel, type TileGeometry } from './geometry.ts'
 
 // Chodzenie po płytce: zderzenia z murami, progi i trasy. Reguły gry znają tylko
 // pole, na którym stoi gracz; gdzie dokładnie na nim jest, wie tylko kamera.
@@ -14,6 +14,10 @@ const SPRING_BODY = 0.14
 /** Od tylu przed progiem gracz go przekracza, o ile patrzy mniej więcej w tę stronę. */
 const REACH = 0.015
 const FACING = 62 * DEGREE
+/** Przez mur przenika się tylko na wprost, żeby nie zrobić tego niechcący, idąc wzdłuż korytarza. */
+const BREACH_FACING = 38 * DEGREE
+/** Tak blisko muru są oczy ducha, gdy zaczyna w nim znikać. */
+const SKIN = 0.035
 /** W takiej odległości od przejścia nogi same zaczynają trafiać w próg. */
 const GUIDED = 0.45
 const GUIDED_ANGLE = 42 * DEGREE
@@ -92,16 +96,42 @@ export function steer(tile: Tile, spot: Cell, yaw: number): number {
   return yaw
 }
 
+/** Jak daleko od środka płytki jest lico muru albo zawału po stronie `dir`. */
+export function wallAt(tiles: Tiles, tile: Tile, dir: Dir): number {
+  if (passageAt(tiles, tile, dir) === 'wall') return tile.kind === 'chamber' ? ROOM : CORRIDOR
+  const arch = geometryOf(tiles, tile).doors.find((door) => door.dir === dir)!.arch
+  const { x, y } = vectorOf(dir)
+  return Math.abs((arch.ax - tile.x) * x + (arch.ay - tile.y) * y)
+}
+
+/** Droga przez wyrwę: skąd duch znika w murze, gdzie się z niego wyłania i gdzie staje. */
+export interface Haunt {
+  into: Cell
+  out: Cell
+  end: Cell
+}
+
+export function hauntOf(tiles: Tiles, from: Tile, dir: Dir, to: Tile, stand: number): Haunt {
+  const { x, y } = vectorOf(dir)
+  const near = wallAt(tiles, from, dir) - SKIN
+  const far = wallAt(tiles, to, turnDir(dir, 2))
+  const end = Math.min(stand, far - BODY - 0.01)
+  return {
+    into: { x: from.x + x * near, y: from.y + y * near },
+    out: { x: to.x - x * (far - SKIN), y: to.y - y * (far - SKIN) },
+    end: { x: to.x - x * end, y: to.y - y * end },
+  }
+}
+
 /** Próg, przed którym gracz stoi twarzą do przejścia; null, gdy żadnego nie dotyka. */
-export function touchedThreshold(tiles: Tiles, tile: Tile, spot: Cell, yaw: number): Dir | null {
+export function touchedThreshold(tiles: Tiles, tile: Tile, spot: Cell, yaw: number, breaches: readonly Dir[]): Dir | null {
   for (const dir of DIRS) {
-    if (!isOpening(tile, dir) || Math.abs(turnBetween(yaw, dir * QUARTER)) > FACING) continue
+    const breach = breaches.includes(dir)
+    if (!(breach || isOpening(tile, dir)) || Math.abs(turnBetween(yaw, dir * QUARTER)) > (breach ? BREACH_FACING : FACING)) continue
     const { x, y } = vectorOf(dir)
     const ahead = (spot.x - tile.x) * x + (spot.y - tile.y) * y
     const aside = Math.abs((spot.x - tile.x) * y - (spot.y - tile.y) * x)
-    const { doors } = geometryOf(tiles, tile)
-    const arch = passageAt(tiles, tile, dir) === 'rubble' && doors.find((door) => door.dir === dir)?.arch
-    const far = arch ? Math.abs((arch.ax - tile.x) * x + (arch.ay - tile.y) * y) : 0.5
+    const far = breach || passageAt(tiles, tile, dir) === 'rubble' ? wallAt(tiles, tile, dir) : 0.5
     if (aside < DOOR && ahead > far - BODY - REACH) return dir
   }
   return null
@@ -131,6 +161,23 @@ export function postOf(tiles: Tiles, tile: Tile, spot: Cell, heading: Dir): Cell
 export interface Route {
   door: number
   at: (t: number) => Cell
+}
+
+/**
+ * Lot nietoperza przez kolejne płytki. `t` rośnie o 1 na płytkę: całkowite wartości to progi, a zakręty
+ * są łukami przez środek. Ostatni odcinek, od progu do miejsca lądowania, jest krótszy (patrz `FINAL_LEG`).
+ */
+export const FINAL_LEG = 0.35
+export function flightOf(path: readonly Cell[], start: Cell, end: Cell): (t: number) => Cell {
+  const gates = path.slice(1).map((cell, i): Cell => ({ x: (cell.x + path[i].x) / 2, y: (cell.y + path[i].y) / 2 }))
+  const mix = (a: Cell, b: Cell, t: number): Cell => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+  return (t) => {
+    const leg = Math.min(gates.length, Math.floor(t))
+    const from = leg === 0 ? start : gates[leg - 1]
+    if (leg === gates.length) return mix(from, end, clamp01((t - leg) / FINAL_LEG))
+    const s = t - leg
+    return mix(mix(from, path[leg], s), mix(path[leg], gates[leg], s), s)
+  }
 }
 
 export function routeOf(tile: Tile, start: Cell, dir: Dir, end: Cell): Route {

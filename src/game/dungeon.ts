@@ -71,6 +71,13 @@ export function passageAt(tiles: Tiles, cell: Cell, dir: Dir): Passage {
   return next.exits[turnDir(dir, 2)] ? 'open' : 'rubble'
 }
 
+/** Czy przez tę ścianę albo zawał przejdzie duch: po drugiej stronie musi leżeć odkryta płytka. */
+export function isBreach(tiles: Tiles, cell: Cell, dir: Dir): boolean {
+  const passage = passageAt(tiles, cell, dir)
+  if (passage !== 'wall' && passage !== 'rubble') return false
+  return tileAt(tiles, cell)?.portal !== dir && tileAt(tiles, neighbour(cell, dir)) !== undefined
+}
+
 /**
  * Jak płytka łączy się z sąsiednim polem: road – droga w nieznane, link – przejście
  * do odkrytej płytki, blocked – wyjście, które z jednej strony trafia w ścianę.
@@ -199,14 +206,16 @@ export const canCrawlOut = (tiles: Tiles, cell: Cell, steps: number): boolean =>
   !tileAt(tiles, cell)!.monster ||
   (steps > 0 && DIRS.some((dir) => passageAt(tiles, cell, dir) === 'open' && canCrawlOut(tiles, neighbour(cell, dir), steps - 1)))
 
-/** Najkrótsza droga na najbliższe pole bez potwora, licząc od pola `from`. */
-export function pathToSafety(tiles: Tiles, from: Cell, preferred: Dir): Cell[] {
+/**
+ * Najkrótsza droga po otwartych przejściach z pola `from` na najbliższe pole, które spełnia warunek.
+ * Z równie krótkich wygrywa ta, która zaczyna się w kierunku `preferred`. Gdy takiego pola nie ma – samo `from`.
+ */
+function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile) => boolean): Cell[] {
   const order = [preferred, ...DIRS.filter((dir) => dir !== preferred)]
   const cameFrom = new Map<string, Cell | null>([[cellKey(from), null]])
   const queue: Cell[] = [from]
-  for (let i = 0; i < queue.length; i++) {
-    const cell = queue[i]
-    if (i > 0 && !tileAt(tiles, cell)?.monster) {
+  for (const cell of queue) {
+    if (wanted(tileAt(tiles, cell)!)) {
       const path = [cell]
       for (let prev = cameFrom.get(cellKey(cell)); prev; prev = cameFrom.get(cellKey(prev))) path.unshift(prev)
       return path
@@ -220,3 +229,13 @@ export function pathToSafety(tiles: Tiles, from: Cell, preferred: Dir): Cell[] {
   }
   return [from]
 }
+
+/** Droga ucieczki: na najbliższe inne pole bez potwora. */
+export const pathToSafety = (tiles: Tiles, from: Cell, preferred: Dir): Cell[] =>
+  pathWhere(tiles, from, preferred, (tile) => !tile.monster && !sameCell(tile, from))
+
+/** Droga do najbliższego źródła uzdrowienia albo do kręgu na starcie. */
+export const pathToHealing = (tiles: Tiles, from: Cell, preferred: Dir): Cell[] => pathWhere(tiles, from, preferred, (tile) => tile.healing)
+
+/** Ile płytek, idąc przejściami, dzieli dwa pola. */
+export const stepsBetween = (tiles: Tiles, from: Cell, to: Cell): number => pathWhere(tiles, from, 0, (tile) => sameCell(tile, to)).length - 1

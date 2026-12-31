@@ -15,7 +15,7 @@ interface Props {
 /** Krótsza kreska (w jednostkach znaku) to przypadkowe kliknięcie, a nie próba. */
 const TAP = 5
 
-/** Pergamin, na którym gracz jedną kreską rysuje znak zaklęcia. */
+/** Pergamin, na którym gracz jedną kreską rysuje znak zaklęcia. Puszczenie przycisku kończy próbę: następna zaczyna się od nowa. */
 export function SpellScroll({ spell, onDraw }: Props) {
   const stroke = useRef<Point[]>([])
   const paused = useContext(PausedContext)

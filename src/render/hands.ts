@@ -3,7 +3,7 @@ import { HELD, stone } from './armory.ts'
 import { drawCloseUp } from './closeup.ts'
 import { GOLD, LEATHER, PIT } from './inks.ts'
 import { add, between, dye, dyeOf, flat, jointOf, type Dye, type Model, type Vec } from './model.ts'
-import { C, tones, type Color, type PlayerLook } from './palette.ts'
+import { C, sheer, tones, type Color, type PlayerLook } from './palette.ts'
 import { Brush, type BrushOptions, type Ink, type Surface } from './spray.ts'
 import type { Blade } from './weapons.ts'
 
@@ -20,6 +20,8 @@ export interface Outfit {
   nail: Dye
   /** Czy z mankietów zwisają kamienie światła, a przedramię okrywa futro. */
   shining: boolean
+  /** Czy na rękawach został tynk ze ścian. */
+  dusted?: boolean
 }
 
 const CRIMSON = tones(9, '#22060d', '#4f101c', '#862032', '#b8313c', '#e8695f')
@@ -36,9 +38,16 @@ const WAX = dye('#fff6da', '#eacb9a', '#b98a5c')
 const MOLTEN = dye('#fffbd8', '#fbe08a', '#d9a066')
 const LEATHER_CORD = dye('#a86a4c', '#74443a', '#432630')
 const WICK = flat('#1c1012')
+const GRAVE = tones(9, '#050409', '#0e0b16', '#1d1929', '#322d44', '#4d4763')
+/** Ciało i rękawy Czarnej damy lekko prześwitują. */
+const misty = (material: Dye, alpha: number): Dye => ({ ...material, tones: material.tones.map((color) => sheer(color, alpha)) })
+const PLASMA = misty(dye('#e6f8fd', '#9dc8da', '#54799a'), 0.8)
+const SHROUD = misty(dye('#454058', '#201c2c', '#0e0b15'), 0.86)
+const PLASTER = dye('#e6dfcf', '#b9ae9a', '#7a7064')
 
 export const outfitOf = (hero: HeroKind, { light, main, dark }: PlayerLook): Outfit => {
   const cuff = dyeOf([light, main, dark])
+  if (hero === 'dama') return { cloth: GRAVE, sleeve: SHROUD, cuff, skin: PLASMA, nail: flat('#17121f'), shining: false, dusted: true }
   return hero === 'kmicic'
     ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), shining: false }
     : { cloth: DUSK, sleeve: LINEN, cuff, skin: FAIR, nail: dye('#ffe6d6', '#f0bfa6', '#b5786c'), shining: true }
@@ -52,7 +61,7 @@ const clothOf = (outfit: Outfit, turn: number): Ink => ({
 })
 
 /** Przedramię od nadgarstka do łokcia: rękaw z wywiniętym mankietem, a u Szamanki także bransoleta, kamienie na sznurkach i futro. */
-function forearm(m: Model, { shining, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
+function forearm(m: Model, { shining, dusted, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
   const at = (t: number) => between(wrist, elbow, t)
   const ring = (from: number, to: number, radius: number, material: Dye) => m.tube([at(from), at(to)], [radius], material, { sides: 8 })
   if (shining) {
@@ -72,7 +81,35 @@ function forearm(m: Model, { shining, sleeve, cuff, skin }: Outfit, wrist: Vec, 
   m.tube([at(0), at(0.12), at(0.24), at(0.36), at(0.5), at(0.64), at(1)], [7.6, 8.8, 9.2, 12, 9.8, 13.8, 13], sleeve, { sides: 8 })
   m.tube([wrist, at(0.06)], [5.4, 6], skin, { sides: 6 })
   m.tube([at(0.02), at(0.15)], [8.8, 11], cuff, { sides: 8 })
-  ring(0.15, 0.18, 11.4, BRASS)
+  if (!dusted) {
+    ring(0.15, 0.18, 11.4, BRASS)
+    return
+  }
+  ring(0.15, 0.18, 11.4, SILVER)
+  for (const [t, side, size] of [[0.27, -3, 3.4], [0.4, 5, 4.2], [0.55, -5, 3.8]]) {
+    const [x, y, z] = at(t)
+    m.patch(Array.from({ length: 6 }, (_, i): Vec => {
+      const far = size * (i % 2 ? 0.75 : 1.15)
+      return [x + side + Math.sin(i * 1.05) * far, y + Math.cos(i * 1.05) * far, z + 12.6]
+    }), PLASTER)
+  }
+}
+
+/** Otwarta dłoń Czarnej damy: zamiast noża ma długie, czarne pazury. Zwraca nadgarstek. */
+function talons(m: Model, { skin, nail }: Outfit): Vec {
+  m.merged(() => {
+    m.ball([-1, -3, 0], [7.6, 9, 4.4], skin, 8)
+    m.tube([[-1.5, -8, 0], [-3.4, -15, 1.6]], [6.4, 5.2], skin, { sides: 7 })
+  })
+  const fingers: readonly (readonly [number, number, number])[] = [[-6.6, 17, -0.3], [-2.4, 21, -0.1], [1.8, 20.4, 0.08], [5.6, 16.4, 0.26]]
+  for (const [x, long, turn] of fingers) {
+    const at = (far: number, z: number): Vec => [x + Math.sin(turn) * far, 3.4 + Math.cos(turn) * far, z]
+    m.tube([at(0, 0.6), at(long * 0.5, 4.4), at(long, 2.4)], [2.8, 2.4, 1.6], skin, { sides: 6 })
+    m.tube([at(long - 1.4, 2.8), at(long + 4, 1.4), at(long + 9.5, -2.6)], [1.5, 1.1, 0.15], nail, { sides: 5 })
+  }
+  m.tube([[5, -5, 1], [10.6, 0, 4], [12.6, 6, 4.4]], [3.2, 2.7, 1.8], skin, { sides: 6 })
+  m.tube([[12.4, 5, 4.6], [13, 10, 4], [12, 14, 2]], [1.6, 1.1, 0.15], nail, { sides: 5 })
+  return [-3.4, -15, 1.6]
 }
 
 /**
@@ -144,6 +181,10 @@ export function drawWeaponHand(buffer: Screen, options: BrushOptions, outfit: Ou
   drawCloseUp(buffer, options, buffer, (m) => {
     let wrist: Vec = [0, 0, 0]
     m.within([0, 0, 0], [0, 0, turn], () => {
+      if (blade === 'claws') {
+        wrist = talons(m, outfit)
+        return
+      }
       m.within([0, 0, 0], [LEAN, TWIST, 0], () => HELD[blade](m))
       wrist = fist(m, outfit, -1, 2.6, 0)
     })

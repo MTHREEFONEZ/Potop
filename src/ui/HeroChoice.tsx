@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { HEROES } from '../game/reducer.ts'
 import type { GameState, HeroKind, Phase, PlayerIndex } from '../game/types.ts'
 import { drawFigure } from '../render/figures.ts'
-import { C, PLAYER_LOOKS, sheer } from '../render/palette.ts'
+import { C, pack, PLAYER_LOOKS, sheer } from '../render/palette.ts'
 import { SKETCH_FPS } from '../render/model.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { drawFrame } from './icons.ts'
@@ -10,12 +10,15 @@ import { PixelCanvas } from './PixelCanvas.tsx'
 import { HERO_TEXT } from './text.ts'
 
 const WINDOW = { width: 292, height: 168 }
-const CARD = { width: 134, height: 91 }
+const CARD = { width: 90, height: 91 }
 /** Postać oglądana z daleka, na wysokości pasa; razem z piórami ma się zmieścić na karcie. */
 const LENS = { x: 0, y: 0, h: 45, fx: 0, fy: -1, focal: 228, horizon: 52, center: CARD.width / 2 }
 const PLACE = { x: 0, y: -300, unit: 1 }
 /** Tak szybko wybrana postać obraca się wokół siebie, w radianach na sekundę. */
 const SPIN = 0.8
+
+/** Czarna dama jest ciemna i prześwituje, więc za nią stoi blada mgła. */
+const FOG = pack('#7fa6b8')
 
 /** Kliknięcie w interfejs nie może odebrać grze klawiatury. */
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
@@ -86,7 +89,8 @@ function HeroCard({ hero, player, focused, taken, testId, onAim }: CardProps) {
   const look = PLAYER_LOOKS[player]
   const paint = useCallback(
     (buffer: PixelBuffer, time: number) => {
-      if (focused) drawSpotlight(buffer, look.main)
+      if (hero === 'dama') drawSpotlight(buffer, FOG, focused ? 0.62 : 0.34)
+      else if (focused) drawSpotlight(buffer, look.main, 0.34)
       drawFigure(
         buffer,
         LENS,
@@ -113,7 +117,7 @@ function HeroCard({ hero, player, focused, taken, testId, onAim }: CardProps) {
 }
 
 /** Plama sprayu za postacią i kałuża światła pod jej stopami. */
-function drawSpotlight(buffer: PixelBuffer, color: number): void {
+function drawSpotlight(buffer: PixelBuffer, color: number, strength: number): void {
   const { width, height } = buffer
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -121,7 +125,7 @@ function drawSpotlight(buffer: PixelBuffer, color: number): void {
       const floor = 1 - Math.hypot((x - width / 2) / (width * 0.34), (y - height + 6) / 7)
       const thick = Math.max(back * 0.5, floor * 0.9)
       // Grube ziarna, takie jak w lochu.
-      if (thick > 0 && hash2(Math.floor(x / 3), Math.floor(y / 3)) < thick) buffer.set(x, y, sheer(color, 0.34))
+      if (thick > 0 && hash2(Math.floor(x / 3), Math.floor(y / 3)) < thick) buffer.set(x, y, sheer(color, strength))
     }
   }
 }

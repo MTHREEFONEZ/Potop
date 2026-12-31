@@ -1,4 +1,4 @@
-import { CRAWL_STEPS, FEAR_MAX } from '../game/config.ts'
+import { CRAWL_STEPS, CURSE, FEAR_MAX, SPELL_TIME_BONUS } from '../game/config.ts'
 import type { HeroKind, ItemKind, MonsterKind, NoticeCode, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
 
 export const KIND_NAMES: Record<TileKind, string> = {
@@ -34,12 +34,21 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
       { name: 'Magia światła', text: 'Sama zapala świecę (E). Raz na turę rozświetla swoje pole i 8 wokół (F).' },
     ],
   },
+  dama: {
+    name: 'Czarna dama',
+    skills: [
+      { name: 'Widmo', text: 'Przenika przez mur i zawał, jeśli zaraz za nimi leży odkryta płytka.' },
+      { name: 'Nieskończona udręka', text: `Bez broni, ale z kostką ✕✕12. Zwoje raniące potwora nie znikają: każdy działa raz na walkę, a czas rośnie o ${SPELL_TIME_BONUS / 1000} s.` },
+    ],
+  },
 }
 
 /** Nazwa przedmiotu i ta sama nazwa po słowie „podnieś". */
 export const ITEM_NAMES: Record<ItemKind, { name: string; take: string }> = {
   key: { name: 'Klucz', take: 'klucz' },
   pain: { name: 'Zaklęcie bólu', take: 'zaklęcie bólu' },
+  death: { name: 'Czar śmierci', take: 'czar śmierci' },
+  healing: { name: 'Zwój ozdrowienia', take: 'zwój ozdrowienia' },
   daggers: { name: 'Sztylety', take: 'sztylety' },
   sword: { name: 'Miecz', take: 'miecz' },
   axe: { name: 'Topór', take: 'topór' },
@@ -52,6 +61,9 @@ export const STRIKE_NAMES: Record<WeaponKind | 'knife', string> = {
   sword: 'Tniesz mieczem!',
   axe: 'Rąbiesz toporem!',
 }
+
+/** Czarna dama nie ma broni: drapie. */
+export const GHOST_STRIKE = 'Rozdzierasz pazurami!'
 
 interface MonsterText {
   name: string
@@ -142,10 +154,40 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     of: 'biesa',
     rolls: 'Bies rzuca swoją kostką…',
     strikes: 'Bies szarżuje!',
-    strikeDetail: 'Pochyla rogi i wali łapą z góry.',
+    strikeDetail: 'Pochyla poroże i wali łapą z góry.',
     missDetail: 'Pazury ryją kamień tuż obok ciebie.',
     hitDetail: 'Łapa biesa trafia.',
     dead: 'Bies pokonany!',
+  },
+  licho: {
+    name: 'Licho, co nigdy nie śpi',
+    short: 'licho',
+    banner: 'LICHO!',
+    first: 'Atakuje cię licho!',
+    again: 'Licho znów atakuje!',
+    ambush: 'Licho cię dopadło!',
+    of: 'licha',
+    rolls: 'Licho rzuca swoją kostką…',
+    strikes: 'Licho sięga po ciebie!',
+    strikeDetail: 'Szarpie się i wyciąga długie palce.',
+    missDetail: 'Pazury drżą tuż przed twoją twarzą.',
+    hitDetail: 'Kościste palce trafiają.',
+    dead: 'Licho wreszcie zasnęło!',
+  },
+  wapierz: {
+    name: 'Wąpierz',
+    short: 'wąpierz',
+    banner: 'WĄPIERZ!',
+    first: 'Atakuje cię wąpierz!',
+    again: 'Wąpierz znów atakuje!',
+    ambush: 'Wąpierz cię dopadł!',
+    of: 'wąpierza',
+    rolls: 'Wąpierz rzuca swoją kostką…',
+    strikes: 'Wąpierz pikuje!',
+    strikeDetail: 'Spada na ciebie na poszarpanych skrzydłach.',
+    missDetail: 'Skrzydła łopoczą tuż nad twoją głową.',
+    hitDetail: 'Szpony wąpierza trafiają.',
+    dead: 'Wąpierz pokonany!',
   },
 }
 
@@ -158,13 +200,20 @@ export const NOTICES: Record<NoticeCode, string> = {
   keyNeedsChest: 'Klucz pasuje do skrzyni skarbów. Szukaj jej w komnatach.',
   pickedKey: 'Klucz ląduje w kieszeni.',
   pickedWeapon: 'Broń w garści: od teraz zadajesz większe obrażenia.',
-  pickedSpell: 'Zaklęcie w plecaku. Dorzucisz je, gdy twój cios ogłuszy potwora.',
-  spellNeedsFoe: 'Zaklęcie rzuca się w walce, zaraz po celnym ciosie.',
+  pickedSpell: 'Zaklęcie w plecaku. W walce rzucisz je, gdy twój cios ogłuszy potwora.',
+  spellNeedsFoe: 'To zaklęcie rzuca się tylko w walce, zaraz po celnym ciosie.',
+  noVictim: 'Czar śmierci nie ma kogo dosięgnąć: nikt inny nie stoi na nogach.',
+  curseLaid: `Czar śmierci dosięgnął drugiego gracza. Udręka co turę zabierze mu kolejne ${CURSE.bite} życia.`,
+  victimDown: 'Czar śmierci powalił drugiego gracza na ziemię.',
+  alreadyHealing: 'Jesteś już w miejscu uzdrowienia. Wystarczy klawisz E.',
+  cursed: `Udręka co turę zabiera ci ${CURSE.bite} życia. Zdejmiesz ją przy źródle albo na starcie.`,
+  batHealed: 'Znów masz własne ciało: zdrowe i wolne od klątw i strachu.',
   candleLit: 'Świeca znów płonie. Uważaj na wiatr.',
-  healed: 'Rany się zasklepiają. Masz znów pełne życie.',
+  healed: 'Rany się zasklepiają, a klątwy znikają. Masz pełne życie.',
   portalAsleep: 'Teleport śpi. Obudzi go drugi teleport, gdy go odkryjecie.',
   terror: 'Totalny lęk! Rzuty słabną o 1, a panika rośnie. Szukaj światła i wypatruj wykrzyknika.',
   fencing: 'Dwa miecze w dłoniach, a świeca odłożona. Dorzucasz teraz kostkę k4.',
+  noGrip: 'Broń przelatuje ci przez palce. Duch nie utrzyma stali.',
   glowing: 'Ogniki rozświetlają to pole i osiem wokół do końca twojej tury.',
   glowSpent: 'Światło już płonie. Następne wzbudzisz w kolejnej turze.',
   crawlSpent: 'Brak sił na dalsze czołganie. Oddaj turę klawiszem T.',

@@ -87,6 +87,8 @@ export interface TileGeometry {
 }
 
 const START: Cell = { x: 0, y: 0 }
+/** Pochodnia w korytarzu wisi obok środka ściany, żeby Czarna dama miała tam miejsce na wyrwę. */
+const TORCH_ASIDE = 0.15
 
 const forwardOf = (dir: Dir): readonly [number, number] => [
   dir === 1 ? 1 : dir === 3 ? -1 : 0,
@@ -175,7 +177,7 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
     } else {
       for (const dir of DIRS) {
         const [fx, fy] = forwardOf(dir)
-        if (!tile.exits[dir]) torch(dir, CORRIDOR - 0.01, 0, -fx, -fy)
+        if (!tile.exits[dir]) torch(dir, CORRIDOR - 0.01, TORCH_ASIDE, -fx, -fy)
       }
       if (out.torches.length === 0) {
         const slant = Math.SQRT1_2

@@ -27,12 +27,25 @@ export const PLAYER_DIE = [1, 2, 3, 4, 5, 6] as const
 /** O tyle każda broń podnosi obrażenia gracza. */
 export const WEAPON_BONUS: Record<WeaponKind, number> = { daggers: 1, sword: 2, axe: 3 }
 
-/** Zaklęcia: ile obrażeń zadają potworowi. Każde działa raz. */
-export const SPELLS: Record<SpellKind, { damage: number }> = { pain: { damage: 2 } }
+/**
+ * Zaklęcia: ile obrażeń zadają potworowi (0 – nie ranią) i czy działają też poza walką, za jeden ruch.
+ * Każde działa raz.
+ */
+export const SPELLS: Record<SpellKind, { damage: number; anywhere: boolean }> = {
+  pain: { damage: 2, anywhere: false },
+  death: { damage: 3, anywhere: true },
+  healing: { damage: 0, anywhere: true },
+}
+/** Czar śmierci: tyle życia od razu traci trafiony gracz, a tyle potem co turę zabiera mu udręka. */
+export const CURSE = { strike: 1, bite: 1 } as const
 /** Tyle milisekund trafiony potwór jest ogłuszony: w tym czasie trzeba wybrać zaklęcie i narysować znak. */
 export const STUN_TIME = 10000
+/** O tyle każde udane zaklęcie wydłuża Czarnej damie czas na następne, do końca walki. */
+export const SPELL_TIME_BONUS = 3000
 /** Jaka część rysunku musi się pokryć ze znakiem, żeby zaklęcie zadziałało. */
 export const SPELL_ACCURACY = 0.5
+/** Tak blisko końca znaku (K), w jego jednostkach, ręka musi dojechać, zanim się oderwie. */
+export const SPELL_FINISH = 14
 
 interface Fighter {
   /** Najmniej i najwięcej ataków w jednej sekwencji uników. */
@@ -57,6 +70,8 @@ export const MONSTERS: Record<MonsterKind, MonsterRules> = {
   swordsman: { hp: 9, die: [0, 0, 1, 1, 2, 3], attacks: [2, 5], chords: [45, 45, 10], drop: 'sword', weight: 3 },
   axeman: { hp: 10, die: [0, 0, 0, 2, 2, 3], attacks: [2, 4], chords: [30, 45, 25], drop: 'axe', weight: 3 },
   bies: { hp: 8, die: [0, 0, 1, 1, 2, 2], attacks: [2, 4], chords: [55, 40, 5], drop: 'pain', weight: 6 },
+  licho: { hp: 7, die: [0, 0, 1, 1, 2, 3], attacks: [3, 6], chords: [65, 30, 5], drop: 'death', weight: 4 },
+  wapierz: { hp: 9, die: [0, 1, 1, 1, 2, 3], attacks: [3, 5], chords: [45, 40, 15], drop: 'healing', weight: 4 },
 }
 
 /**
@@ -69,6 +84,8 @@ export const REACTION = { hp: 6, ms: 2000, perHp: 175 } as const
 export const CRAWL_STEPS = 3
 /** Druga kostka Kmicica, gdy walczy dwiema szablami. */
 export const FENCER_DIE = [1, 2, 3, 4] as const
+/** Druga kostka Czarnej damy, w każdej walce; 0 to pudło. */
+export const GHOST_DIE = [0, 0, 1, 2] as const
 /** Tyle płytek do wyboru wróży sobie Szamanka. */
 export const FORESEEN_TILES = 2
 /** Światło Szamanki sięga o tyle pól w każdą stronę, także na ukos. */
@@ -137,6 +154,13 @@ export const DURATION = {
   /** Pergamin płonie i znak leci w potwora, a potem potwór wije się z bólu. */
   spellCast: 1300,
   spellHit: 1500,
+  /** Czar śmierci leci do ofiary; udręka zabiera życie na początku tury. */
+  curseStrike: 2300,
+  curseBite: 1700,
+  /** Przemiana w nietoperza, lot przez jedną płytkę i powrót do własnej postaci. */
+  batMorph: 900,
+  batStep: 210,
+  batLand: 1700,
   foeDead: 1300,
   retreatStep: 700,
   fall: 1100,

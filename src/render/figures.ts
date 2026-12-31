@@ -2,7 +2,7 @@ import type { HeroKind } from '../game/types.ts'
 import { sabre, SHINE, stone } from './armory.ts'
 import { add, between, dye, dyeOf, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import type { PlayerLook } from './palette.ts'
-import type { Surface } from './spray.ts'
+import { hash2, type Surface } from './spray.ts'
 import { drawFlame } from './sprites.ts'
 
 // Postacie graczy jako modele 3D: komiksowe proporcje (długie nogi, wielkie buty i dłonie).
@@ -63,6 +63,20 @@ const SHADE = flat('#2c1626')
 const GLEAM = glow('#ffe76a')
 const ORB = glow('#3fd9c4')
 const SPARK = glow('#ffffff')
+const PLASMA = dye('#eefcff', '#a9d3e4', '#5c86a6')
+const ECTOPLASM = glow('#9fe4f2')
+const VELVET = dye('#5f5878', '#312b43', '#15111f')
+const WINE = dye('#7a4a78', '#472748', '#211226')
+const LACE = dye('#a7a3b8', '#6d6880', '#3b374b')
+const RAVEN = dye('#403c58', '#191623', '#09080f')
+const RAVEN_SHEEN = dye('#5a587a', '#26233a', '#0e0c16')
+const PLASTER = dye('#e6dfcf', '#b9ae9a', '#7a7064')
+const WOUND = dye('#d6a3a8', '#96545f', '#54242f')
+const THREAD = flat('#d9d2c2')
+const CLAW = flat('#1b1524')
+const MAW = flat('#08050c')
+/** Tak mocno kryje ciało Czarnej damy: resztę widać na wylot. */
+const GHOSTLY = 0.72
 
 const model = new Model()
 
@@ -79,10 +93,10 @@ export function drawFigure(target: Surface, lens: Lens, placement: Placement, fi
   const t = Math.floor(time * SKETCH_FPS) / SKETCH_FPS
   const depth = Math.max(0.05, (placement.x - lens.x) * lens.fx + (placement.y - lens.y) * lens.fy)
   model.begin(time, (lens.focal / depth) * placement.unit)
-  const build = figure.hero === 'kmicic' ? buildKmicic : buildShaman
+  const build = BUILD[figure.hero]
   if (figure.stance === 'lying') model.within([0, 7.5, 40], [-Math.PI / 2, 0, 0.12], () => build(model, figure, 0))
   else build(model, figure, t)
-  model.paint(target, lens, placement, { fringe: FRINGE, ...options })
+  model.paint(target, lens, placement, { fringe: FRINGE, sheerness: figure.hero === 'dama' ? GHOSTLY : 1, ...options })
   if (!figure.candle || figure.stance === 'lying' || (figure.fencing && figure.hero === 'kmicic')) return
   const { x, y, z, scale } = model.spotOf(FIGURE_FLAME)
   if (z < 0.08) return
@@ -523,3 +537,244 @@ function buildShaman(m: Model, { look, stance, candle, gaze = 0 }: Figure, t: nu
     mothSkull(m, accent, t, awake)
   })
 }
+
+// ---------- Czarna dama ----------
+
+const LADY_HEAD: readonly Ring[] = [
+  { y: -0.6, rx: 2.4, rz: 2.8, z: 2.4 },
+  { y: 3, rx: 4.8, rz: 5.2, z: 1.4 },
+  { y: 8.4, rx: 6.6, rz: 6.8, z: 0.4 },
+  { y: 14, rx: 6.6, rz: 7 },
+  { y: 17.6, rx: 5, rz: 5.6, z: -0.3 },
+]
+const LADY_BODICE: readonly Ring[] = [
+  { y: 39, rx: 7, rz: 5.8 },
+  { y: 43, rx: 6, rz: 5 },
+  { y: 50, rx: 8.4, rz: 6.6, z: 0.4 },
+  { y: 54.6, rx: 9, rz: 6 },
+  { y: 57.6, rx: 4.6, rz: 4.2 },
+]
+const LADY_GOWN: readonly Ring[] = [
+  { y: 10, rx: 14.6, rz: 12.4, folds: 0.2, ragged: 4.6 },
+  { y: 21, rx: 11.8, rz: 10, folds: 0.15 },
+  { y: 32, rx: 8.8, rz: 7.4, folds: 0.07 },
+  { y: 40.6, rx: 7, rz: 5.8 },
+]
+/** Kosmyki włosów: kąt od przodu (0 to sama twarz) i długość. Z przodu wiszą gęsto, bo zakrywają twarz. */
+const LOCKS: readonly (readonly [angle: number, long: number])[] = [
+  [0.06, 21], [-0.3, 24], [0.38, 23], [-0.64, 27], [0.74, 26], [-1.02, 25], [1.12, 27],
+  [-1.5, 29], [1.6, 30], [-2.05, 32], [2.1, 31], [-2.6, 35], [2.65, 34], [3.14, 36],
+]
+/** Tynk na włosach: numer kosmyka i miejsce na nim (0–1). */
+const DUSTED: readonly (readonly [number, number])[] = [[1, 0.44], [4, 0.62], [6, 0.32], [8, 0.7], [11, 0.5], [13, 0.36]]
+/** Tynk na sukni: kąt od przodu, wysokość i wielkość plamy. */
+const SPLASHES: readonly (readonly [number, number, number])[] = [[0.5, 17, 2.6], [-0.75, 25, 2.1], [1.7, 21, 2.8], [-1.9, 16, 2.4], [2.9, 27, 2.7], [-2.8, 15, 2.2], [-0.25, 13.6, 1.8]]
+
+/** Atak nerwów: co kilka sekund widmo wrzeszczy albo przebiega je tik. */
+interface Fit {
+  /** Jak szeroko otwarte są usta (0–1). */
+  scream: number
+  /** Szarpnięcia ciała i głowy, od −1 do 1; co klatkę inne. */
+  body: number
+  head: number
+}
+
+const CALM: Fit = { scream: 0, body: 0, head: 0 }
+
+function fitAt(t: number, show: boolean): Fit {
+  const every = show ? 4 : 8.5
+  const turn = Math.floor(t / every)
+  const now = t - turn * every
+  const luck = hash2(turn, 171)
+  const frame = Math.round(t * SKETCH_FPS)
+  const jolt = (salt: number) => hash2(frame, salt) * 2 - 1
+  if (luck < 0.5) {
+    // Krzyk: głowa odskakuje w tył, a włosy rozstępują się przed otwartymi ustami.
+    const scream = Math.max(0, Math.min(1, now / 0.3, (2 - now) / 0.4))
+    return scream > 0 ? { scream, body: jolt(172) * 0.3 * scream, head: jolt(173) * 0.35 * scream } : CALM
+  }
+  // Tik: seria krótkich szarpnięć, pomiędzy którymi ciało na moment zastyga.
+  if (now > 1.5 || (!show && luck > 0.92)) return CALM
+  const still = hash2(Math.floor(frame / 2), 174) < 0.3
+  return { scream: 0, body: still ? 0 : jolt(175), head: still ? 0.9 : jolt(176) }
+}
+
+/** Plama zaschniętego tynku o nierównym brzegu, na powierzchni zwróconej w stronę `out`. */
+function plaster(m: Model, at: Vec, out: Vec, size: number, seed: number): void {
+  m.along(at, [0, 1, 0], out, () => {
+    m.patch(
+      Array.from({ length: 6 }, (_, i) => {
+        const far = size * (0.7 + hash2(seed, i) * 0.55)
+        return [Math.sin(i * 1.047) * far, Math.cos(i * 1.047) * far * 1.15, 0.3] as Vec
+      }),
+      PLASTER,
+    )
+  })
+}
+
+/** Blizna: rozdarcie, spod którego świeci plazma, zszyte grubą nicią. */
+function scar(m: Model, from: Vec, to: Vec): void {
+  m.tube([from, add(between(from, to, 0.5), [0.7, 0, 0.3]), to], [0.35, 0.85, 0.3], WOUND, { sides: 4 })
+  if (!m.detailed) return
+  for (const t of [0.2, 0.5, 0.8]) {
+    const [x, y, z] = between(from, to, t)
+    m.tube([[x - 1.7, y - 0.5, z + 0.5], [x + 1.9, y + 0.6, z + 0.5]], [0.3], THREAD, { sides: 4 })
+  }
+}
+
+/** Długie palce zakończone czarnymi paznokciami. `out` to kierunek, w który wskazują. */
+function talons(m: Model, at: Vec, out: Vec, open: number): void {
+  m.ball(at, [2.3, 2.7, 1.9], PLASMA, 6)
+  m.along(at, out, [0, 0, 1], () => {
+    for (let i = 0; i < 4; i++) {
+      const aside = (i - 1.5) * (0.9 + open * 0.7)
+      const long = i === 3 || i === 0 ? 5.6 : 6.8
+      m.tube([[aside, 1.2, 0], [aside * 1.5, long * 0.62, 1.2 + open], [aside * 1.6, long, 0.4]], [0.85, 0.7, 0.45], PLASMA, { sides: 4 })
+      m.tube([[aside * 1.6, long - 0.2, 0.4], [aside * 1.6, long + 1.9, -0.3]], [0.5, 0.1], CLAW, { sides: 4 })
+    }
+  })
+}
+
+function buildLady(m: Model, { look, stance, candle, gaze = 0 }: Figure, t: number): void {
+  const accent = accentOf(look)
+  const awake = stance !== 'lying'
+  const show = stance === 'show'
+  const { scream, body, head } = awake ? fitAt(t, show) : CALM
+  // Stopy nigdy nie dotykają ziemi.
+  const lift = awake ? 6.6 + Math.sin(t * 1.7) * 1.5 : 1
+  const sway = awake ? Math.sin(t * 1.2) * 1.8 : 0
+  const lean = (rings: readonly Ring[]): Ring[] => rings.map((ring) => ({ ...ring, x: body * 2.6 * (ring.y / 57) ** 2 + sway * (1 - ring.y / 57) }))
+  const shift = body * 2.4
+
+  // Świeca unosi się razem z dłonią, ale nie z ciałem, więc płomień zostaje na swoim miejscu.
+  const held: Vec = [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]]
+  if (awake && (candle || show)) candleIn(m, held)
+
+  m.within([0, lift, 0], [0, 0, 0], () => {
+    // Gołe stopy zwisają bezwładnie spod postrzępionej sukni.
+    for (const side of SIDES) {
+      const x = side * 3.7 + sway * 0.9
+      const dangle = awake ? Math.sin(t * 1.5 + side) * 0.6 : 0
+      m.merged(() => {
+        m.tube([[x * 0.95, 19, -0.4], [x, 10.4, -0.8], [x, 6.4, -0.4 + dangle]], [2.5, 2.1, 1.6], PLASMA, { sides: 6 })
+        m.ball([x, 5.6, -1 + dangle], [1.7, 1.7, 1.9], PLASMA, 6)
+        m.tube([[x, 5.4, 0.2 + dangle], [x + side * 0.2, 2.6, 2.8 + dangle], [x + side * 0.4, 0.4, 4.6 + dangle]], [[1.7, 1.6], [2.2, 1.4], [2, 0.9]], PLASMA, { sides: 6 })
+      })
+      for (let i = 0; m.detailed && i < 5; i++) m.ball([x + side * (0.4 + (1.6 - i * 0.8) * -1), -0.4 + i * 0.12, 5.2 + dangle - Math.abs(i - 1) * 0.25], [i === 0 ? 0.75 : 0.5, 0.9, 0.6], PLASMA, 5)
+    }
+
+    // Suknia: czarna, w głębokich fałdach, z fioletowym klinem z przodu i ogonem.
+    const gown = lean(LADY_GOWN)
+    m.loft(gown, 16, VELVET, { capped: false })
+    const facing = onFront(gown, 0.7)
+    m.ribbon([facing(-1.6, 40), facing(-2.8, 31), facing(-3.8, 21), facing(-4.4, 12.5)], [facing(1.6, 40), facing(2.8, 31), facing(3.8, 21), facing(4.4, 14.5)], WINE)
+    for (const side of SIDES) m.tube([facing(side * 1.8, 40), facing(side * 3, 31), facing(side * 4, 21), facing(side * 4.7, 13)], [0.55], LACE, { sides: 4 })
+    m.ribbon([[-7, 36, -5.6], [-8.6 + sway, 18, -12], [-6 + sway * 2, 5, -18.6]], [[7, 36, -5.6], [8.6 + sway, 18, -12], [4 + sway * 2, 3, -19.4]], VELVET)
+
+    // Plazma ścieka z sukni i rozwiewa się w powietrzu.
+    for (let i = 0; m.detailed && awake && i < 6; i++) {
+      const angle = i * 1.05 + 0.5
+      const [side, ahead] = [Math.sin(angle), Math.cos(angle)]
+      const drift = Math.sin(t * 2 + i * 1.9) * 1.6
+      m.tube([[side * 11, 13, ahead * 9], [side * 11.6 + drift * 0.5, 8, ahead * 9.4], [side * 11 + drift, 2 - (i % 3) * 1.4, ahead * 9]], [1, 0.7, 0.15], ECTOPLASM, { sides: 4 })
+    }
+
+    // Gorset z koronką, sznurowaniem i broszą w kolorze gracza.
+    const bodice = lean(LADY_BODICE)
+    const front = onFront(bodice, 0.5)
+    m.loft(bodice, 10, VELVET)
+    m.loft([{ y: 40, rx: 7.4, rz: 6.2, x: bodice[0].x }, { y: 43.4, rx: 6.7, rz: 5.7, x: bodice[1].x }], 10, accent)
+    for (let i = 0; m.detailed && i < 3; i++) m.tube([front(-1.9, 45 + i * 2.7), front(1.9, 46.6 + i * 2.7)], [0.4], LACE, { sides: 4 })
+    m.ribbon([front(-4.6, 55), front(-1.4, 52.4)], [front(-3.4, 56.6), front(0, 54.6)], LACE)
+    m.ribbon([front(4.6, 55), front(1.4, 52.4)], [front(3.4, 56.6), front(0, 54.6)], LACE)
+    m.ball(front(0, 53.6), [1.4, 1.7, 0.8], accent, 6)
+
+    // Tynk ze ścian, przez które przeszła, i zszyte rozdarcia.
+    for (const [angle, y, size] of SPLASHES) {
+      const upper = gown.findIndex((ring) => ring.y >= y)
+      const [a, b] = [gown[upper - 1], gown[upper]]
+      const part = (y - a.y) / (b.y - a.y)
+      const wide = (from: number, to: number) => (from + (to - from) * part) * 1.02
+      const [side, ahead] = [Math.sin(angle), Math.cos(angle)]
+      plaster(m, [(a.x ?? 0) + side * wide(a.rx, b.rx), y, ahead * wide(a.rz, b.rz)], [side, 0.1, ahead], size, Math.round(y * 7))
+    }
+    plaster(m, front(-4.6, 48.5), [-0.4, 0, 1], 1.5, 5)
+    plaster(m, [shift + 7, 55.6, 1.6], [0.8, 0.6, 0.5], 1.9, 9)
+    scar(m, facing(5.4, 33), facing(8, 24))
+    scar(m, facing(-5, 23), facing(-7.4, 15.6))
+    scar(m, front(5, 51), front(2.6, 45.6))
+
+    // Wysoki, gotycki kołnierz i czarne rękawy, które rozszerzają się ku dłoniom.
+    m.loft([{ y: 55, rx: 6.6, rz: 5.2, x: shift, z: -0.6 }, { y: 60, rx: 7.8, rz: 6.6, x: shift, z: -1.6 }, { y: 64.4, rx: 10, rz: 8.4, x: shift, z: -3, ragged: 3 }], 12, WINE, { gap: 1.2 })
+    const reach = (side: 1 | -1, hand: Vec, out: Vec | null) => {
+      const shoulder: Vec = [side * 8.2 + shift, 54.4, 0]
+      const elbow = arm(m, side, shoulder, hand, 11.4, [3.3, 2.7, 1.7], VELVET, PLASMA)
+      const end = between(elbow, hand, 0.74)
+      m.ball(add(shoulder, [side * 0.6, 0.8, 0]), [3.9, 3.5, 3.8], VELVET, 7)
+      m.tube([elbow, between(elbow, hand, 0.4), end], [2.9, 3.7, 5], VELVET, { sides: 7 })
+      m.ribbon([add(elbow, [0, -1.5, 0]), add(end, [side * -1, -3, 0])], [add(elbow, [side * 0.6, -6, -1.4]), add(end, [side * 1.6 + sway * 0.5, -13.5, -2])], VELVET)
+      if (out) talons(m, hand, out, 0.3 + scream * 0.7)
+      else fist(m, hand, PLASMA, 2.7)
+    }
+    if (!awake) {
+      reach(-1, [-23, 44, 0], [-0.8, -0.2, 0])
+      reach(1, [20, 62, 1], [0.6, 0.6, 0])
+    } else {
+      // W krzyku i na pokaz unosi szpony, a zwykle ręka wisi bezwładnie.
+      const up = Math.max(scream, show ? 0.55 : 0)
+      const hand: Vec = [-13.6 - up * 6 + body * 2, 33.6 + up * 19 + body * 2.4, 3.6 + up * 7]
+      reach(-1, hand, [-0.15 - up * 0.2, -1 + up * 1.7, 0.2 + up * 0.5])
+      reach(1, add(held, [0, -lift, 0]), null)
+    }
+
+    // Szyja i głowa: włosy zakrywają twarz, dopóki nie zacznie krzyczeć.
+    m.tube([[shift * 0.95, 56, -0.2], [shift, 62, 0.4]], [2.8, 2.5], PLASMA, { sides: 6 })
+    m.within([shift, 60.4 + scream * 0.8, 0.4], [awake ? 0.16 - scream * 0.5 : -0.1, (awake ? -gaze * (1 - scream * 0.4) : 0) + head * 0.6, head * 0.38 + (awake ? Math.sin(t * 0.9) * 0.07 : 0.2)], () => {
+      const at = onFront(LADY_HEAD, 0.3)
+      m.loft(LADY_HEAD, 8, PLASMA)
+      if (scream > 0.2) {
+        const wide = 1.4 + scream * 1.1
+        const deep = scream * 4.6
+        m.patch(Array.from({ length: 8 }, (_, i): Vec => add(at(Math.sin(i * 0.785) * wide, 4.2 - deep * 0.3 + Math.cos(i * 0.785) * deep * 0.62), [0, 0, 0.5])), MAW)
+        for (const side of SIDES) {
+          m.ball(add(at(side * 2.7, 9.6), [0, 0, -0.2]), [1.7, 1.9, 0.8], MAW, 6)
+          m.patch([add(at(side * 2.7 - 0.6, 9.2), [0, 0, 1]), add(at(side * 2.7 + 0.6, 9.2), [0, 0, 1]), add(at(side * 2.7, 10.4), [0, 0, 1])], ECTOPLASM)
+        }
+      }
+      // Czapka włosów z przedziałkiem, a z niej długie, sklejone tynkiem kosmyki.
+      m.loft([{ y: 1, rx: 7, rz: 6, z: -2.6 }, { y: 9, rx: 7.9, rz: 8, z: -0.6 }, { y: 15.4, rx: 7.7, rz: 8, z: -0.2 }, { y: 19, rx: 4.6, rz: 5, z: -0.5 }], 10, RAVEN, { gap: 0.95 })
+      m.loft([{ y: 13, rx: 7.8, rz: 8.1 }, { y: 16.6, rx: 7, rz: 7.4 }, { y: 19.4, rx: 3.6, rz: 4, z: -0.4 }], 10, RAVEN)
+      const locks = LOCKS.map(([angle, long], i): Vec[] => {
+        const ahead = Math.max(0, Math.cos(angle))
+        const fling = scream * ahead * 6.4
+        const turned = angle + Math.sign(angle) * scream * ahead * 0.72
+        const wind = awake ? Math.sin(t * 1.6 + i * 1.7) * 0.9 - body * 1.4 - head * 1.8 : 0
+        const [side, out] = [Math.sin(turned), Math.cos(turned)]
+        const point = (far: number, y: number, blown: number): Vec => [side * (far + fling * blown) + wind * blown, y + fling * blown * 0.5, out * (far + fling * blown * 0.7) + 0.2]
+        return [point(6.2, 17.2, 0), point(8.2, 11, 0.15), point(8.5, 11 - long * 0.4, 0.5), point(7.5, 11 - long * 0.75, 0.8), point(6.4 + (i % 3), 11 - long, 1)]
+      })
+      const curtain = () => locks.forEach((points, i) => m.tube(points, [2, i < 7 ? 2.5 : 2.9, 2.3, 1.6, 0.25], i % 4 === 2 ? RAVEN_SHEEN : RAVEN, { sides: 5 }))
+      if (m.detailed) curtain()
+      else m.merged(curtain)
+      for (const [n, along] of DUSTED) {
+        const step = Math.min(3, Math.floor(along * 4))
+        const [x, y, z] = between(locks[n][step], locks[n][step + 1], along * 4 - step)
+        const far = Math.hypot(x, z) || 1
+        plaster(m, [x * (1 + 2.3 / far), y, z * (1 + 2.3 / far)], [x / far, 0, z / far], 1.5 + (n % 3) * 0.35, n)
+      }
+      // Blizny przecinają włosy tam, gdzie zahaczyły o cegły.
+      const cut = (n: number, from: number): void => {
+        const [x, y, z] = between(locks[n][1], locks[n][2], from)
+        const far = Math.hypot(x, z) || 1
+        const [ox, oz] = [(x / far) * 2.6, (z / far) * 2.6]
+        scar(m, [x + ox - 1.8, y + 1.9, z + oz], [x + ox + 1.8, y - 2.3, z + oz])
+      }
+      cut(2, 0.5)
+      cut(3, 0.9)
+      cut(12, 0.6)
+      m.tube([[-5.4, 18, 4.6], [-1, 20, 5.4], [4.8, 18.4, 5]], [0.8], accent, { sides: 4 })
+    })
+  })
+}
+
+const BUILD: Record<HeroKind, (m: Model, figure: Figure, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady }

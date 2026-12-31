@@ -23,6 +23,7 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 | `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz |
 | `Spacja` / `Enter` / kliknięcie | rzut kostką |
 | `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony; `T` rezygnuje |
+| `1`–`4` albo kliknięcie zwoju poza walką | czar śmierci albo zwój ozdrowienia, za 1 ruch |
 | `T` | oddaj turę (gdy zostały ruchy, naciśnij dwa razy) |
 | `M` | mapa lochu |
 | `Esc` | pauza, a w niej opcje: czułość myszy i szybkość obrotu `A` `D`; przeglądarka pamięta je na tym komputerze |
@@ -35,7 +36,7 @@ W oknach:
 | wybór postaci | `A` `D` zmienia postać, `Enter` ją bierze, `Esc` wraca |
 | nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
 | zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
-| znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K, `Esc` zwija pergamin |
+| znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K; puszczenie go wcześniej kasuje rysunek; `Esc` zwija pergamin |
 | teleport | `A` `D`, cyfra albo kliknięcie na mapie wybiera cel, `Enter` przenosi, `Esc` rezygnuje |
 
 ## Zasady
@@ -54,6 +55,11 @@ Przed grą każdy wybiera postać. Obaj gracze mogą wziąć tę samą.
 - *Wróżba.* W ciemności losuje dwie płytki i wybiera, którą położy.
 - *Magia światła.* Zgaszoną świecę zapala sama w dowolnym miejscu. Raz na turę (`F`) rozświetla swoje pole i osiem wokół. Strach od razu spada o 3, a do końca tury te pola działają jak miejsca z pochodniami. Nie kosztuje to ruchu.
 
+**Czarna dama**
+
+- *Widmo.* Jeśli za ścianą albo zawałem leży odkryta płytka, przenika na nią na wprost przez mur. Kosztuje to ruch, jak zwykłe przejście. W takiej ścianie widzi wyrwę, a gdy skończą jej się ruchy, zostają z niej same pęknięcia. Ściana z teleportem działa jak teleport.
+- *Nieskończona udręka.* Nie podniesie żadnej broni, ale do każdego ataku dorzuca własną kostkę czworościenną (✕ ✕ 1 2). Zwoje, którymi rani potwora (zaklęcie bólu i czar śmierci), się nie zużywają: każdy działa raz na walkę. Czar śmierci rzucony na gracza i zwój ozdrowienia znikają jak u innych. Po udanym zaklęciu, jeśli ma jeszcze nieużyty zwój, od razu może go rzucić. Każde udane zaklęcie wydłuża czas na następne o 3 sekundy, do końca walki.
+
 ### Tura i loch
 
 - Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy.
@@ -61,11 +67,11 @@ Przed grą każdy wybiera postać. Obaj gracze mogą wziąć tę samą.
 - Wejście w ciemność losuje płytkę. Ty decydujesz, jak ją obrócić, byle dało się do niej wejść. Podgląd pokazuje, jak łączy się z sąsiednimi.
 - W nowej komnacie czeka potwór albo skrzynia skarbów. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
 - Wzrok sięga dwóch płytek w przód. Trzecią kryje mroczna aura, chyba że coś tam świeci: pochodnie, czary, czynny teleport albo świeca drugiego gracza.
-- Bez życia uciekasz na najbliższe pole bez potwora i padasz. Następną turę oddajesz, żeby odzyskać 1 punkt życia, a wstajesz w kolejnej. Strach spada wtedy do zera.
+- Bez życia uciekasz na najbliższe pole bez potwora i padasz. Następną turę oddajesz, żeby odzyskać 1 punkt życia, a wstajesz w kolejnej. Omdlenie zeruje strach i zdejmuje udrękę.
 
 ### Uzdrowienie i teleporty
 
-- Na płytce startowej i przy źródle `E` przywraca całe życie. Nie kosztuje to ruchu.
+- Na płytce startowej i przy źródle `E` przywraca całe życie i zdejmuje udrękę. Nie kosztuje to ruchu.
 - Teleport jest w ścianie komnaty. Budzi się, gdy w lochu są co najmniej dwa.
 - Wejście w teleport otwiera mapę z wyborem celu. Podróż kosztuje 1 ruch.
 
@@ -84,6 +90,8 @@ Przed grą każdy wybiera postać. Obaj gracze mogą wziąć tę samą.
 | Szkielet z mieczem | 9 | ✕ ✕ 1 1 2 3 | 2–5 | 1,48 s | 1–3 | miecz |
 | Topornik | 10 | ✕ ✕ ✕ 2 2 3 | 2–4 | 1,3 s | 1–3 | topór |
 | Młody bies | 8 | ✕ ✕ 1 1 2 2 | 2–4 | 1,65 s | 1–3 | zaklęcie bólu |
+| Licho, co nigdy nie śpi | 7 | ✕ ✕ 1 1 2 3 | 3–6 | 1,83 s | 1–3 | czar śmierci |
+| Wąpierz | 9 | ✕ 1 1 1 2 3 | 3–5 | 1,48 s | 1–3 | zwój ozdrowienia |
 
 Im więcej życia ma potwór na początku walki, tym mniej czasu na unik. Rany go nie przyspieszają ani nie spowalniają.
 
@@ -91,10 +99,20 @@ Unikniesz wszystkich ataków: zaczynasz walkę. Pomylisz klawisz albo nie zdąż
 
 ### Zaklęcia
 
-- Zaklęcie bólu wypada z młodego biesa i zajmuje miejsce w plecaku. Zabiera potworowi 2 punkty życia i działa raz.
+Każdy zwój zajmuje miejsce w plecaku i działa raz (tylko Czarna dama zachowuje te, którymi rani potwora).
+
+| Zaklęcie | W walce | Poza walką, za 1 ruch |
+| --- | --- | --- |
+| zaklęcie bólu (z biesa) | zabiera potworowi 2 punkty życia | nie działa |
+| czar śmierci (z licha) | zabiera potworowi 3 punkty życia | trafia innego gracza: zabiera mu 1 punkt życia i nakłada udrękę |
+| zwój ozdrowienia (z wąpierza) | uciekasz jako nietoperz, a potwór zostaje | lecisz jako nietoperz do najbliższego źródła albo na start |
+
+- Ofiary czaru śmierci nie wybierasz. Losuje ją gra spośród innych graczy, którzy stoją na nogach, a im bliżej ktoś jest, tym większą ma szansę. We dwoje zawsze jest to drugi gracz.
+- *Udręka* zabiera 1 punkt życia na początku każdej tury przeklętego gracza. Zdejmuje ją źródło, płytka startowa, zwój ozdrowienia albo omdlenie. Mała czaszka przy życiu i punktach pokazuje, kogo dręczy.
+- Nietoperz ląduje przy źródle i wraca do własnej postaci: ma pełne życie, a strach, panika i udręka znikają.
 - Celny cios ogłusza potwora: kręci mu się w głowie i skacze z nogi na nogę. Kto ma zaklęcie, ma wtedy 10 sekund, żeby je dorzucić. Bez zaklęcia potwór od razu oddaje cios.
-- Na pergaminie trzeba jedną kreską narysować znak, od S do K. Gdy pokryje się w co najmniej 50%, pergamin płonie, a potwór dostaje obrażenia. Liczy się kierunek, a zbędne kreski obniżają wynik.
-- Nieudany znak nie zużywa zaklęcia. Można próbować, dopóki nie minie czas.
+- Na pergaminie trzeba jedną kreską narysować znak, od S do K. Kto oderwie rękę przed K, zaczyna od nowa. Gdy pokryje się w co najmniej 50%, pergamin płonie, a zaklęcie działa. Liczy się kierunek, a zbędne kreski obniżają wynik.
+- Nieudany znak nie zużywa ani zaklęcia, ani ruchu. W walce można próbować, dopóki nie minie czas, a poza nią bez pośpiechu.
 
 ### Broń
 
@@ -129,13 +147,15 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | Stała | Co zmienia |
 | --- | --- |
 | `MONSTERS`, `WEAPON_BONUS` | życie, kostki, uniki i liczba klawiszy naraz oraz premie z broni |
-| `SPELLS`, `STUN_TIME`, `SPELL_ACCURACY` | obrażenia zaklęć, czas ogłuszenia i wymagane pokrycie znaku |
+| `SPELLS`, `STUN_TIME`, `SPELL_ACCURACY`, `SPELL_FINISH` | obrażenia zaklęć, czas ogłuszenia, wymagane pokrycie znaku i jak blisko K trzeba dojechać |
+| `CURSE` | ile życia zabiera czar śmierci i udręka |
 | `REACTION` | ile czasu na unik daje potwór i ile zabiera każdy punkt jego życia |
 | `PANIC_STEP`, `SCARE_TIME`, `FEAR_PENALTY` | jak szybko rośnie panika, ile daje czasu i o ile strach osłabia ataki |
 | `LIT_CHANCE`, `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się światło, wiatr, źródło i teleport |
 | `SCARE_CHANCE` | jak często w totalnym lęku pojawia się zjawa |
 | `PROWL_STEPS` | o ile pól chodzą potwory |
 | `CRAWL_STEPS`, `FENCER_DIE`, `FORESEEN_TILES`, `GLOW_REACH` | umiejętności Kmicica i Szamanki |
+| `GHOST_DIE`, `SPELL_TIME_BONUS` | kostka Czarnej damy i dodatkowy czas za każde jej udane zaklęcie |
 | `WALK_SPEED`, `TURN_SPEED`, `MOUSE_QUARTER`, `GAZE` | szybkość chodzenia i kamery oraz zasięg spojrzenia |
 | `DURATION` | długość animacji |
 
@@ -149,4 +169,4 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 - `src/render/` – kamera, mury, światło, walka, zjawy i rysunki; programy karty graficznej są w `shaders.ts`
 - `src/ui/` – okna i elementy ekranu
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.

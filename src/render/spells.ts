@@ -21,9 +21,25 @@ const toScroll = ([x, y]: Point): Point => [SIGIL.left + x * SIGIL.scale, SIGIL.
 const PAPER = tones(7, '#2e1c14', '#5b3b25', '#8d653f', '#b98f5c', '#d3ad76')
 const CHAR = pack('#140c0c')
 const GUIDE = pack('#4f2f22')
-const INK_DARK = pack('#4f101f')
-const PAIN = tones(4, '#7c1620', '#d9434d', '#ff6a55', '#ffd0a8')
-const PAIN_MOTES: readonly Color[] = [C.red, PAIN[2], C.purple, PAIN[3], PAIN[1]]
+
+interface Look {
+  /** Żar znaku, od ciemnego do jasnego, i drobiny, które się z niego sypią. */
+  glow: readonly Color[]
+  motes: readonly Color[]
+  /** Tusz na pergaminie. */
+  ink: Color
+  /** Gdzie przy początku i końcu znaku stoją litery S i K, w pikselach. */
+  letters: readonly [start: Point, end: Point]
+}
+
+const lookOf = (glow: readonly Color[], ink: string, extra: readonly Color[], letters: Look['letters']): Look => ({ glow, motes: [glow[2], glow[1], ...extra, glow[3]], ink: pack(ink), letters })
+
+/** Ból jest czerwony, śmierć fioletowa, a ozdrowienie zielone. */
+const LOOKS: Record<SpellKind, Look> = {
+  pain: lookOf(tones(4, '#7c1620', '#d9434d', '#ff6a55', '#ffd0a8'), '#4f101f', [C.red, C.purple], [[-10, -3], [5, -1]]),
+  death: lookOf(tones(4, '#3d1a6e', '#8f4fd6', '#c48bff', '#f3e4ff'), '#2c1150', [C.purple, pack('#231038')], [[6, -3], [-11, -4]]),
+  healing: lookOf(tones(4, '#155236', '#2fa862', '#6fe890', '#eaffd8'), '#10402a', [C.greenLight, C.green], [[-3, -13], [6, -3]]),
+}
 const EMBER = tones(3, '#c2282d', '#ff7a2d', '#ffe27a')
 
 /** Kwadratowe ziarno sprayu. */
@@ -78,6 +94,7 @@ function drawLetter(target: Surface, letter: keyof typeof LETTERS, x: number, y:
 /** Pergamin, na którym gracz rysuje: blady ślad znaku, start (S), koniec (K) i to, co już narysował. */
 export function drawSpellScroll(buffer: PixelBuffer, spell: SpellKind, stroke: readonly Point[], time: number): void {
   drawPaper(buffer, 0, 0)
+  const { glow, ink, letters } = LOOKS[spell]
   const line = SIGIL_LINES[spell]
   line.forEach((point, i) => {
     if (i % 5 < 3) blot(buffer, ...toScroll(point), 2, GUIDE)
@@ -88,13 +105,13 @@ export function drawSpellScroll(buffer: PixelBuffer, spell: SpellKind, stroke: r
     const head = ((time * 0.4) % 1.15) * line.length
     for (let i = 0; i < 22; i++) {
       const point = line[Math.floor(head) - i]
-      if (point) blot(buffer, ...toScroll(point), i < 7 ? 3 : 2, PAIN[i < 7 ? 1 : 0])
+      if (point) blot(buffer, ...toScroll(point), i < 7 ? 3 : 2, glow[i < 7 ? 1 : 0])
     }
   }
-  blot(buffer, ...start, time % 0.6 < 0.3 && stroke.length === 0 ? 7 : 5, PAIN[1])
-  blot(buffer, ...end, 5, INK_DARK)
-  drawLetter(buffer, 'S', start[0] - 10, start[1] - 3, INK_DARK)
-  drawLetter(buffer, 'K', end[0] + 5, end[1] - 1, INK_DARK)
+  blot(buffer, ...start, time % 0.6 < 0.3 && stroke.length === 0 ? 7 : 5, glow[1])
+  blot(buffer, ...end, 5, ink)
+  drawLetter(buffer, 'S', start[0] + letters[0][0], start[1] + letters[0][1], ink)
+  drawLetter(buffer, 'K', end[0] + letters[1][0], end[1] + letters[1][1], ink)
 
   // Najpierw ciemny brzeg całej linii, a potem żar w środku.
   const inked = stroke.flatMap((point, i): Point[] => {
@@ -103,32 +120,37 @@ export function drawSpellScroll(buffer: PixelBuffer, spell: SpellKind, stroke: r
     const steps = Math.max(1, Math.ceil(Math.hypot(x - px, y - py)))
     return Array.from({ length: steps }, (_, k) => [mix(px, x, (k + 1) / steps), mix(py, y, (k + 1) / steps)])
   })
-  for (const [x, y] of inked) blot(buffer, x, y, 5, INK_DARK)
-  inked.forEach(([x, y], i) => blot(buffer, x, y, 3, PAIN[1 + Math.floor(hash2(i >> 2, Math.floor(time * 9)) * 1.8)]))
+  for (const [x, y] of inked) blot(buffer, x, y, 5, ink)
+  inked.forEach(([x, y], i) => blot(buffer, x, y, 3, glow[1 + Math.floor(hash2(i >> 2, Math.floor(time * 9)) * 1.8)]))
 }
 
 /** Świecący znak; (x, y) to jego środek, a `solid` mniejsze od 1 rozsypuje go w pył. */
 function drawSigil(target: Surface, spell: SpellKind, x: number, y: number, scale: number, wide: number, time: number, solid = 1): void {
   const line = SIGIL_LINES[spell]
+  const { glow } = LOOKS[spell]
   const beat = Math.floor(time * 12)
   const each = (size: number, colorOf: (i: number) => Color) =>
     line.forEach(([u, v], i) => {
       if (hash2(i >> 1, 5) < solid) blot(target, x + (u - 50) * scale, y + (v - 38) * scale, size, colorOf(i))
     })
-  each(wide + 2, () => PAIN[0])
-  each(wide, (i) => PAIN[2 + Math.floor(hash2(i >> 3, beat) * 2)])
+  each(wide + 2, () => glow[0])
+  each(wide, (i) => glow[2 + Math.floor(hash2(i >> 3, beat) * 2)])
 }
 
 /** Chwile rzucania zaklęcia w ms: znak rozbłyska, pergamin płonie, a znak leci w potwora. */
 const CAST = { ignite: 160, burnt: 950, leaves: 820 } as const
 
-/** Pergamin płonie od brzegów, a znak odrywa się od niego i wbija w potwora (`foe` to miejsce na ekranie). */
-export function drawSpellCast(front: PixelBuffer, spell: SpellKind, elapsed: number, length: number, foe: { x: number; y: number }, scale: number): void {
+/**
+ * Pergamin płonie od brzegów, a znak odrywa się od niego i leci do celu: w potwora, do drugiego gracza
+ * albo w samego rzucającego (`foe` to miejsce na ekranie). Zwój Czarnej damy (`kept`) nie płonie, tylko chowa się z powrotem.
+ */
+export function drawSpellCast(front: PixelBuffer, spell: SpellKind, elapsed: number, length: number, foe: { x: number; y: number }, scale: number, kept: boolean): void {
   const time = elapsed / 1000
   const left = Math.round((front.width - SCROLL.width) / 2)
   const top = front.height - SCROLL.bottom - SCROLL.height
-  const burn = clamp01((elapsed - CAST.ignite) / (CAST.burnt - CAST.ignite))
-  if (burn < 1) drawPaper(front, left, top, burn)
+  const burn = kept ? 0 : clamp01((elapsed - CAST.ignite) / (CAST.burnt - CAST.ignite))
+  const hidden = kept ? smooth((elapsed - CAST.leaves) / 320) * (SCROLL.height + SCROLL.bottom + 4) : 0
+  if (burn < 1) drawPaper(front, left, Math.round(top + hidden), burn)
   // Iskry i popiół odrywają się tam, gdzie akurat jest ogień.
   for (let i = 0; i < 90; i++) {
     const x = hash2(i, 61) * SCROLL.width
@@ -144,8 +166,9 @@ export function drawSpellCast(front: PixelBuffer, spell: SpellKind, elapsed: num
 }
 const ASH = tones(3, '#1c1616', '#3a2f2f', '#6d5a50')
 
-/** Ból: znak wypala się na potworze, a po ciele biegają czerwone pęknięcia. */
-export function drawSpellHit(front: PixelBuffer, spell: SpellKind, elapsed: number, foe: { x: number; y: number }, scale: number): void {
+/** Znak wypala się na ofierze, a po ciele biegają świecące pęknięcia. `size` powiększa znak, gdy widać go z bliska. */
+export function drawSpellHit(front: PixelBuffer, spell: SpellKind, elapsed: number, foe: { x: number; y: number }, scale: number, size = 1): void {
+  const { glow, motes } = LOOKS[spell]
   const time = elapsed / 1000
   const { x, y } = foe
   const reach = front.height * 0.24
@@ -162,13 +185,13 @@ export function drawSpellHit(front: PixelBuffer, spell: SpellKind, elapsed: numb
       const long = (reach / joints) * (0.6 + hash2(i * 9 + j, beat + 4) * 0.7)
       const [nx, ny] = [px + Math.cos(angle) * long, py + Math.sin(angle) * long]
       const steps = Math.ceil(long)
-      for (let s = 0; s < steps; s++) blot(front, mix(px, nx, s / steps), mix(py, ny, s / steps), j < 2 ? 3 : 2, PAIN[j < 2 ? 3 : j < 4 ? 2 : 1])
+      for (let s = 0; s < steps; s++) blot(front, mix(px, nx, s / steps), mix(py, ny, s / steps), j < 2 ? 3 : 2, glow[j < 2 ? 3 : j < 4 ? 2 : 1])
       ;[px, py] = [nx, ny]
     }
   }
-  const brand = 1 - clamp01((elapsed - 500) / 600)
-  if (brand > 0) drawSigil(front, spell, x, y, 0.2 + smooth(elapsed / 260) * 0.24, 2, time, brand)
-  drawBurst(front, x, y, elapsed / 850, 83, { count: 110, reach: front.height * 0.42, fall: front.height * -0.06, colors: PAIN_MOTES, size: scale * 2.6 })
+  const brand = 1 - clamp01((elapsed - 500 * size) / 600)
+  if (brand > 0) drawSigil(front, spell, x, y, (0.2 + smooth(elapsed / 260) * 0.24) * size, size > 1 ? 3 : 2, time, brand)
+  drawBurst(front, x, y, elapsed / 850, 83, { count: 110, reach: front.height * 0.42, fall: front.height * -0.06, colors: motes, size: scale * 2.6 })
 }
 
 const STAR = [C.yellow, dim(C.yellow, 0.6)] as const
