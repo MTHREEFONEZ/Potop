@@ -91,6 +91,12 @@ export const FORESEEN_TILES = 2
 /** Światło Szamanki sięga o tyle pól w każdą stronę, także na ukos. */
 export const GLOW_REACH = 1
 
+/**
+ * Gracz komputerowy: jak często myli się przy każdym uniku (`slip`), odrywa rękę przy pierwszym rysowaniu
+ * znaku (`botch`), dostrzega zjawę (`alert`) i rzuca na ciebie czar śmierci, gdy go ma (`spite`). Od 0 do 1.
+ */
+export const BOT = { slip: 0.12, botch: 0.2, alert: 0.75, spite: 0.5 } as const
+
 /** Najmniej i najwięcej pól, o które potwór przechodzi w swojej turze. */
 export const PROWL_STEPS = [1, 3] as const
 

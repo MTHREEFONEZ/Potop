@@ -1,6 +1,6 @@
 import { useEffect, useRef, type Dispatch, type PointerEvent } from 'react'
 import { MOUSE_QUARTER } from '../game/config.ts'
-import { canCrawl, currentPlayer } from '../game/reducer.ts'
+import { canCrawl, currentPlayer, isBotTurn } from '../game/reducer.ts'
 import type { Action, GameState } from '../game/types.ts'
 import type { Camera } from '../render/camera.ts'
 import { QUARTER } from '../render/gaze.ts'
@@ -9,6 +9,10 @@ import { SceneRenderer } from '../render/scene.ts'
 interface Props {
   state: GameState
   camera: Camera
+  /** Oczy własnej postaci, gdy tura jest cudza. */
+  body: Camera
+  /** Czy w cudzej turze patrzymy oczami własnej postaci, a nie z góry na tego, kto gra. */
+  inside: boolean
   width: number
   height: number
   /** Czy gra trzyma kursor: wtedy sam ruch myszy obraca głowę. */
@@ -24,8 +28,8 @@ const DRAG_START = 6
 /** Przeglądarki czasem zgłaszają jeden ogromny skok myszy; większych ruchów nie bierzemy na serio. */
 const MAX_JUMP = 250
 
-/** Widok pierwszoosobowy: płótno, pętla animacji i rozglądanie się myszą. */
-export function SceneView({ state, camera, width, height, grabbed, paused, onGrab, dispatch }: Props) {
+/** Widok lochu: płótno, pętla animacji i rozglądanie się myszą. */
+export function SceneView({ state, camera, body, inside, width, height, grabbed, paused, onGrab, dispatch }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const reticleRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<SceneRenderer | null>(null)
@@ -33,17 +37,23 @@ export function SceneView({ state, camera, width, height, grabbed, paused, onGra
   const pausedRef = useRef(paused)
   const pressRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
 
+  const insideRef = useRef(inside)
+  const watching = isBotTurn(state)
+
   useEffect(() => {
     stateRef.current = state
     pausedRef.current = paused
-  }, [state, paused])
+    insideRef.current = inside
+  }, [state, paused, inside])
 
   useEffect(() => {
     const canvas = canvasRef.current!
-    const renderer = new SceneRenderer(canvas, camera)
+    const renderer = new SceneRenderer(canvas, camera, body)
     rendererRef.current = renderer
     /** Reguły gry wiedzą tylko tyle, na które przejście gracz patrzy, który próg przekracza i czy dostrzegł zjawę. */
     const report = (seen: GameState) => {
+      // W cudzej turze o wszystkim decyduje ten, kto gra.
+      if (isBotTurn(seen)) return
       const { name } = seen.phase
       if (name === 'scareWarning' && camera.spotted) dispatch({ type: 'spot' })
       else if (name === 'explore' && camera.crossing !== null) {
@@ -57,6 +67,7 @@ export function SceneView({ state, camera, width, height, grabbed, paused, onGra
     let frame = requestAnimationFrame(function loop(now) {
       if (pausedRef.current) idle += now - last
       last = now
+      renderer.inside = insideRef.current
       // W pauzie zegar stoi, więc obraz powstaje od nowa tylko po zmianie rozmiaru okna.
       if (renderer.render(stateRef.current, now - idle) && !pausedRef.current) {
         report(stateRef.current)
@@ -65,13 +76,13 @@ export function SceneView({ state, camera, width, height, grabbed, paused, onGra
       frame = requestAnimationFrame(loop)
     })
     return () => cancelAnimationFrame(frame)
-  }, [camera, dispatch])
+  }, [camera, body, dispatch])
 
   useEffect(() => {
     rendererRef.current?.resize(width, height)
   }, [width, height])
 
-  const looking = state.phase.name === 'explore' || state.phase.name === 'walk' || state.phase.name === 'scareWarning' || canCrawl(state)
+  const looking = watching ? inside : state.phase.name === 'explore' || state.phase.name === 'walk' || state.phase.name === 'scareWarning' || canCrawl(state)
 
   useEffect(() => {
     if (!grabbed) return
@@ -110,7 +121,7 @@ export function SceneView({ state, camera, width, height, grabbed, paused, onGra
   }
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (paused) pressRef.current = null
+    if (paused || !looking) pressRef.current = null
     const press = pressRef.current
     if (!press) {
       event.currentTarget.style.cursor = !looking ? 'default' : hotspotUnder(event) ? 'pointer' : 'grab'
@@ -120,14 +131,14 @@ export function SceneView({ state, camera, width, height, grabbed, paused, onGra
     const down = event.clientY - press.y
     if (!press.dragging && Math.hypot(right, down) < DRAG_START) return
     event.currentTarget.style.cursor = 'grabbing'
-    lookBy(camera, right, down)
+    lookBy(watching ? body : camera, right, down)
     pressRef.current = { x: event.clientX, y: event.clientY, dragging: true }
   }
 
   const onPointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
     const press = pressRef.current
     pressRef.current = null
-    if (!press || press.dragging) return
+    if (!press || press.dragging || watching) return
     if (state.phase.name === 'explore' && hotspotUnder(event)) dispatch({ type: 'interact' })
     else onGrab()
   }

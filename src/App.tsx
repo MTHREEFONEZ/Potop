@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { DODGE_KEYS } from './game/config.ts'
-import { canCrawl, currentPlayer, HEROES, isCombat, isIntro, readySpells } from './game/reducer.ts'
+import { canCrawl, currentPlayer, HEROES, idleState, isBotTurn, isCombat, isIntro, readySpells } from './game/reducer.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
 import { DEFAULT_ZOOM, ZOOM_LEVELS } from './render/plan.ts'
 import { HeroChoice } from './ui/HeroChoice.tsx'
-import { isKey, turnOf, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
+import { isKey, turnOf, useBot, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
 import { SpellChoice } from './ui/SpellChoice.tsx'
 import { SpellScroll } from './ui/SpellScroll.tsx'
@@ -16,6 +16,7 @@ import { PausedContext } from './ui/paused.ts'
 import { PauseMenu } from './ui/PauseMenu.tsx'
 import { SceneView } from './ui/SceneView.tsx'
 import { useSettings } from './ui/settings.ts'
+import { Spectate } from './ui/Spectate.tsx'
 import { TileChoice } from './ui/TileChoice.tsx'
 import { WeaponSwap } from './ui/WeaponSwap.tsx'
 
@@ -42,22 +43,30 @@ export default function App() {
   const [mapOpen, setMapOpen] = useState(false)
   const [supported] = useState(canDraw)
   const [camera] = useState(() => new Camera())
+  useBot(state, dispatch, camera, paused)
+  /** Oczy własnej postaci, gdy tura jest cudza. */
+  const [body] = useState(() => new Camera())
+  const [wantsBody, setWantsBody] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
   const { phase, phaseId } = state
+  const watching = isBotTurn(state)
+  // Każda cudza tura zaczyna się od podglądu.
+  if (!watching && wantsBody) setWantsBody(false)
+  const inside = watching && wantsBody
 
   // Podświetlenie broni albo zaklęcia dotyczy tylko bieżącego wyboru; nowy zaczyna od lewej.
   const focused = focusedCard.phaseId === phaseId ? focusedCard.index : 0
   const focusCard = (index: number) => setFocusedCard({ phaseId, index })
   const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
-  const mapVisible = mapOpen && phase.name === 'explore'
-  const spell = phase.name === 'stunned' || phase.name === 'ritual' ? phase.spell : null
+  const mapVisible = mapOpen && (watching ? phase.name !== 'prowl' : phase.name === 'explore')
+  const spell = !watching && (phase.name === 'stunned' || phase.name === 'ritual') ? phase.spell : null
   const drawing = spell !== null
   const ready = readySpells(state)
   const aimed = ready[focused] ?? -1
   // Jednego zaklęcia nie ma z czego wybierać: wystarczy panel walki.
-  const choosing = phase.name === 'stunned' && !drawing && ready.length > 1
+  const choosing = !watching && phase.name === 'stunned' && !drawing && ready.length > 1
   const castAimed = () => dispatch({ type: 'useItem', slot: aimed })
-  const windowOpen = mapVisible || drawing || choosing || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
+  const windowOpen = mapVisible || drawing || choosing || phase.name === 'heroes' || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'))
   const pause = () => {
     pausedAt.current = performance.now()
     setPaused(true)
@@ -65,16 +74,18 @@ export default function App() {
   const resume = () => {
     if (performance.now() - pausedAt.current > SAME_ESC) setPaused(false)
   }
-  const [grabbed, grab] = useMouseGrab(mainRef, windowOpen || paused, pause)
-  useMoving(camera, !mapVisible && !paused)
-  useEffect(() => camera.tune(settings.mouse / 100, settings.keys / 100), [camera, settings])
-
+  const [grabbed, grab] = useMouseGrab(mainRef, windowOpen || paused || watching, pause)
+  useMoving(camera, !mapVisible && !paused && !watching)
+  useMoving(body, !mapVisible && !paused && inside, false)
+  useEffect(() => {
+    for (const eyes of [camera, body]) eyes.tune(settings.mouse / 100, settings.keys / 100)
+  }, [camera, body, settings])
 
   const start = () => dispatch({ type: 'start' })
   const pickHero = () => {
     dispatch({ type: 'pickHero' })
-    // Drugi wybór zaczyna grę, więc od razu chwytamy kursor.
-    if (phase.name === 'heroes' && phase.player === 1) grab()
+    // Wybór zaczyna grę, więc od razu chwytamy kursor.
+    grab()
   }
 
   useKeyboard((event) => {
@@ -87,6 +98,12 @@ export default function App() {
 
     if (mapVisible) {
       if (isKey(event, 'M') || event.key === 'Escape') setMapOpen(false)
+      return
+    }
+    if (watching) {
+      if (event.key === 'Escape') pause()
+      else if (isKey(event, 'P')) setWantsBody((now) => !now)
+      else if (isKey(event, 'M')) setMapOpen(true)
       return
     }
     // W tych oknach Esc rezygnuje z wyboru.
@@ -165,7 +182,7 @@ export default function App() {
 
   useKeyRelease((event) => {
     const key = dodgeKeyOf(event)
-    if (key && phase.name === 'dodge') dispatch({ type: 'dodgeRelease', key })
+    if (key && phase.name === 'dodge' && !watching) dispatch({ type: 'dodgeRelease', key })
   })
 
   if (!supported) return <Unsupported />
@@ -177,28 +194,34 @@ export default function App() {
         className="game"
         data-phase={phase.name}
         data-paused={paused}
+        data-view={watching ? (inside ? 'postac' : 'podglad') : 'gra'}
         data-dir={currentPlayer(state).dir}
         style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
       >
-        <SceneView state={state} camera={camera} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
+        <SceneView state={state} camera={camera} body={body} inside={inside} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
         {phase.name === 'title' && <TitleScreen onStart={start} />}
         {phase.name === 'heroes' && (
-          <HeroChoice state={state} phase={phase} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
+          <HeroChoice phase={phase} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
         {!isIntro(phase) && (
           <Hud
-            state={state}
+            state={inside ? idleState(state) : state}
+            watching={watching}
             zoom={zoom}
             onZoom={changeZoom}
-            onUseItem={(slot) => dispatch({ type: 'useItem', slot })}
+            onUseItem={(slot) => watching || dispatch({ type: 'useItem', slot })}
             onOpenMap={() => setMapOpen(true)}
           />
         )}
-        <HintBar state={state} grabbed={grabbed} onEndTurn={() => dispatch({ type: 'endTurn' })} />
-        <Banner state={state} />
-        <DamageNumber state={state} />
-        {phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
-        {isCombat(phase) && <CombatPanel state={state} aimed={aimed} onRoll={() => dispatch({ type: 'roll' })} onCast={castAimed} />}
+        {watching ? (
+          phase.name !== 'prowl' && <Spectate state={state} inside={inside} onSwitch={() => setWantsBody(!inside)} />
+        ) : (
+          <HintBar state={state} grabbed={grabbed} onEndTurn={() => dispatch({ type: 'endTurn' })} />
+        )}
+        {!inside && <Banner state={state} />}
+        {!inside && <DamageNumber state={state} camera={camera} />}
+        {!watching && phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
+        {!watching && isCombat(phase) && <CombatPanel state={state} aimed={aimed} onRoll={() => dispatch({ type: 'roll' })} onCast={castAimed} />}
         {choosing && (
           <SpellChoice
             items={currentPlayer(state).items}
@@ -209,7 +232,7 @@ export default function App() {
           />
         )}
         {spell && <SpellScroll spell={spell} onDraw={(stroke) => dispatch({ type: 'drawSpell', stroke })} />}
-        {phase.name === 'choose' && (
+        {!watching && phase.name === 'choose' && (
           <TileChoice
             state={state}
             phase={phase}
@@ -218,7 +241,7 @@ export default function App() {
             onPlace={() => dispatch({ type: 'placeTile' })}
           />
         )}
-        {phase.name === 'portal' && (
+        {!watching && phase.name === 'portal' && (
           <PortalWindow
             state={state}
             phase={phase}
@@ -228,7 +251,7 @@ export default function App() {
           />
         )}
         {phase.name === 'prowl' && <ProwlWindow state={state} phase={phase} />}
-        {phase.name === 'swap' && (
+        {!watching && phase.name === 'swap' && (
           <WeaponSwap
             found={phase.item}
             weapons={currentPlayer(state).weapons}
@@ -238,7 +261,7 @@ export default function App() {
             onCancel={() => dispatch({ type: 'cancel' })}
           />
         )}
-        {mapVisible && <MapWindow state={state} onClose={() => setMapOpen(false)} />}
+        {mapVisible && <MapWindow state={inside ? idleState(state) : state} onClose={() => setMapOpen(false)} />}
         {paused && <PauseMenu settings={settings} onChange={setSettings} onResume={resume} />}
       </main>
     </PausedContext>

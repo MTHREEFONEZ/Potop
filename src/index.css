@@ -746,6 +746,7 @@ button.slot:enabled:hover {
 
 .window--heroes .window__header {
   justify-content: center;
+  gap: calc(var(--px) * 10);
 }
 
 .window--heroes .window__footer {
@@ -766,23 +767,14 @@ button.slot:enabled:hover {
   background: #0b0a12;
 }
 
-.hero__name,
-.hero__owner {
+.hero__name {
   position: absolute;
+  bottom: calc(var(--px) * 5);
+  left: calc(var(--px) * 6);
   color: #847e87;
   font-family: 'Tiny5', monospace;
   line-height: 1;
   text-transform: uppercase;
-}
-
-.hero__name {
-  bottom: calc(var(--px) * 5);
-  left: calc(var(--px) * 6);
-}
-
-.hero__owner {
-  top: calc(var(--px) * 5);
-  right: calc(var(--px) * 6);
 }
 
 .hero[data-focused='true'] .hero__name {

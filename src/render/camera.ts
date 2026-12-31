@@ -1,10 +1,11 @@
 import { DURATION, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
 import { cellKey, sameCell, tileAt } from '../game/dungeon.ts'
-import { breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, isCombat, isGhost, isIntro, isScare, walkTime } from '../game/reducer.ts'
+import type { Errand } from '../game/bot.ts'
+import { breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, isBotTurn, isCombat, isGhost, isIntro, isScare, walkTime } from '../game/reducer.ts'
 import type { Cell, Dir, GameState, HeroKind, Phase, PhaseName, PlayerIndex, Tile } from '../game/types.ts'
-import { aimAt, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween } from './gaze.ts'
+import { aimAt, bearingOf, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
 import { clearance, geometryOf, type Torch } from './geometry.ts'
-import { FINAL_LEG, flightOf, hauntOf, postOf, routeOf, settle, steer, touchedThreshold, type Haunt, type Route } from './walking.ts'
+import { FINAL_LEG, flightOf, hauntOf, postOf, routeOf, settle, steer, touchedThreshold, wallAt, type Haunt, type Route } from './walking.ts'
 
 export const EYE = 0.27
 /** Ogniskowa rzutu na ekran, w ułamku wysokości obrazu. */
@@ -25,10 +26,14 @@ export const UNLOCK_REACH = 620
 
 /** Szybkość, z jaką głowa sama obraca się do celu: im mniej, tym wolniej. */
 const TURN_RATE = 9
+/** Bot obraca się najwyżej tak szybko, w radianach na sekundę, i rusza, gdy cel ma już mniej więcej przed sobą. */
+const BOT_TURN = { speed: 2.7, walks: 0.7 } as const
+/** Z takiej odległości bot już sięga do tego, do czego szedł. */
+const NEARBY = 0.1
 /** Jak daleko gracz może spojrzeć w górę i w dół, w ułamku wysokości obrazu. */
 const NOD = { up: -0.26, down: 0.34 } as const
 /** Długość dwóch kroków, w płytkach: po tylu kołysanie głowy zaczyna się od nowa. */
-const STRIDE = 0.36
+export const STRIDE = 0.36
 /** Tę część czasu przejścia zajmuje dojście do samego progu; w mrok wchodzi się ostrożniej. */
 const TO_THRESHOLD = { open: 0.4, dark: 0.46 } as const
 /** Na tej części drogi za progiem mrok się rozstępuje. */
@@ -104,6 +109,12 @@ export function journeyOf(state: GameState, elapsed: number): { from: Cell; to: 
 /** Walka z potworem, a nie uniki przed zjawą. */
 export const isDuel = (phase: Phase): boolean => isCombat(phase) && !('by' in phase && isScare(phase.by))
 
+/** Miejsca na ekranie, w ułamkach jego boków: gracz, którego oglądamy, i jego przeciwnik. */
+export interface Marks {
+  player: Cell
+  foe: Cell
+}
+
 /** Gdzie na swojej płytce stoi gracz i jak patrzy. */
 export interface Pose extends Cell {
   cell: string
@@ -144,6 +155,15 @@ export class Camera {
   front = 0
   /** Drugi gracz. */
   companion: Pose = { cell: '', x: 0, y: 0, yaw: 0, nod: 0 }
+  /** Gracz, który ma turę: gdzie naprawdę stoi, bez kołysania głowy. */
+  self: Pose = { cell: '', x: 0, y: 0, yaw: 0, nod: 0 }
+
+  /** Dokąd idzie bot i czy już tam jest. */
+  private errand: Errand | null = null
+  arrived = true
+
+  /** Gdzie widać walczących w podglądzie cudzej tury; null, gdy patrzymy oczami gracza. */
+  marks: Marks | null = null
 
   /** Pochylenie, o którym decyduje gracz. */
   private nod = 0
@@ -153,7 +173,7 @@ export class Camera {
   /** Trzymany klawisz marszu, wygładzona szybkość i droga przebyta od początku gry. */
   private walking = 0
   private pace = 0
-  private steps = 0
+  steps = 0
   /** Czy następne dotknięcie progu się liczy; po odmowie trzeba się cofnąć albo puścić klawisz. */
   private armed = true
   /** Droga na sąsiednią płytkę i miejsce, w którym się kończy. */
@@ -191,6 +211,12 @@ export class Camera {
     this.walking = way
   }
 
+  /** Bot rusza w swojej sprawie; null – stoi w miejscu. */
+  send(errand: Errand | null): void {
+    this.errand = errand
+    this.arrived = errand === null
+  }
+
   /** Reguły gry wiedzą już o progu; ten sam nie zgłosi się drugi raz bez cofnięcia się. */
   crossed(): void {
     this.crossing = null
@@ -207,6 +233,36 @@ export class Camera {
     if (!this.free) return
     this.rotate(right)
     this.nod = Math.max(NOD.up, Math.min(NOD.down, this.nod + down * FOCAL))
+  }
+
+  /** Te oczy przejmują widok gracza `index`, który w cudzej turze stoi i czeka; `main` prowadzi grę. */
+  borrow(main: Camera, index: PlayerIndex, fresh: boolean): void {
+    const other = index === 0 ? 1 : 0
+    const theirs = main.poses[index]
+    const mine = this.poses[index]
+    if (fresh || mine?.cell !== theirs.cell) {
+      this.poses[index] = { ...theirs }
+      this.owner = -1
+    } else {
+      // Kto gra, może go odepchnąć, ale głową kręci sam.
+      mine.x = theirs.x
+      mine.y = theirs.y
+    }
+    this.poses[other] = { ...main.poses[other] }
+  }
+
+  /** Oddaje spojrzenie: postać zostaje zwrócona tam, gdzie patrzył jej gracz. */
+  giveBack(main: Camera, index: PlayerIndex): void {
+    main.poses[index].yaw = this.yaw
+    main.poses[index].nod = this.nod
+  }
+
+  /** Miejsce o tyle płytek za lecącym nietoperzem; null, gdy nikt nie leci albo dopiero się wzbił. */
+  trail(state: GameState, elapsed: number, behind: number): Cell | null {
+    const { phase } = state
+    if (!this.flight || phase.name !== 'batFlight') return null
+    const at = flown(phase, elapsed) - behind
+    return at > 0 ? this.flight(at) : null
   }
 
   private rotate(angle: number): void {
@@ -262,7 +318,10 @@ export class Camera {
       }
     }
 
+    this.self = pose
     this.free = FREE.has(phase.name) || canCrawl(state)
+    const piloted = phase.name === 'explore' && isBotTurn(state)
+    const course = piloted ? this.pilot(state, tile, pose) : null
     this.move(state, tile, pose, elapsed, dt)
     this.makeRoom(state, tileAt(tiles, to)!, this.landing?.pose ?? pose, dt)
     const place: Cell = pose
@@ -271,11 +330,15 @@ export class Camera {
     this.spin += (speed - this.spin) * (1 - Math.exp(-dt * 16))
     if (this.free && Math.abs(this.spin) > 0.01) this.rotate(this.spin * dt)
     if (!STILL.has(phase.name)) this.goal = this.goalOf(state, elapsed, place)
+    // Bot nie ma myszy: sam obraca się tam, dokąd zaraz pójdzie.
+    else if (this.free && isBotTurn(state)) this.goal = course ?? bearingOf(tile, pose, player.dir)
     if (this.flight && phase.name === 'batFlight') this.steerFlight(phase, elapsed, place, dt)
     else this.bank *= Math.exp(-dt * 6)
     if (this.goal !== null) {
       const left = turnBetween(this.yaw, this.goal)
-      this.yaw += left * (1 - Math.exp(-dt * TURN_RATE))
+      const turn = left * (1 - Math.exp(-dt * TURN_RATE))
+      const most = piloted ? BOT_TURN.speed * dt : Infinity
+      this.yaw += Math.max(-most, Math.min(most, turn))
       if (Math.abs(left) < 0.004 && STILL.has(phase.name)) this.goal = null
     }
     if (!this.free) this.nod *= Math.exp(-dt * 5)
@@ -555,6 +618,34 @@ export class Camera {
     this.steps += gone
     if (phase.name === 'walk') this.pace += (gone / Math.max(dt, 0.001) - this.pace) * (1 - Math.exp(-dt * 8))
     else if (phase.name !== 'explore') this.pace = 0
+  }
+
+  /** Bot chodzi po płytce tak jak człowiek: obraca się i idzie przed siebie. Zwraca kąt, w który chce patrzeć. */
+  private pilot(state: GameState, tile: Tile, pose: Pose): number | null {
+    const { tiles } = state
+    const { errand } = this
+    this.walking = 0
+    if (errand === null) return null
+    let goal: Cell | null
+    if (typeof errand === 'number') {
+      const breaches = breachesOf(state)
+      this.arrived ||= touchedThreshold(tiles, tile, pose, this.yaw, breaches) === errand
+      const into = vectorOf(errand)
+      const aside = Math.abs((pose.x - tile.x) * into.y - (pose.y - tile.y) * into.x)
+      const far = breaches.includes(errand) ? wallAt(tiles, tile, errand) : 0.5
+      // Z bocznej odnogi korytarza idzie najpierw na środek.
+      goal = tile.kind === 'corridor' && aside > 0.1 ? tile : { x: tile.x + into.x * far, y: tile.y + into.y * far }
+    } else {
+      const fire = errand === 'fire' ? fireNearby(state) : null
+      const torch = fire === 'torches' ? nearestTorch(state, tile, pose) : null
+      if (torch) goal = { x: torch.x + torch.nx * 0.28, y: torch.y + torch.ny * 0.28 }
+      else goal = fire === 'magic' || fire === 'player' ? null : postOf(tiles, tile, pose, currentPlayer(state).heading)
+      this.arrived ||= !goal || distance(pose, goal) < NEARBY
+    }
+    if (this.arrived || !goal) return this.yaw
+    const course = bearingTo(pose, goal)
+    if (Math.abs(turnBetween(this.yaw, course)) < BOT_TURN.walks) this.walking = 1
+    return course
   }
 
   /** Swobodny marsz: mury zatrzymują, a przekroczenie progu to już ruch na sąsiednią płytkę. */

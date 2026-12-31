@@ -101,6 +101,8 @@ export function shadowsFrom(tiles: Tiles, cell: Cell, x: number, y: number): Sha
   const known = cache.get(key)
   if (known?.signature === signature) return known.map
   const map = trace(tiles, cell, x, y)
+  // Świeca w ruchu zostawia po sobie dużo cieni; te potrzebne i tak zaraz policzymy od nowa.
+  if (cache.size > 900) cache.clear()
   cache.set(key, { signature, map })
   return map
 }

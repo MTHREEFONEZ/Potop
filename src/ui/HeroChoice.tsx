@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from 'react'
-import { HEROES } from '../game/reducer.ts'
-import type { GameState, HeroKind, Phase, PlayerIndex } from '../game/types.ts'
+import { useCallback } from 'react'
+import { HEROES, HUMAN } from '../game/reducer.ts'
+import type { HeroKind, Phase } from '../game/types.ts'
 import { drawFigure } from '../render/figures.ts'
 import { C, pack, PLAYER_LOOKS, sheer } from '../render/palette.ts'
 import { SKETCH_FPS } from '../render/model.ts'
@@ -24,31 +24,31 @@ const FOG = pack('#7fa6b8')
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
 
 interface Props {
-  state: GameState
   phase: Extract<Phase, { name: 'heroes' }>
   onAim: (hero: HeroKind) => void
   onPick: () => void
   onCancel: () => void
 }
 
-/** Przed grą każdy gracz po kolei wybiera postać. Okno i opis umiejętności mają stały rozmiar. */
-export function HeroChoice({ state, phase, onAim, onPick, onCancel }: Props) {
-  const { player, choice } = phase
-  const look = PLAYER_LOOKS[player]
-  const frame = useMemo(() => (buffer: PixelBuffer) => drawFrame(buffer, look.light, 93), [look])
-  const taken = player === 1 ? state.players[0].hero : null
+const look = PLAYER_LOOKS[HUMAN]
+const frame = (buffer: PixelBuffer) => drawFrame(buffer, look.light, 93)
+
+/** Przed grą człowiek wybiera postać, a bot bierze jedną z pozostałych. Okno i opis umiejętności mają stały rozmiar. */
+export function HeroChoice({ phase, onAim, onPick, onCancel }: Props) {
+  const { choice } = phase
   return (
     <div className="shade">
-      <div role="dialog" aria-modal="true" aria-labelledby="postac-tytul" className="window window--heroes" data-testid="okno" data-player={player} data-choice={choice}>
+      <div role="dialog" aria-modal="true" aria-labelledby="postac-tytul" className="window window--heroes" data-testid="okno" data-choice={choice}>
         <PixelCanvas {...WINDOW} draw={frame} className="window__frame" />
         <header className="window__header" data-testid="okno-naglowek">
           <h2 id="postac-tytul" className="label" style={{ color: look.hex }}>
             {look.name}: kim zagrasz?
           </h2>
+          <span className="hint">{PLAYER_LOOKS[1].name} to bot</span>
         </header>
         <div className="heroes">
           {HEROES.map((hero, index) => (
-            <HeroCard key={hero} hero={hero} player={player} focused={hero === choice} taken={hero === taken} testId={`przelacz-${index + 1}`} onAim={() => onAim(hero)} />
+            <HeroCard key={hero} hero={hero} focused={hero === choice} testId={`przelacz-${index + 1}`} onAim={() => onAim(hero)} />
           ))}
         </div>
         <dl className="skills" data-testid="umiejetnosci">
@@ -77,16 +77,12 @@ export function HeroChoice({ state, phase, onAim, onPick, onCancel }: Props) {
 
 interface CardProps {
   hero: HeroKind
-  player: PlayerIndex
   focused: boolean
-  /** Czy pierwszy gracz wziął już tę postać; drugi i tak może ją wybrać. */
-  taken: boolean
   testId: string
   onAim: () => void
 }
 
-function HeroCard({ hero, player, focused, taken, testId, onAim }: CardProps) {
-  const look = PLAYER_LOOKS[player]
+function HeroCard({ hero, focused, testId, onAim }: CardProps) {
   const paint = useCallback(
     (buffer: PixelBuffer, time: number) => {
       if (hero === 'dama') drawSpotlight(buffer, FOG, focused ? 0.62 : 0.34)
@@ -101,17 +97,12 @@ function HeroCard({ hero, player, focused, taken, testId, onAim }: CardProps) {
       )
       drawFrame(buffer, focused ? C.yellow : C.greyDark, 94)
     },
-    [hero, look, focused],
+    [hero, focused],
   )
   return (
     <button type="button" tabIndex={-1} className="hero" data-focused={focused} data-testid={testId} data-hero={hero} onMouseDown={keepFocus} onClick={onAim}>
       <PixelCanvas {...CARD} draw={paint} fps={focused ? 24 : SKETCH_FPS} />
       <span className="hero__name">{HERO_TEXT[hero].name}</span>
-      {taken && (
-        <span className="hero__owner" style={{ color: PLAYER_LOOKS[0].hex }}>
-          {PLAYER_LOOKS[0].name}
-        </span>
-      )}
     </button>
   )
 }

@@ -1,6 +1,6 @@
 # Potop
 
-Prototyp gry o odkrywaniu lochów dla dwóch osób przy jednym komputerze: pseudo-3D z pierwszej osoby, pixelart „ze sprayu", a w lochach pikselowe postacie i potwory w prawdziwym 3D. React + Vite, działa lokalnie w przeglądarce.
+Prototyp gry o odkrywaniu lochów, w której grasz na zmianę z botem: pseudo-3D z pierwszej osoby, pixelart „ze sprayu", a w lochach pikselowe postacie i potwory w prawdziwym 3D. React + Vite, działa lokalnie w przeglądarce.
 
 ## Uruchomienie
 
@@ -25,6 +25,7 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 | `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony; gdy masz różne zwoje, `A` `D` wskazuje, który rzucisz; `T` rezygnuje |
 | `1`–`4` albo kliknięcie zwoju poza walką | czar śmierci albo zwój ozdrowienia, za 1 ruch |
 | `T` | oddaj turę (gdy zostały ruchy, naciśnij dwa razy) |
+| `P` albo przycisk na dole | w turze bota: przejdź na swoją postać albo wróć na podgląd |
 | `M` | mapa lochu |
 | `Esc` | pauza, a w niej opcje: czułość myszy i szybkość obrotu `A` `D`; przeglądarka pamięta je na tym komputerze |
 | `+` `−` | przybliż lub oddal małą mapę |
@@ -39,11 +40,23 @@ W oknach:
 | znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K; puszczenie go wcześniej kasuje rysunek; `Esc` zwija pergamin |
 | teleport | `A` `D`, cyfra albo kliknięcie na mapie wybiera cel, `Enter` przenosi, `Esc` rezygnuje |
 
+## Bot i podgląd
+
+Grasz jako gracz 1. Gracz 2 to bot: gdy wybierzesz postać, losuje jedną z dwóch pozostałych. Gra na tych samych zasadach co Ty. Odkrywa płytki, walczy, zbiera broń, klucze i zaklęcia, otwiera skrzynie i czasem rzuca na Ciebie czar śmierci. Nie wie, co jest na nieodkrytych polach. Czasem myli się przy uniku albo przy rysowaniu znaku.
+
+W jego turze sam włącza się podgląd:
+
+- Patrzysz z góry, spod sklepienia płytki, na której jest bot. Widok powoli za nim podąża, a gdy bot przejdzie na następną płytkę, od razu przeskakuje razem z nim. Walkę widać z góry, pod kątem.
+- `P` przenosi Cię do własnej postaci. Możesz się rozejrzeć (`A` `D` albo przeciąganie myszą), ale nie możesz chodzić ani używać rzeczy. Bot gra w tym czasie dalej. Drugie `P` wraca na podgląd.
+- Mapa (`M`) i pauza (`Esc`) działają w obu widokach. Mapa nie zatrzymuje bota, pauza tak.
+
+W Twojej turze podgląd bota widać jako latające oko. Podąża za Tobą, a w walce patrzy na Ciebie zza potwora.
+
 ## Zasady
 
 ### Postacie
 
-Przed grą każdy wybiera postać. Obaj gracze mogą wziąć tę samą.
+Przed grą wybierasz postać, a bot bierze jedną z pozostałych.
 
 **Kmicic**
 
@@ -154,6 +167,7 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | `LIT_CHANCE`, `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się światło, wiatr, źródło i teleport |
 | `SCARE_CHANCE` | jak często w totalnym lęku pojawia się zjawa |
 | `PROWL_STEPS` | o ile pól chodzą potwory |
+| `BOT` | jak często bot myli uniki i znaki, dostrzega zjawy i rzuca czar śmierci |
 | `CRAWL_STEPS`, `FENCER_DIE`, `FORESEEN_TILES`, `GLOW_REACH` | umiejętności Kmicica i Szamanki |
 | `GHOST_DIE`, `SPELL_TIME_BONUS` | kostka Czarnej damy i dodatkowy czas za każde jej udane zaklęcie |
 | `WALK_SPEED`, `TURN_SPEED`, `MOUSE_QUARTER`, `GAZE` | szybkość chodzenia i kamery oraz zasięg spojrzenia |
@@ -165,8 +179,8 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 
 ## Gdzie co jest
 
-- `src/game/` – zasady gry, bez grafiki
+- `src/game/` – zasady gry, bez grafiki; decyzje bota i to, jak długo się namyśla, są w `bot.ts`
 - `src/render/` – kamera, mury, światło, walka, zjawy i rysunki; programy karty graficznej są w `shaders.ts`
 - `src/ui/` – okna i elementy ekranu
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
