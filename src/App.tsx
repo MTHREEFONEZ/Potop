@@ -11,13 +11,14 @@ import { HintBar, Hud } from './ui/Hud.tsx'
 import { SpellChoice } from './ui/SpellChoice.tsx'
 import { SpellScroll } from './ui/SpellScroll.tsx'
 import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
-import { Banner, DamageNumber, ScareWarning, TitleScreen, Unsupported } from './ui/Overlays.tsx'
+import { Banner, DamageNumber, ScareWarning, Unsupported } from './ui/Overlays.tsx'
 import { PausedContext } from './ui/paused.ts'
 import { PauseMenu } from './ui/PauseMenu.tsx'
 import { SceneView } from './ui/SceneView.tsx'
 import { useSettings } from './ui/settings.ts'
 import { Spectate } from './ui/Spectate.tsx'
 import { TileChoice } from './ui/TileChoice.tsx'
+import { TitleScreen, Vista } from './ui/TitleScreen.tsx'
 import { WeaponSwap } from './ui/WeaponSwap.tsx'
 
 /** Klawisze + i −, także te z klawiatury numerycznej i bez Shifta. */
@@ -30,10 +31,15 @@ const dodgeKeyOf = (event: KeyboardEvent): string | undefined => DODGE_KEYS.find
 /** Przeglądarka zgłasza ten sam Esc dwa razy: jako utratę kursora i jako klawisz. */
 const SAME_ESC = 250
 
+/** Kto trzyma H dłużej niż tyle ms, tylko zagląda: karta zwija się, gdy puści klawisz. */
+const PEEK = 400
+
 const isConfirm = (event: KeyboardEvent): boolean => event.key === 'Enter' || event.code === 'Space'
 
 export default function App() {
   const [paused, setPaused] = useState(false)
+  /** Opcje otwarte z ekranu tytułowego, a nie z pauzy. */
+  const [tuning, setTuning] = useState(false)
   const pausedAt = useRef(0)
   const [settings, setSettings] = useSettings()
   const [state, dispatch] = useGame(paused)
@@ -41,6 +47,9 @@ export default function App() {
   const [focusedCard, setFocusedCard] = useState({ phaseId: -1, index: 0 })
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM)
   const [mapOpen, setMapOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  /** Kiedy klawisz H rozwinął kartę; null, gdy ją zwinął. */
+  const helpedAt = useRef<number | null>(null)
   const [supported] = useState(canDraw)
   const [camera] = useState(() => new Camera())
   useBot(state, dispatch, camera, paused)
@@ -67,6 +76,8 @@ export default function App() {
   const choosing = !watching && phase.name === 'stunned' && !drawing && ready.length > 1
   const castAimed = () => dispatch({ type: 'useItem', slot: aimed })
   const windowOpen = mapVisible || drawing || choosing || phase.name === 'heroes' || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'))
+  // Okna leżą w tym samym miejscu, więc karta na ten czas znika, a potem wraca.
+  const help = helpOpen && !windowOpen && !isIntro(phase)
   const pause = () => {
     pausedAt.current = performance.now()
     setPaused(true)
@@ -81,7 +92,6 @@ export default function App() {
     for (const eyes of [camera, body]) eyes.tune(settings.mouse / 100, settings.keys / 100)
   }, [camera, body, settings])
 
-  const start = () => dispatch({ type: 'start' })
   const pickHero = () => {
     dispatch({ type: 'pickHero' })
     // Wybór zaczyna grę, więc od razu chwytamy kursor.
@@ -89,8 +99,8 @@ export default function App() {
   }
 
   useKeyboard((event) => {
-    // W pauzie klawisze obsługuje jej okno.
-    if (paused) return
+    // W pauzie i w opcjach klawisze obsługuje ich okno.
+    if (paused || tuning) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.code === 'Space' || event.key.startsWith('Arrow')) event.preventDefault()
     if (event.repeat) return
@@ -100,6 +110,11 @@ export default function App() {
       if (isKey(event, 'M') || event.key === 'Escape') setMapOpen(false)
       return
     }
+    if (isKey(event, 'H') && !windowOpen && !isIntro(phase)) {
+      helpedAt.current = helpOpen ? null : event.timeStamp
+      setHelpOpen(!helpOpen)
+      return
+    }
     if (watching) {
       if (event.key === 'Escape') pause()
       else if (isKey(event, 'P')) setWantsBody((now) => !now)
@@ -107,7 +122,7 @@ export default function App() {
       return
     }
     // W tych oknach Esc rezygnuje z wyboru.
-    if (event.key === 'Escape' && phase.name !== 'heroes' && phase.name !== 'portal' && phase.name !== 'swap' && !drawing) {
+    if (event.key === 'Escape' && !isIntro(phase) && phase.name !== 'portal' && phase.name !== 'swap' && !drawing) {
       pause()
       return
     }
@@ -116,9 +131,6 @@ export default function App() {
     const right = turnOf(event) === 1
 
     switch (phase.name) {
-      case 'title':
-        if (isConfirm(event)) start()
-        break
       case 'heroes':
         if (left || right) dispatch({ type: 'aimHero', hero: HEROES[(HEROES.indexOf(phase.choice) + (right ? 1 : HEROES.length - 1)) % HEROES.length] })
         else if (/^[1-3]$/.test(event.key)) dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
@@ -181,6 +193,10 @@ export default function App() {
   })
 
   useKeyRelease((event) => {
+    if (isKey(event, 'H') && helpedAt.current !== null) {
+      if (event.timeStamp - helpedAt.current > PEEK) setHelpOpen(false)
+      helpedAt.current = null
+    }
     const key = dodgeKeyOf(event)
     if (key && phase.name === 'dodge' && !watching) dispatch({ type: 'dodgeRelease', key })
   })
@@ -194,12 +210,16 @@ export default function App() {
         className="game"
         data-phase={phase.name}
         data-paused={paused}
+        data-help={help}
         data-view={watching ? (inside ? 'postac' : 'podglad') : 'gra'}
         data-dir={currentPlayer(state).dir}
         style={{ '--px': `${scale.pixel}px`, '--view-w': scale.width, '--view-h': scale.height } as CSSProperties}
       >
         <SceneView state={state} camera={camera} body={body} inside={inside} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
-        {phase.name === 'title' && <TitleScreen onStart={start} />}
+        {(phase.name === 'title' || phase.name === 'plunge' || phase.name === 'heroes') && <Vista stage={phase.name} width={scale.width} height={scale.height} />}
+        {(phase.name === 'title' || phase.name === 'plunge') && (
+          <TitleScreen falling={phase.name === 'plunge'} covered={tuning} onStart={() => dispatch({ type: 'start' })} onOptions={() => setTuning(true)} />
+        )}
         {phase.name === 'heroes' && (
           <HeroChoice phase={phase} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
@@ -208,15 +228,17 @@ export default function App() {
             state={inside ? idleState(state) : state}
             watching={watching}
             zoom={zoom}
-            onZoom={changeZoom}
+            help={help}
+            onHelp={() => setHelpOpen(!helpOpen)}
             onUseItem={(slot) => watching || dispatch({ type: 'useItem', slot })}
             onOpenMap={() => setMapOpen(true)}
+            onEndTurn={() => dispatch({ type: 'endTurn' })}
           />
         )}
         {watching ? (
           phase.name !== 'prowl' && <Spectate state={state} inside={inside} onSwitch={() => setWantsBody(!inside)} />
         ) : (
-          <HintBar state={state} grabbed={grabbed} onEndTurn={() => dispatch({ type: 'endTurn' })} />
+          <HintBar state={state} grabbed={grabbed} />
         )}
         {!inside && <Banner state={state} />}
         {!inside && <DamageNumber state={state} camera={camera} />}
@@ -263,6 +285,7 @@ export default function App() {
         )}
         {mapVisible && <MapWindow state={inside ? idleState(state) : state} onClose={() => setMapOpen(false)} />}
         {paused && <PauseMenu settings={settings} onChange={setSettings} onResume={resume} />}
+        {tuning && <PauseMenu optionsOnly settings={settings} onChange={setSettings} onResume={() => setTuning(false)} />}
       </main>
     </PausedContext>
   )

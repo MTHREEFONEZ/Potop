@@ -1,7 +1,7 @@
 import { cellKey, DIRS, sameCell, tileAt } from '../game/dungeon.ts'
 import { currentPlayer } from '../game/reducer.ts'
 import type { Cell, GameState, PhaseName, Tile, Tiles } from '../game/types.ts'
-import { EYE, FOCAL, isDuel, type Camera } from './camera.ts'
+import { EYE, FOCAL, isDuel, MORPH, type Camera } from './camera.ts'
 import { bearingTo, distance, standingPlace, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
 import { CEILING, clearance, geometryOf } from './geometry.ts'
 
@@ -60,7 +60,8 @@ export class Spectator {
   private chasing = false
   private last = -1
 
-  update(state: GameState, camera: Camera, flight: Flight, elapsed: number, dt: number, time: number): void {
+  /** `near` od 0 do 1: jak blisko oczu lecącego nietoperza jest już kamera. */
+  update(state: GameState, camera: Camera, flight: Flight, elapsed: number, dt: number, time: number, near = 0): void {
     const style = STYLE[flight]
     const { tiles } = state
     const { self } = camera
@@ -68,7 +69,7 @@ export class Spectator {
     const tile = tileAt(tiles, cell) ?? tileAt(tiles, currentPlayer(state).cell)!
     /** Coś się dzieje na środku płytki, więc w kadrze musi być i gracz, i ten środek. */
     const fighting = isDuel(state.phase) || TOGETHER.has(state.phase.name)
-    const chase = camera.trail(state, elapsed, TRAIL)
+    const chase = camera.trail(state, elapsed, TRAIL * (1 - near))
     // Po powrocie do tego widoku oko pojawia się od razu na miejscu.
     const lost = time - this.last > 0.4
     this.last = time
@@ -77,14 +78,14 @@ export class Spectator {
     const busy = pathOf(state, tile, self)
     // Ani zza pleców tego, kto stoi obok i czeka.
     if (camera.companion.cell === cellKey(tile)) busy.push(camera.companion)
-    const middle = fighting ? { x: (self.x + tile.x) / 2, y: (self.y + tile.y) / 2, h: 0.2 } : { x: self.x, y: self.y, h: currentPlayer(state).downed ? 0.06 : CHEST }
+    const middle = fighting ? { x: (self.x + tile.x) / 2, y: (self.y + tile.y) / 2, h: 0.2 } : { x: self.x, y: self.y, h: state.phase.name === 'batFlight' ? CHEST + (EYE - CHEST) * clamp01(elapsed / MORPH.grown) : currentPlayer(state).downed ? 0.06 : CHEST }
     if (chase) {
       this.chasing = true
       this.cell = ''
-      const rate = lost ? 1 : ease(dt, 9)
+      const rate = lost ? 1 : ease(dt, 6 + 40 * near)
       this.x += (chase.x - this.x) * rate
       this.y += (chase.y - this.y) * rate
-      this.h += (0.4 - this.h) * rate
+      this.h += (0.42 + (camera.eye - 0.42) * near - this.h) * rate
     } else {
       const key = cellKey(tile)
       const moved = key !== this.cell

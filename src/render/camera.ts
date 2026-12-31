@@ -1,7 +1,7 @@
 import { DURATION, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
 import { cellKey, sameCell, tileAt } from '../game/dungeon.ts'
 import type { Errand } from '../game/bot.ts'
-import { breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, isBotTurn, isCombat, isGhost, isIntro, isScare, walkTime } from '../game/reducer.ts'
+import { breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, flightTime, isBotTurn, isCombat, isGhost, isIntro, isScare, walkTime } from '../game/reducer.ts'
 import type { Cell, Dir, GameState, HeroKind, Phase, PhaseName, PlayerIndex, Tile } from '../game/types.ts'
 import { aimAt, bearingOf, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
 import { clearance, geometryOf, type Torch } from './geometry.ts'
@@ -21,6 +21,8 @@ export const RELIGHT = { reach: 620, lit: 1050 } as const
 export const SIP = { dip: 520, mouth: 1150, done: 1500 } as const
 /** Magia światła: dłoń unosi iskrę, która rozbłyska i rozchodzi się po polach. */
 export const CAST = { raised: 420, burst: 640, spread: 1080 } as const
+/** Przemiana w nietoperza: kamera wychodzi z ciała, wybucha dym, znika ciało i rozkładają się skrzydła. */
+export const MORPH = { out: 480, burst: 1080, gone: 1330, spread: 1250, grown: 1900 } as const
 /** Tyle trwa sięgnięcie kluczem do zamka skrzyni. */
 export const UNLOCK_REACH = 620
 
@@ -50,7 +52,7 @@ const WAITING: Cell = { x: -0.24, y: -0.22 }
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
 const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
 
@@ -85,8 +87,22 @@ export function crawlProgress(elapsed: number): number {
 /** Ile płytek ma już za sobą nietoperz: na początku chwila na przemianę, potem lot, coraz szybszy i na końcu znów wolniejszy. */
 export function flown({ path }: Extract<Phase, { name: 'batFlight' }>, elapsed: number): number {
   const steps = path.length - 1
-  const t = clamp01((elapsed - DURATION.batMorph) / (DURATION.batStep * Math.max(1, steps)))
+  const t = clamp01((elapsed - DURATION.batMorph) / Math.max(1, flightTime(path)))
   return (t * 0.6 + smooth(t) * 0.4) * (steps + FINAL_LEG)
+}
+
+/**
+ * Czyimi oczami patrzy ten, kto sam jest nietoperzem: 0 – kamera widzi go z zewnątrz, 1 – leci już w jego oczach.
+ * Przemianę i pierwszą płytkę ogląda z tyłu, a potem kamera dogania nietoperza i w niego wlatuje.
+ */
+export function ridden(phase: Extract<Phase, { name: 'batFlight' }>, elapsed: number): number {
+  if (elapsed < MORPH.out) return 1
+  // Bez lotu (przemiana na samym źródle) kamera wraca pod koniec przemiany.
+  if (phase.path.length < 2) return smooth((elapsed - DURATION.batMorph + 480) / 450)
+  const whole = phase.path.length - 1 + FINAL_LEG
+  const from = Math.min(1.3, whole * 0.4)
+  const to = Math.min(2.4, whole * 0.8)
+  return smooth((flown(phase, elapsed) - from) / (to - from))
 }
 
 /** Jak wysoko nad ziemią są oczy powalonego Kmicica, gdy wstaje po uzdrowieniu: 0 – leży, 1 – stoi. */
@@ -493,7 +509,7 @@ export class Camera {
       }
       case 'batFlight': {
         // Oczy unoszą się razem z nietoperzem i kładą w zakręty.
-        eye = EYE + 0.05 * smooth(elapsed / DURATION.batMorph) + Math.sin(time * 9) * 0.006
+        eye = EYE + 0.05 * smooth(elapsed / DURATION.batMorph) + Math.sin(time * 5) * 0.008
         roll = this.bank * 0.4
         break
       }
@@ -560,8 +576,8 @@ export class Camera {
     const ahead = this.flight!(Math.min(t + 0.55, phase.path.length - 1 + FINAL_LEG))
     if (distance(place, ahead) < 0.05) return
     const left = turnBetween(this.yaw, bearingTo(place, ahead))
-    this.yaw += left * (1 - Math.exp(-dt * 15))
-    this.bank += (Math.max(-0.7, Math.min(0.7, left)) - this.bank) * (1 - Math.exp(-dt * 9))
+    this.yaw += left * (1 - Math.exp(-dt * 6))
+    this.bank += (Math.max(-0.7, Math.min(0.7, left)) - this.bank) * (1 - Math.exp(-dt * 4))
   }
 
   /** Krok gracza w tej klatce: własny, przez próg albo do tego, czym się właśnie zajmuje. */

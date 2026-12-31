@@ -115,6 +115,8 @@ export type DodgeOutcome = 'dodged' | 'wrongKey' | 'tooSlow'
 
 export type Phase =
   | { name: 'title' }
+  /** Po „Graj": ziemia pod nogami się zapada i gracz spada w ciemność. */
+  | { name: 'plunge' }
   /** Przed grą: człowiek ogląda postać `choice` i decyduje, czy nią zagra. */
   | { name: 'heroes'; choice: HeroKind }
   | { name: 'turnIntro' }

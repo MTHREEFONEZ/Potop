@@ -262,6 +262,8 @@ export const walkTime = ({ placed, breach }: Extract<Phase, { name: 'walk' }>): 
 /** Ile trwa etap, który kończy się sam; null = czekamy na gracza. */
 export function phaseDuration(phase: Phase): number | null {
   switch (phase.name) {
+    case 'plunge':
+      return DURATION.plunge
     case 'turnIntro':
       return DURATION.turnIntro
     case 'walk':
@@ -296,7 +298,7 @@ export function phaseDuration(phase: Phase): number | null {
     case 'curseBite':
       return DURATION.curseBite
     case 'batFlight':
-      return DURATION.batMorph + DURATION.batStep * (phase.path.length - 1)
+      return DURATION.batMorph + flightTime(phase.path)
     case 'batLand':
       return DURATION.batLand
     case 'foeDead':
@@ -339,7 +341,7 @@ export function phaseDuration(phase: Phase): number | null {
 }
 
 /** Czy to jeszcze ekran przed grą. */
-export const isIntro = ({ name }: Phase): boolean => name === 'title' || name === 'heroes'
+export const isIntro = ({ name }: Phase): boolean => name === 'title' || name === 'plunge' || name === 'heroes'
 
 /** Czy powalony Kmicic ma jeszcze siły się czołgać; może się wtedy rozglądać. */
 export const canCrawl = (state: GameState): boolean =>
@@ -625,6 +627,9 @@ function curseSomeone(state: GameState): GameState {
   return go(struck, { name: 'curseStrike', victim: victim.value })
 }
 
+/** Ile trwa sam lot nietoperza: przy dalekiej drodze leci szybciej, żeby nikt nie czekał za długo. */
+export const flightTime = (path: readonly Cell[]): number => (path.length < 2 ? 0 : Math.min(DURATION.batLongest, DURATION.batStep * (path.length - 0.3)))
+
 /** Zwój ozdrowienia: gracz odlatuje jako nietoperz, choćby prosto spod łap potwora. */
 function takeOff(state: GameState): GameState {
   const { cell, dir } = currentPlayer(state)
@@ -783,6 +788,8 @@ function ambush(state: GameState): GameState {
 function finishPhase(state: GameState): GameState {
   const { phase } = state
   switch (phase.name) {
+    case 'plunge':
+      return go(state, { name: 'heroes', choice: state.players[HUMAN].hero })
     case 'turnIntro': {
       const player = currentPlayer(state)
       if (!player.downed) {
@@ -924,7 +931,7 @@ export function reduce(state: GameState, action: Action): GameState {
 
   switch (phase.name) {
     case 'title':
-      return action.type === 'start' ? go(state, { name: 'heroes', choice: state.players[HUMAN].hero }) : state
+      return action.type === 'start' ? go(state, { name: 'plunge' }) : state
 
     case 'heroes':
       switch (action.type) {

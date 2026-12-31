@@ -57,6 +57,22 @@ export const ITEM_NAMES: Record<ItemKind, { name: string; take: string }> = {
 /** Co zaklęcie zrobi w walce. */
 export const spellEffect = (spell: SpellKind): string => (spell === 'healing' ? 'odlot do źródła' : `−${SPELLS[spell].damage}`)
 
+/** Do czego służy rzecz z plecaka: krótki opis na karcie pod klawiszem H. */
+export function itemUse(item: ItemKind, fighting: boolean): string {
+  switch (item) {
+    case 'key':
+      return 'do skrzyni'
+    case 'pain':
+      return fighting ? 'po celnym ciosie' : 'tylko w walce'
+    case 'death':
+      return fighting ? 'po celnym ciosie' : 'udręka dla rywala'
+    case 'healing':
+      return fighting ? 'po celnym ciosie' : 'lot do źródła'
+    default:
+      return ''
+  }
+}
+
 /** Napis przy ciosie gracza, zależnie od broni w ręce. */
 export const STRIKE_NAMES: Record<WeaponKind | 'knife', string> = {
   knife: 'Dźgasz nożem!',
