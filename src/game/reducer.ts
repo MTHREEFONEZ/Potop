@@ -128,6 +128,7 @@ export function createGame(seed: number, world: World = DEFAULT_WORLD): GameStat
     downed: false,
     crawl: 0,
     cursed: false,
+    mauled: false,
     beast: false,
     wounds: 0,
     kills: 0,
@@ -218,8 +219,14 @@ export function nailOf(state: GameState): { hand: 'right' | 'left'; through: boo
   return { hand: wounds === 0 ? 'right' : 'left', through: state.nailed }
 }
 
-/** Gracz, na którego może polować bestia: stoi na nogach i ledwie żyje. */
-const isPrey = ({ hp, downed }: Player): boolean => hp === PREY_HP && !downed
+/** Gracz stoi na nogach i ledwie żyje. */
+const isBleeding = ({ hp, downed }: Player): boolean => hp === PREY_HP && !downed
+
+/** Gracz, na którego może polować bestia. Kogo już rozszarpała, tego zostawia, aż się uzdrowi. */
+const isPrey = (player: Player): boolean => isBleeding(player) && !player.mauled
+
+/** Jedyny ranny to ktoś, kogo bestia już rozszarpała: gracz dowiaduje się, czemu nie może go zaatakować. */
+const isSpared = (player: Player): boolean => isBleeding(player) && player.mauled
 
 /** Czy w Łowcy budzi się bestia: ktoś ledwie żyje albo dość już przeciwników padło. */
 export const isHungry = (state: GameState): boolean => {
@@ -823,14 +830,14 @@ function callBeast(state: GameState): GameState {
   const { hero, beast, kills, hangover } = currentPlayer(state)
   if (hero !== 'lowca') return state
   if (beast) return state.phase.name === 'explore' ? openHunt(state) : state
-  if (!isHungry(state)) return notify(state, hangover > 0 ? 'hungover' : 'notHungry')
+  if (!isHungry(state)) return notify(state, hangover > 0 ? 'hungover' : isSpared(otherPlayer(state)) ? 'spared' : 'notHungry')
   // Zapach rannego budzi bestię sam z siebie, więc licznika wtedy nie zużywa.
   return go(patchPlayer(state, { beast: true, kills: isPrey(otherPlayer(state)) ? kills : 0 }), { name: 'morph', into: 'beast', fighting: state.phase.name === 'playerRoll', loot: false })
 }
 
 function openHunt(state: GameState): GameState {
   const options = preyOf(state)
-  if (options.length === 0) return notify(state, 'noPrey')
+  if (options.length === 0) return notify(state, isSpared(otherPlayer(state)) ? 'spared' : 'noPrey')
   return state.movesLeft === 0 ? notify(state, 'noMoves') : go(state, { name: 'hunt', options, choice: 0 })
 }
 
@@ -841,7 +848,7 @@ function pounceStep(state: GameState, { path, victim }: Prey, step: number): Gam
     return go(patchPlayer(state, { dir }), { name: 'pounce', path, victim, step, dir })
   }
   if (victim === null) return go(state, { name: 'event', event: 'monster', meeting: 'hunt' })
-  return go(patchPlayer(state, { hp: 0, ...faintOf(state.players[victim]) }, victim), { name: 'maul', victim })
+  return go(patchPlayer(state, { hp: 0, ...faintOf(state.players[victim]), mauled: true }, victim), { name: 'maul', victim })
 }
 
 /** Bestia zabiera ofierze jedną rzecz i się uspokaja. Czego nie uniesie, to zostaje na ziemi. */
@@ -1074,7 +1081,7 @@ function finishPhase(state: GameState): GameState {
       return currentPlayer(state).hp > 0 ? notify(go(state, { name: 'explore' }), 'cursed') : collapse({ ...state, movesLeft: 0 })
     case 'batFlight': {
       const [before, cell] = phase.path.slice(-2)
-      const healthy = { hp: PLAYER_MAX_HP, fear: 0, panic: 0, cursed: false, wounds: 0 }
+      const healthy = { hp: PLAYER_MAX_HP, fear: 0, panic: 0, cursed: false, mauled: false, wounds: 0 }
       if (!cell) return go(patchPlayer(state, healthy), { name: 'batLand' })
       const dir = dirBetween(before, cell)
       return go(patchPlayer(state, { ...healthy, cell, dir, heading: dir }), { name: 'batLand' })
@@ -1132,7 +1139,7 @@ function finishPhase(state: GameState): GameState {
       return notify(go(patchPlayer(state, { candle: true }), { name: 'explore' }), 'candleLit')
     case 'heal': {
       const { downed } = currentPlayer(state)
-      const healed = patchPlayer(state, { hp: PLAYER_MAX_HP, downed: false, crawl: 0, cursed: false, wounds: 0 })
+      const healed = patchPlayer(state, { hp: PLAYER_MAX_HP, downed: false, crawl: 0, cursed: false, mauled: false, wounds: 0 })
       if (!downed) return notify(go(healed, { name: 'explore' }), 'healed')
       // Kto się doczołgał, wstaje od razu, ale ruszy się dopiero w następnej turze.
       if (state.prowling) return ambush(healed)

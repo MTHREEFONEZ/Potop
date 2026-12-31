@@ -18,7 +18,7 @@ const voiceOf = (who: Attacker): SoundName => (isScare(who) ? 'dread' : VOICES[w
 /** Odmowy: gracz chciał czegoś, czego teraz zrobić nie może. */
 const REFUSALS: ReadonlySet<NoticeCode> = new Set<NoticeCode>([
   'rubble', 'noMoves', 'inventoryFull', 'needKey', 'keyNeedsChest', 'spellNeedsFoe', 'noVictim', 'alreadyHealing', 'noGrip', 'portalAsleep',
-  'glowSpent', 'crawlSpent', 'crawlBlocked', 'crawlUnder', 'crawlStay', 'notHungry', 'hungover', 'noPrey',
+  'glowSpent', 'crawlSpent', 'crawlBlocked', 'crawlUnder', 'crawlStay', 'notHungry', 'hungover', 'noPrey', 'spared',
 ])
 
 const grabbed = (item: ItemKind): SoundName => (item === 'key' ? 'keys' : item === 'pain' || item === 'death' || item === 'healing' ? 'parchment' : 'metal')

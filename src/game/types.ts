@@ -115,6 +115,8 @@ export interface Player {
   crawl: number
   /** Udręka: klątwa, która na początku każdej tury zabiera życie. Zdejmuje ją uzdrowienie albo omdlenie. */
   cursed: boolean
+  /** Bestia już raz go rozszarpała: nie zapoluje na niego znowu, dopóki się nie uzdrowi. */
+  mauled: boolean
   /** Czy Łowca jest teraz bestią. */
   beast: boolean
   /** Ile dłoni Łowca przebił sobie na wylot (0–2): najpierw prawą, potem lewą. Zagoi je uzdrowienie. */
@@ -293,6 +295,7 @@ export type NoticeCode =
   | 'notHungry'
   | 'hungover'
   | 'noPrey'
+  | 'spared'
   | 'looted'
   | 'calmed'
 

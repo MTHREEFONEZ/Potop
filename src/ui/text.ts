@@ -281,6 +281,7 @@ export const NOTICES: Record<NoticeCode, string> = {
   crawlStay: 'Potwór stoi nad tobą! Najpierw się spod niego wyczołgaj.',
   notHungry: `Bestia śpi. Obudzi ją gracz, któremu zostało 1 życie, albo ${BEAST_KILLS} pokonanych przeciwników.`,
   noPrey: 'Bestia nie czuje niczyjej krwi. Odkryj potwora albo poczekaj na rannego gracza.',
+  spared: 'Tego gracza bestia już rozszarpała. Zapoluje na niego znowu, gdy się uzdrowi.',
   hungover: 'Kac bestii: zmienisz się znowu najwcześniej po następnej turze.',
   looted: 'Łup zabrany. Bestia nasycona, znów masz ludzkie ciało.',
   calmed: 'Bestia się uspokoiła. Znów masz ludzkie ciało i kaca.',
