@@ -52,7 +52,7 @@ const WAITING: Cell = { x: -0.24, y: -0.22 }
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'rouse', 'wake', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
 const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
 
@@ -522,6 +522,14 @@ export class Camera {
         sway = Math.sin(elapsed * 0.05) * 0.016 * shake
         roll = Math.sin(elapsed * 0.034) * 0.045 * shake
         drop = Math.exp(-elapsed / 200) * 0.02
+        break
+      }
+      case 'wake': {
+        // Leży, mruga, a potem powoli staje na nogi.
+        const up = smooth((elapsed - 1500) / 1300)
+        eye = mix(lying.eye + Math.sin(time * 1.6) * 0.004, EYE, up)
+        roll = lying.roll * (1 - up)
+        this.tilt += Math.sin(clamp01((elapsed - 1500) / 1300) * Math.PI) * 0.08
         break
       }
       case 'crawl': {

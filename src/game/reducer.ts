@@ -75,6 +75,15 @@ import type {
 
 const START: Cell = { x: 0, y: 0 }
 export const HEROES: readonly HeroKind[] = ['kmicic', 'szamanka', 'dama']
+
+/** Najbliższa wolna postać na kole, licząc w prawo (`step` 1) albo w lewo (−1). */
+export function nextHero(from: HeroKind, step: 1 | -1, chosen: readonly HeroKind[]): HeroKind {
+  for (let i = 1; i < HEROES.length; i++) {
+    const hero = HEROES[(HEROES.indexOf(from) + step * i + HEROES.length * i) % HEROES.length]
+    if (!chosen.includes(hero)) return hero
+  }
+  return from
+}
 const MONSTER_KINDS = Object.keys(MONSTERS) as MonsterKind[]
 const SCARE_KINDS: readonly ScareKind[] = ['wraith', 'hands', 'maw']
 /** Skąd może nadejść zjawa: z lewej, z prawej albo zza pleców. */
@@ -264,6 +273,16 @@ export function phaseDuration(phase: Phase): number | null {
   switch (phase.name) {
     case 'plunge':
       return DURATION.plunge
+    case 'sack':
+      return phase.chosen.length === 0 ? DURATION.sackFirst : DURATION.sackNext
+    case 'heroes':
+      return phase.plan ? DURATION.botAim : null
+    case 'possess':
+      return DURATION.possess
+    case 'rouse':
+      return DURATION.rouse
+    case 'wake':
+      return DURATION.wake
     case 'turnIntro':
       return DURATION.turnIntro
     case 'walk':
@@ -341,7 +360,8 @@ export function phaseDuration(phase: Phase): number | null {
 }
 
 /** Czy to jeszcze ekran przed grą. */
-export const isIntro = ({ name }: Phase): boolean => name === 'title' || name === 'plunge' || name === 'heroes'
+export const isIntro = ({ name }: Phase): boolean => INTRO.has(name)
+const INTRO: ReadonlySet<Phase['name']> = new Set<Phase['name']>(['title', 'plunge', 'sack', 'heroes', 'possess', 'rouse'])
 
 /** Czy powalony Kmicic ma jeszcze siły się czołgać; może się wtedy rozglądać. */
 export const canCrawl = (state: GameState): boolean =>
@@ -392,13 +412,19 @@ function patchTile(state: GameState, patch: Partial<Tile>): GameState {
   return { ...state, tiles: { ...state.tiles, [cellKey(tile)]: tile } }
 }
 
-/** Gracz bierze postać, którą ogląda, a bot losuje jedną z pozostałych. */
-function pickHero(state: GameState): GameState {
-  if (state.phase.name !== 'heroes') return state
-  const { choice } = state.phase
-  const rival = pick(state.rng, HEROES.filter((hero) => hero !== choice))
-  const chosen = patchPlayer(patchPlayer(state, { hero: choice }, HUMAN), { hero: rival.value }, BOT_INDEX)
-  return go({ ...chosen, rng: rival.rng }, { name: 'turnIntro' })
+/** Worek już wisi: człowiek wybiera sam, a bot upatruje sobie jedną z wolnych postaci. */
+function beginChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKind[]): GameState {
+  if (chosen.length === HUMAN) return go(state, { name: 'heroes', choice, chosen, plan: null })
+  const plan = pick(state.rng, HEROES.filter((hero) => !chosen.includes(hero)))
+  return go({ ...state, rng: plan.rng }, { name: 'heroes', choice, chosen, plan: plan.value })
+}
+
+/** Wybrana postać jest już w worku: spada następny albo, gdy wybrali wszyscy, worki ożywają. */
+function endChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKind[]): GameState {
+  const taken = [...chosen, choice]
+  const next = patchPlayer(state, { hero: choice }, chosen.length === HUMAN ? HUMAN : BOT_INDEX)
+  if (taken.length === state.players.length) return go(next, { name: 'rouse' })
+  return go(next, { name: 'sack', choice: nextHero(choice, -1, taken), chosen: taken })
 }
 
 /** Gracz patrzy już gdzie indziej, więc to, co dotyczyło poprzedniego przejścia, znika. */
@@ -789,7 +815,21 @@ function finishPhase(state: GameState): GameState {
   const { phase } = state
   switch (phase.name) {
     case 'plunge':
-      return go(state, { name: 'heroes', choice: state.players[HUMAN].hero })
+      return go(state, { name: 'sack', choice: state.players[HUMAN].hero, chosen: [] })
+    case 'sack':
+      return beginChoice(state, phase.choice, phase.chosen)
+    case 'heroes': {
+      // Bot przegląda postacie, aż trafi na tę, którą sobie upatrzył.
+      const { choice, chosen, plan } = phase
+      if (choice === plan) return go(state, { name: 'possess', choice, chosen })
+      return go(state, { ...phase, choice: nextHero(choice, -1, chosen) })
+    }
+    case 'possess':
+      return endChoice(state, phase.choice, phase.chosen)
+    case 'rouse':
+      return go(state, { name: 'wake' })
+    case 'wake':
+      return go(state, { name: 'turnIntro', awake: true })
     case 'turnIntro': {
       const player = currentPlayer(state)
       if (!player.downed) {
@@ -934,11 +974,12 @@ export function reduce(state: GameState, action: Action): GameState {
       return action.type === 'start' ? go(state, { name: 'plunge' }) : state
 
     case 'heroes':
+      if (phase.plan) return state
       switch (action.type) {
         case 'aimHero':
-          return { ...state, phase: { ...phase, choice: action.hero } }
+          return phase.chosen.includes(action.hero) ? state : { ...state, phase: { ...phase, choice: action.hero } }
         case 'pickHero':
-          return pickHero(state)
+          return go(state, { name: 'possess', choice: phase.choice, chosen: phase.chosen })
         case 'cancel':
           return go(state, { name: 'title' })
         default:

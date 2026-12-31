@@ -182,6 +182,9 @@ function inSight(tiles: Tiles, from: Cell, glows: (tile: Tile) => boolean): Set<
   return new Set(steps.keys())
 }
 
+/** Tyle ms po otwarciu oczu drugi gracz jeszcze leży. */
+const DAZED = 2150
+
 export class SceneRenderer {
   /** Miejsca na ekranie, w które można kliknąć (klucz na podłodze, skrzynia). */
   hotspots: Hotspot[] = []
@@ -272,6 +275,7 @@ export class SceneRenderer {
     }
     this.mode = mode
     this.cast = this.castOf(state, elapsed, time)
+    this.dazed = state.phase.name === 'wake' && elapsed < DAZED
 
     const fear = own ? currentPlayer(own).fear / FEAR_MAX : 0
     const flame = own ? flameLevel(own, elapsed, time) : 0
@@ -362,7 +366,7 @@ export class SceneRenderer {
     }
     switch (phase.name) {
       case 'turnIntro':
-        mood.shown = smooth((elapsed - 350) / 900)
+        if (!phase.awake) mood.shown = smooth((elapsed - 350) / 900)
         break
       case 'portalIn':
         mood.warp = smooth((elapsed - 260) / 600)
@@ -571,7 +575,7 @@ export class SceneRenderer {
     const { eye, rays, view, front } = this
     const out: Halo[] = []
     // Własna świeca jest tuż przy oku, więc jej poświata to stałe miejsce na ekranie.
-    if (own && flame > 0.01 && !currentPlayer(own).downed && !isIntro(own.phase) && !isWinged(own.phase, elapsed)) {
+    if (own && flame > 0.01 && !currentPlayer(own).downed && !isIntro(own.phase) && own.phase.name !== 'wake' && !isWinged(own.phase, elapsed)) {
       const { x, y } = this.candleSpot()
       out.push({ x, y: y - 41 * (front.height / HAND_UNITS), radius: front.height * 0.42, power: (0.34 + wave(time * 6, 1) * 0.1) * flame })
     }
@@ -687,6 +691,9 @@ export class SceneRenderer {
     for (const object of queue) object.draw()
   }
 
+  /** Po wyborze postaci wszyscy budzą się na ziemi. */
+  private dazed = false
+
   private addActor(add: Add, visible: VisibleTile, { index, player, pose, act, active, flame }: Actor, close: boolean, time: number): void {
     const { view, eye } = this
     const solid = act?.solid ?? 1
@@ -704,8 +711,8 @@ export class SceneRenderer {
     const figure = {
       hero,
       look: PLAYER_LOOKS[index],
-      stance: act?.stance ?? (downed ? 'lying' : 'idle'),
-      candle: active ? flame > 0.05 : player.candle,
+      stance: this.dazed ? 'lying' : (act?.stance ?? (downed ? 'lying' : 'idle')),
+      candle: !this.dazed && (active ? flame > 0.05 : player.candle),
       fencing,
       gaze,
       stride: act?.stride ?? 0,
@@ -1265,7 +1272,7 @@ export class SceneRenderer {
     if (gale > 0) drawGale(front, time, gale, scale)
     const player = currentPlayer(state)
     const outfit = outfitOf(player.hero, PLAYER_LOOKS[state.current])
-    if (!player.downed && !isIntro(phase) && !isWinged(phase, elapsed)) this.drawHands(state, outfit, elapsed, dt, time, flame, scale)
+    if (!player.downed && !isIntro(phase) && phase.name !== 'wake' && !isWinged(phase, elapsed)) this.drawHands(state, outfit, elapsed, dt, time, flame, scale)
     else {
       this.guard = null
       this.blade = null

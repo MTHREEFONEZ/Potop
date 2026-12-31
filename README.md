@@ -15,6 +15,10 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 
 Stoisz na skarpie, z której o zmierzchu widać zamek w Kamieńcu Podolskim. Kamera lekko się kołysze, jakby ktoś trzymał ją w ręku. Są tu tylko dwa przyciski: „Graj" i „Opcje" (mysz albo `A` `D` / `W` `S` i `Enter`). Po „Graj" ziemia pod nogami pęka, spadasz w ciemność i dopiero tam wybierasz postać. Gdy system ma włączone ograniczanie animacji, kamera stoi, a zamiast upadku zapada mrok.
 
+## Wybór postaci
+
+Na omszałej ziemi lochu, w smudze światła, leży kukła z worka i siana. Wstępuje w nią duch, worek się unosi, a nad nim krążą bez ciężaru postacie. Ta dokładnie nad workiem jest wybrana i nad nią widać opis jej umiejętności. `D` przenosi na środek postać z lewej, `A` tę z prawej; można też kliknąć postać z boku. `Enter` albo kliknięcie środkowej zatwierdza: postać wchodzi w worek, a na niego spada następny, dla kolejnego gracza. Bot wybiera sam. Gdy wybiorą wszyscy, worki zamieniają się w postacie, a te budzą się na płytce startowej.
+
 ## Sterowanie
 
 | Klawisz | Co robi |
@@ -41,7 +45,7 @@ W oknach:
 
 | Okno | Klawisze |
 | --- | --- |
-| wybór postaci | `A` `D` zmienia postać, `Enter` ją bierze, `Esc` wraca na ekran tytułowy |
+| wybór postaci | `A` `D` albo kliknięcie zmienia postać, `Enter` ją bierze, `Esc` wraca na ekran tytułowy |
 | nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
 | zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
 | znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K; puszczenie go wcześniej kasuje rysunek; `Esc` zwija pergamin |
@@ -191,4 +195,4 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 - `src/render/` – kamera, mury, światło, walka, zjawy i rysunki; programy karty graficznej są w `shaders.ts`
 - `src/ui/` – okna i elementy ekranu
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Ekran tytułowy z zamkiem, kołysanie kamery i upadek rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Ekran tytułowy z zamkiem, kołysanie kamery i upadek rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.

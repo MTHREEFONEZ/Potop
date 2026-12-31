@@ -959,65 +959,68 @@ button.slot:enabled:hover {
   font-size: calc(var(--px) * 16);
 }
 
-.window--heroes {
-  --w: 292;
-  --h: 168;
-  grid-template-rows: calc(var(--px) * 17) calc(var(--px) * 91) minmax(0, 1fr) calc(var(--px) * 17);
-}
+/* ---------- Wybór postaci nad workiem ---------- */
 
-.window--heroes .window__header {
-  justify-content: center;
-  gap: calc(var(--px) * 10);
-}
-
-.window--heroes .window__footer {
-  justify-content: space-between;
-  padding: 0 calc(var(--px) * 9) calc(var(--px) * 2);
-}
-
-.heroes {
-  display: flex;
-  justify-content: center;
-  gap: calc(var(--px) * 4);
-}
-
-.hero {
-  position: relative;
-  width: calc(var(--px) * 90);
-  height: calc(var(--px) * 91);
-  background: #0b0a12;
-}
-
-.hero__name {
+.rite {
   position: absolute;
-  bottom: calc(var(--px) * 5);
-  left: calc(var(--px) * 6);
-  color: #847e87;
-  font-family: 'Tiny5', monospace;
-  line-height: 1;
-  text-transform: uppercase;
+  inset: 0;
 }
 
-.hero[data-focused='true'] .hero__name {
+.rite__text {
+  position: absolute;
+  left: 50%;
+  width: calc(var(--px) * 300);
+  margin-left: calc(var(--px) * -150);
+  text-align: center;
+  /* Czarna obwódka w pikselach gry: tekst leży wprost na smudze światła. */
+  text-shadow:
+    var(--px) 0 #000,
+    calc(var(--px) * -1) 0 #000,
+    0 var(--px) #000,
+    0 calc(var(--px) * -1) #000,
+    var(--px) var(--px) #000,
+    calc(var(--px) * -1) var(--px) #000;
+  animation: emerge 0.3s steps(4);
+}
+
+.rite__text .label {
   color: #fbf236;
+}
+
+.rite__hero {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.rite__keys {
+  position: absolute;
+  bottom: calc(var(--px) * 3);
+  left: 50%;
+  display: flex;
+  justify-content: space-between;
+  width: calc(var(--px) * 270);
+  transform: translateX(-50%);
 }
 
 .skills {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: calc(var(--px) * 10);
-  padding: calc(var(--px) * 4) calc(var(--px) * 9) 0;
+  padding-top: calc(var(--px) * 3);
 }
 
 .skills dt {
-  margin-bottom: calc(var(--px) * 2);
+  margin-bottom: calc(var(--px) * 1);
   color: #99e550;
   font-family: 'Tiny5', monospace;
   text-transform: uppercase;
 }
 
 .skills dd {
-  height: calc(var(--px) * 24);
+  height: calc(var(--px) * 32);
 }
 
 .window--combat {
@@ -1562,12 +1565,6 @@ button.slot:enabled:hover {
   transform: translateX(-50%);
 }
 
-/* Za wyborem postaci jest już tylko ciemność, a okno się z niej wyłania. */
-.game[data-phase='heroes'] .shade {
-  background: none;
-  animation: emerge 0.5s steps(6);
-}
-
 @keyframes emerge {
   from {
     opacity: 0;
@@ -1577,7 +1574,7 @@ button.slot:enabled:hover {
 @media (prefers-reduced-motion: reduce) {
   .pulse,
   .curse[data-on='true'],
-  .game[data-phase='heroes'] .shade,
+  .rite__text,
   .panic[data-full='true'],
   .keycap[data-state='wanted'],
   .action[data-strong='true'] .key,
