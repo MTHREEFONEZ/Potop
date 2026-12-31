@@ -6,6 +6,7 @@ import { seenAt } from './closeup.ts'
 import { bladePoint, drawWeaponHand, type Outfit } from './hands.ts'
 import { C, tones } from './palette.ts'
 import { Brush, hash2, type Ink, type PixelBuffer, type Surface } from './spray.ts'
+import { hopAt } from './monsters.ts'
 import { BLADE_SPAN, type Blade } from './weapons.ts'
 
 // Ruch w walce: gdzie w danej chwili jest potwór, gdzie broń gracza i co widać po ciosach.
@@ -31,17 +32,25 @@ export interface FoeStance {
   eyesOnly: boolean
   /** Oczy zgasły. */
   dead: boolean
+  /** 0–1: ogłuszony po ciosie kręci głową i skacze z nogi na nogę. */
+  dizzy: number
 }
 
-/** Jak martwy potwór leży na podłodze: szczur rozpłaszczony na boku, a szkielety padają jak długie. */
+/** Jak martwy potwór leży na podłodze: szczur rozpłaszczony na boku, a szkielety padają jak długie. Bies wali się na bok. */
 const LYING_RAT = { turn: -1.5, side: -0.1, lift: 0.068, stretch: [0.6, 1.08] } as const
 const LYING_SKELETON = { turn: -1.52, side: -0.2, lift: 0.055, stretch: [0.9, 1] } as const
 
+const LYING_BIES = { turn: -1.45, side: -0.12, lift: 0.1, stretch: [0.8, 1] } as const
+type Lying = { turn: number; side: number; lift: number; stretch: readonly [number, number] }
+const lyingOf = (kind: MonsterKind): Lying => (kind === 'rat' ? LYING_RAT : kind === 'bies' ? LYING_BIES : LYING_SKELETON)
+
 /** Poza potwora w każdej chwili walki. Szczur skacze, a szkielety twardo stąpają. */
 export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time: number, hp: number, damage: number): FoeStance {
-  const pose = poseIn(phase, elapsed, time, hp, damage, kind === 'rat' ? LYING_RAT : LYING_SKELETON)
+  const pose = poseIn(phase, elapsed, time, hp, damage, lyingOf(kind))
+  // Wąpierz wisi nad ziemią, dopóki nie padnie.
+  const hover = kind === 'wapierz' ? (0.055 + Math.sin(time * 2.1) * 0.008) * Math.max(0, 1 - Math.abs(pose.turn) / 1.2) : 0
   if (kind !== 'rat') {
-    // Szkielety są wysokie: stoją głębiej, żeby było widać czaszkę.
+    // Reszta jest wyższa od szczura: stoi głębiej, żeby było widać głowę.
     pose.ahead = Math.max(-0.04, pose.ahead + 0.07)
     if (!pose.dead) {
       pose.lift *= 0.18
@@ -49,10 +58,19 @@ export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time
       pose.turn *= 0.55
     }
   }
+  pose.lift += hover
+  if (pose.dizzy > 0 && !pose.dead) {
+    // Przeskakuje z nogi na nogę i chwieje się w stronę tej, na której stoi.
+    const hop = hopAt(time)
+    pose.side += hop * 0.022 * pose.dizzy
+    pose.lift += Math.abs(hop) * 0.014 * pose.dizzy
+    pose.turn -= hop * 0.09 * pose.dizzy
+    pose.jaw = mix(pose.jaw, 0.45, pose.dizzy)
+  }
   return pose
 }
 
-function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage: number, LYING: typeof LYING_RAT | typeof LYING_SKELETON): FoeStance {
+function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage: number, LYING: Lying): FoeStance {
   const pose: FoeStance = {
     ahead: 0.1,
     side: 0,
@@ -65,6 +83,7 @@ function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage:
     solid: 1,
     eyesOnly: false,
     dead: false,
+    dizzy: 0,
   }
   const t = clamp01(elapsed / (phaseDuration(phase) ?? 1))
   switch (phase.name) {
@@ -148,17 +167,27 @@ function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage:
       pose.turn = -kick * 0.32
       pose.stretch = [1 + kick * 0.05, 1 - kick * 0.09]
       pose.jaw = 0.3 + arc(elapsed / 700) * 0.7
-      if (hp === 0) {
-        // Ostatni cios: potwór zatacza się i pada na bok.
-        const fall = clamp01((elapsed - 330) / 480)
-        const drop = fall * fall
-        pose.turn = -kick * 0.32 * (1 - drop) + drop * LYING.turn + arc((elapsed - 810) / 180) * 0.07
-        pose.side = mix(pose.side, LYING.side, drop)
-        pose.lift = drop * LYING.lift
-        pose.stretch = [mix(pose.stretch[0], LYING.stretch[0], drop), mix(pose.stretch[1], LYING.stretch[1], drop)]
-        pose.jaw = mix(pose.jaw, 0.5, drop)
-        pose.dead = elapsed > 270
-      }
+      if (hp === 0) topple(pose, elapsed, LYING)
+      else pose.dizzy = smooth((elapsed - 380) / 350)
+      break
+    }
+    case 'stunned':
+      // Pod koniec potwór dochodzi do siebie.
+      pose.dizzy = 1 - smooth((elapsed - phase.ms + 700) / 700)
+      break
+    case 'spellCast':
+      pose.dizzy = 1
+      break
+    case 'spellHit': {
+      // Ból wygina potwora i rzuca nim na boki.
+      const pain = 1 - smooth((elapsed - 700) / 500)
+      pose.hurt = elapsed < 140 || (elapsed > 260 && elapsed < 330) || (elapsed > 480 && elapsed < 530)
+      pose.side = Math.sin(elapsed * 0.043) * 0.03 * pain
+      pose.turn = Math.sin(elapsed * 0.031) * 0.2 * pain
+      pose.ahead = 0.1 + arc(elapsed / 900) * 0.05
+      pose.stretch = [1 - pain * 0.05, 1 + Math.sin(elapsed * 0.026) * 0.07 * pain]
+      pose.jaw = 0.25 + pain * 0.75
+      if (hp === 0) topple(pose, elapsed - 420, LYING)
       break
     }
     case 'foeDead':
@@ -173,6 +202,18 @@ function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage:
       break
   }
   return pose
+}
+
+/** Ostatni cios: potwór zatacza się i pada na bok. */
+function topple(pose: FoeStance, elapsed: number, lying: Lying): void {
+  const fall = clamp01((elapsed - 330) / 480)
+  const drop = fall * fall
+  pose.turn = mix(pose.turn, lying.turn, drop) + arc((elapsed - 810) / 180) * 0.07
+  pose.side = mix(pose.side, lying.side, drop)
+  pose.lift = drop * lying.lift
+  pose.stretch = [mix(pose.stretch[0], lying.stretch[0], drop), mix(pose.stretch[1], lying.stretch[1], drop)]
+  pose.jaw = mix(pose.jaw, 0.5, drop)
+  pose.dead = elapsed > 270
 }
 
 /** Położenie pięści od środka dolnej krawędzi ekranu (w jednostkach rysunku) i pochylenie ostrza. */

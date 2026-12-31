@@ -195,6 +195,60 @@ export const ITEM_ICONS: Record<ItemKind, Bitmap> = {
     '.kbk........kbk.',
     '.kk..........kk.',
   ),
+  pain: bitmap(
+    '................',
+    '.kkkkkkkkkkkkkk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkIIIIIIIIIikk.',
+    '..kIIIRRRIIIik..',
+    '..kIIRrIIRIIik..',
+    '..kIRrIRRIRIik..',
+    '..kIRIRIIRRIik..',
+    '..kIRIIRRRIIik..',
+    '..kRIIIIIIIIik..',
+    '.kkIIIIIIIIIikk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkkkkkkkkkkkkk.',
+    '................',
+  ),
+  death: bitmap(
+    '................',
+    '.kkkkkkkkkkkkkk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkIIvvvvIIikk..',
+    '..kIvVVVVvIIik..',
+    '..kvVVVVVVvIik..',
+    '..kvVkVVkVvIik..',
+    '..kvVkVVkVvIik..',
+    '..kIvVVkVvIIik..',
+    '..kIIvVVvIIIik..',
+    '.kkIIvIvIvIIikk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkkkkkkkkkkkkk.',
+    '................',
+  ),
+  healing: bitmap(
+    '................',
+    '.kkkkkkkkkkkkkk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkIeeIIeeIikk..',
+    '..keGGeeGGeIik..',
+    '..keGGGGGGeIik..',
+    '..keGGGGGGeIik..',
+    '..kIeGGGGeIIik..',
+    '..kIIeGGeIIIik..',
+    '..kIIIeeIIIIik..',
+    '.kkIIIIIIIIIikk.',
+    'kIIIIIIIIIIIIijk',
+    'kjiiiiiiiiiiiijk',
+    '.kkkkkkkkkkkkkk.',
+    '................',
+  ),
   sword: bitmap(
     '.............kkk',
     '............kwwk',
@@ -235,6 +289,9 @@ export const ITEM_ICONS: Record<ItemKind, Bitmap> = {
 
 export const drawItemIcon = (item: ItemKind) => (buffer: PixelBuffer) =>
   drawCentered(buffer, ITEM_ICONS[item], buffer.width / 2, buffer.height / 2)
+
+/** Znak udręki: mała czaszka przy imieniu przeklętego gracza. */
+export const CURSE_MARK = bitmap('.VVVVV.', 'VVVVVVV', 'VkkVkkV', 'VkkVkkV', '.VVkVV.', '.V.V.V.')
 
 const GHOST_WEAPON = recolor(ITEM_ICONS.sword, () => dim(C.brown, 0.42))
 /** Puste miejsce na broń: sam zarys miecza. */
@@ -310,13 +367,16 @@ const PIPS: Record<number, readonly (readonly [number, number])[]> = {
 
 export type DieOwner = 'player' | MonsterKind
 
-/** Każdy potwór ma własną kostkę: ze skóry, z nagrobnego kamienia, z kości i z żelaza. */
+/** Każdy potwór ma własną kostkę: ze skóry, z nagrobnego kamienia, z kości, z żelaza, z kudłatej skóry, z żółtej łuski i ze skrzepłej krwi. */
 const DICE: Record<DieOwner, { body: Ink; pip: Ink }> = {
   player: { body: { ...BONE, ramp: tones(5, '#6d6250', '#b9ab8d', '#efe4c6', '#ffffff'), grain: 0.6 }, pip: { ramp: [C.black] } },
   rat: { body: { ...LEATHER, ramp: tones(5, '#1c0d10', '#4a1f22', '#7a3531', '#a95a48'), grain: 0.8 }, pip: { ...GOLD, edge: undefined } },
   keeper: { body: { ...LEATHER, ramp: tones(5, '#120a1c', '#2c1a40', '#4a2c66', '#76428a'), grain: 0.8 }, pip: { ramp: tones(3, '#dba425', '#fbf236') } },
   swordsman: { body: { ...BONE, ramp: tones(5, '#3a3a34', '#6f6a58', '#a39a7e', '#cfc4ab'), grain: 0.8 }, pip: { ramp: tones(3, '#5a0f1e', '#96202f') } },
   axeman: { body: { ...IRON, ramp: tones(5, '#101014', '#2a2b33', '#474a55', '#747a86'), grain: 0.8 }, pip: { ramp: tones(3, '#d9434d', '#ff9a8a') } },
+  bies: { body: { ...LEATHER, ramp: tones(5, '#170d10', '#33201f', '#553530', '#7d5a48'), grain: 1 }, pip: { ramp: tones(3, '#cdb98f', '#fff3d4') } },
+  licho: { body: { ...BONE, ramp: tones(5, '#3a2f20', '#75654a', '#a8946c', '#d6c69c'), grain: 1 }, pip: { ramp: tones(3, '#7a1420', '#c22d2e') } },
+  wapierz: { body: { ...LEATHER, ramp: tones(5, '#14060c', '#3a0d18', '#621624', '#8c2430'), grain: 0.9 }, pip: { ramp: tones(3, '#c9d6e6', '#ffffff') } },
 }
 
 /** Kostka. `spin` to obrót w radianach (0 = leży płasko). Ścianka 0 to pudło: krzyżyk. */
@@ -352,16 +412,18 @@ const TRIANGLE_PIPS: Record<number, readonly (readonly [number, number])[]> = {
   4: [[-5.4, -5.8], [5.4, -5.8], [0, 4.4], [0, -2.4]],
 }
 
-/** Czworościenna kostka Kmicica: złoty trójkąt, który też się turla. */
-export function drawSmallDie(buffer: PixelBuffer, face: number, spin: number): void {
+/** Czworościenna kostka: złoty trójkąt Kmicica albo widmowy Czarnej damy; też się turla. 0 to pudło. */
+export function drawSmallDie(buffer: PixelBuffer, face: number, spin: number, ghostly = false): void {
   const at = { x: buffer.width / 2, y: buffer.height / 2 + 2.5, scale: 1, turn: spin }
-  const gold: Ink = { ramp: tones(8, '#3f2408', '#8a5a1c', '#dba425', '#f7d85a', '#fff3b8'), edge: C.black, grain: 0.8 }
+  const metal = ghostly ? tones(8, '#16202e', '#3b566e', '#6f9fb8', '#b4dfea', '#f2fdff') : tones(8, '#3f2408', '#8a5a1c', '#dba425', '#f7d85a', '#fff3b8')
+  const gold: Ink = { ramp: metal, edge: C.black, grain: 0.8 }
   const plate = (b: Brush, r: number, ink: Ink, tilt: number) => b.poly([[-r, -r * 0.72], [r, -r * 0.72], [0, r]], ink, 0.1, tilt)
   plate(new Brush(buffer, { ...at, y: at.y + 2.4, seed: 5, light: 0.45 }), 12.6, gold, -0.2)
   const b = new Brush(buffer, { ...at, seed: 5 })
   plate(b, 12.6, gold, -0.12)
   b.poly([[0, 12], [12, -8.8], [0, -3]], { ...gold, edge: undefined }, 0.1, 0.22)
-  for (const [u, v] of TRIANGLE_PIPS[face]) b.ellipse(u, v, 1.9, 1.9, PIT, 0)
+  if (face === 0) for (const s of [-1, 1]) b.line(-3.6, -3 - 3.6 * s, 3.6, -3 + 3.6 * s, 1.3, 1.3, { ramp: tones(3, '#5a1422', '#c23a48'), edge: C.black }, 0)
+  else for (const [u, v] of TRIANGLE_PIPS[face]) b.ellipse(u, v, 1.9, 1.9, PIT, 0)
 }
 
 /** Szabla w świeczniku: tak HUD pokazuje, że Kmicic odłożył świecę. */

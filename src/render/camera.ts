@@ -1,10 +1,10 @@
 import { DURATION, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
 import { cellKey, sameCell, tileAt } from '../game/dungeon.ts'
-import { canCrawl, currentPlayer, damageOf, fireNearby, isCombat, isIntro, isScare } from '../game/reducer.ts'
+import { breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, isCombat, isGhost, isIntro, isScare, walkTime } from '../game/reducer.ts'
 import type { Cell, Dir, GameState, HeroKind, Phase, PhaseName, PlayerIndex, Tile } from '../game/types.ts'
-import { aimAt, bearingTo, DEGREE, distance, notices, QUARTER, standingPlace, thresholdOf, turnBetween } from './gaze.ts'
+import { aimAt, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween } from './gaze.ts'
 import { clearance, geometryOf, type Torch } from './geometry.ts'
-import { postOf, routeOf, settle, steer, touchedThreshold, type Route } from './walking.ts'
+import { FINAL_LEG, flightOf, hauntOf, postOf, routeOf, settle, steer, touchedThreshold, type Haunt, type Route } from './walking.ts'
 
 export const EYE = 0.27
 /** Ogniskowa rzutu na ekran, w ułamku wysokości obrazu. */
@@ -45,7 +45,7 @@ const WAITING: Cell = { x: -0.24, y: -0.22 }
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap'])
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
 const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
 
@@ -56,13 +56,15 @@ export const smooth = (t: number): number => {
 }
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t
 
+type Walk = Extract<Phase, { name: 'walk' }>
+
 /** Postęp marszu 0–1. */
-export const walkProgress = (placed: boolean, elapsed: number): number => smooth(elapsed / (placed ? DURATION.walkNewTile : DURATION.walk))
+export const walkProgress = (phase: Walk, elapsed: number): number => smooth(elapsed / walkTime(phase))
 
 /** Droga przez próg: do niego krótkie dojście, a za nim zwalniający krok w głąb płytki. */
-function crossingProgress(placed: boolean, elapsed: number, door: number): number {
-  const t = clamp01(elapsed / (placed ? DURATION.walkNewTile : DURATION.walk))
-  const reach = placed ? TO_THRESHOLD.dark : TO_THRESHOLD.open
+function crossingProgress(phase: Walk, elapsed: number, door: number): number {
+  const t = clamp01(elapsed / walkTime(phase))
+  const reach = phase.placed ? TO_THRESHOLD.dark : TO_THRESHOLD.open
   if (t < reach) return door * (t / reach) ** 1.4
   const past = (t - reach) / (1 - reach)
   return door + (1 - door) * past * (1.4 - 0.4 * past)
@@ -75,12 +77,24 @@ export function crawlProgress(elapsed: number): number {
   return Math.min(1, (Math.floor(t) + smooth((t % 1) * 1.35)) / PULLS)
 }
 
+/** Ile płytek ma już za sobą nietoperz: na początku chwila na przemianę, potem lot, coraz szybszy i na końcu znów wolniejszy. */
+export function flown({ path }: Extract<Phase, { name: 'batFlight' }>, elapsed: number): number {
+  const steps = path.length - 1
+  const t = clamp01((elapsed - DURATION.batMorph) / (DURATION.batStep * Math.max(1, steps)))
+  return (t * 0.6 + smooth(t) * 0.4) * (steps + FINAL_LEG)
+}
+
 /** Jak wysoko nad ziemią są oczy powalonego Kmicica, gdy wstaje po uzdrowieniu: 0 – leży, 1 – stoi. */
 export const risen = (elapsed: number): number => smooth((elapsed - SIP.mouth) / (DURATION.heal - SIP.mouth - 120))
 
-/** Skąd i dokąd gracz właśnie idzie; gdy stoi, oba pola są takie same. */
-export function journeyOf(state: GameState): { from: Cell; to: Cell; heading: Dir } {
+/** Skąd i dokąd gracz właśnie idzie albo leci; gdy stoi, oba pola są takie same. */
+export function journeyOf(state: GameState, elapsed: number): { from: Cell; to: Cell; heading: Dir } {
   const { phase } = state
+  if (phase.name === 'batFlight') {
+    const last = phase.path.length - 1
+    const at = Math.floor(flown(phase, elapsed))
+    return { from: phase.path[Math.min(at, last)], to: phase.path[Math.min(at + 1, last)], heading: currentPlayer(state).heading }
+  }
   if (phase.name === 'walk' || phase.name === 'crawl') return { from: phase.from, to: phase.to, heading: phase.dir }
   if (phase.name === 'retreat') return { from: phase.path[phase.step], to: phase.path[phase.step + 1], heading: phase.dir }
   const { cell, heading } = currentPlayer(state)
@@ -144,6 +158,12 @@ export class Camera {
   private armed = true
   /** Droga na sąsiednią płytkę i miejsce, w którym się kończy. */
   private route: Route | null = null
+  /** Lot nietoperza. */
+  private flight: ((t: number) => Cell) | null = null
+  /** Przechył w locie: dodatni w prawo. */
+  bank = 0
+  /** Droga ducha przez mur. */
+  private haunt: Haunt | null = null
   private landing: { index: PlayerIndex; pose: Pose } | null = null
   /** Skąd gracz ruszył w tym etapie. */
   private start: Cell = { x: 0, y: 0 }
@@ -198,7 +218,7 @@ export class Camera {
   update(state: GameState, elapsed: number, dt: number, time: number): void {
     const player = currentPlayer(state)
     const { phase, tiles } = state
-    const { from, to, heading } = journeyOf(state)
+    const { from, to, heading } = journeyOf(state, elapsed)
     const tile = tileAt(tiles, from)!
     const moving = !sameCell(from, to)
 
@@ -224,10 +244,20 @@ export class Camera {
       this.aside = 0
       this.start = { x: pose.x, y: pose.y }
       this.route = null
+      this.haunt = null
+      this.flight = null
       this.passed = false
-      if (moving) {
-        const end = standingPlace(to, heading, phase.name === 'crawl' ? LYING_STAND : undefined)
-        this.route = routeOf(tile, this.start, heading, end)
+      if (phase.name === 'batFlight') {
+        if (phase.path.length > 1) {
+          const [before, last] = phase.path.slice(-2)
+          const end = { x: last.x - (last.x - before.x) * STAND, y: last.y - (last.y - before.y) * STAND }
+          this.flight = flightOf(phase.path, this.start, end)
+          this.landing = { index: state.current, pose: { cell: cellKey(last), ...end, yaw: 0, nod: 0 } }
+        }
+      } else if (moving) {
+        if (phase.name === 'walk' && phase.breach) this.haunt = hauntOf(tiles, tile, heading, tileAt(tiles, to)!, STAND)
+        const end = this.haunt?.end ?? standingPlace(to, heading, phase.name === 'crawl' ? LYING_STAND : undefined)
+        if (!this.haunt) this.route = routeOf(tile, this.start, heading, end)
         this.landing = { index: state.current, pose: { cell: cellKey(to), ...end, yaw: 0, nod: 0 } }
       }
     }
@@ -241,6 +271,8 @@ export class Camera {
     this.spin += (speed - this.spin) * (1 - Math.exp(-dt * 16))
     if (this.free && Math.abs(this.spin) > 0.01) this.rotate(this.spin * dt)
     if (!STILL.has(phase.name)) this.goal = this.goalOf(state, elapsed, place)
+    if (this.flight && phase.name === 'batFlight') this.steerFlight(phase, elapsed, place, dt)
+    else this.bank *= Math.exp(-dt * 6)
     if (this.goal !== null) {
       const left = turnBetween(this.yaw, this.goal)
       this.yaw += left * (1 - Math.exp(-dt * TURN_RATE))
@@ -249,7 +281,7 @@ export class Camera {
     if (!this.free) this.nod *= Math.exp(-dt * 5)
     pose.yaw = this.yaw
     pose.nod = this.nod
-    if (phase.name !== 'walk' && this.free) this.aim = aimAt(tile, pose, this.yaw, player.dir)
+    if (phase.name !== 'walk' && this.free) this.aim = aimAt(tile, pose, this.yaw, player.dir, breachesOf(state))
     this.spotted = phase.name === 'scareWarning' && notices(this.yaw, phase.from)
 
     // W walce patrzymy niżej, żeby panel nie zasłaniał szczura; wysokim potworom patrzymy w oczy.
@@ -295,10 +327,17 @@ export class Camera {
     switch (phase.name) {
       case 'explore':
       case 'walk':
+        if (isGhost(player)) {
+          // Duch nie stawia kroków: płynie i lekko się unosi.
+          bob = 0.012 + Math.sin(time * 1.7) * 0.007
+          roll = Math.sin(time * 1.1) * 0.006
+          this.tilt += this.duck * DUCK.look
+          break
+        }
         stepping(this.steps / STRIDE, Math.min(1, Math.abs(this.pace) / (WALK_SPEED.ahead * 0.6)))
         if (phase.name === 'walk') {
           // Schyla się pod łukiem, a za nim stawia ciężki krok i się prostuje.
-          const t = elapsed / (phase.placed ? DURATION.walkNewTile : DURATION.walk)
+          const t = elapsed / walkTime(phase)
           drop = this.duck * DUCK.eye + Math.sin(clamp01((t - 0.62) / 0.3) * Math.PI) * 0.022
           this.tilt += this.duck * DUCK.look
           roll += Math.sin(clamp01(t) * Math.PI * 2) * DUCK.roll
@@ -326,6 +365,12 @@ export class Camera {
         const force = 0.5 + Math.min(9, damageOf(player, phase)) / 6
         lunge = 0.03 * (1 - smooth(elapsed / 420))
         roll = -0.035 * (1 - smooth(elapsed / 380)) + Math.sin(elapsed * 0.08) * 0.012 * force * Math.max(0, 1 - elapsed / 260)
+        break
+      }
+      case 'spellHit': {
+        const shake = Math.max(0, 1 - elapsed / 420)
+        sway = Math.sin(elapsed * 0.06) * 0.008 * shake
+        roll = Math.sin(elapsed * 0.045) * 0.016 * shake
         break
       }
       case 'foeStrike':
@@ -383,6 +428,23 @@ export class Camera {
         roll = lying.roll * t
         break
       }
+      case 'batFlight': {
+        // Oczy unoszą się razem z nietoperzem i kładą w zakręty.
+        eye = EYE + 0.05 * smooth(elapsed / DURATION.batMorph) + Math.sin(time * 9) * 0.006
+        roll = this.bank * 0.4
+        break
+      }
+      case 'batLand':
+        eye = EYE + 0.05 * (1 - smooth((elapsed - 250) / 500))
+        roll = this.bank * 0.4
+        break
+      case 'curseBite': {
+        const shake = Math.max(0, 1 - elapsed / 800)
+        sway = Math.sin(elapsed * 0.05) * 0.016 * shake
+        roll = Math.sin(elapsed * 0.034) * 0.045 * shake
+        drop = Math.exp(-elapsed / 200) * 0.02
+        break
+      }
       case 'crawl': {
         // Raz jedna, raz druga ręka podciąga ciało do przodu.
         const pull = (elapsed / DURATION.crawl) * PULLS * Math.PI
@@ -429,10 +491,20 @@ export class Camera {
     return (this.poses[index] = { cell: cellKey(cell), ...spot, yaw, nod: 0 })
   }
 
+  /** Nietoperz patrzy tam, gdzie zaraz będzie, więc w zakręt wchodzi przed progiem. */
+  private steerFlight(phase: Extract<Phase, { name: 'batFlight' }>, elapsed: number, place: Cell, dt: number): void {
+    const t = flown(phase, elapsed)
+    const ahead = this.flight!(Math.min(t + 0.55, phase.path.length - 1 + FINAL_LEG))
+    if (distance(place, ahead) < 0.05) return
+    const left = turnBetween(this.yaw, bearingTo(place, ahead))
+    this.yaw += left * (1 - Math.exp(-dt * 15))
+    this.bank += (Math.max(-0.7, Math.min(0.7, left)) - this.bank) * (1 - Math.exp(-dt * 9))
+  }
+
   /** Krok gracza w tej klatce: własny, przez próg albo do tego, czym się właśnie zajmuje. */
   private move(state: GameState, tile: Tile, pose: Pose, elapsed: number, dt: number): void {
     const { phase, tiles } = state
-    const { route, start } = this
+    const { route, haunt, start } = this
     const from: Cell = { x: pose.x, y: pose.y }
     const put = ({ x, y }: Cell) => {
       pose.x = x
@@ -441,9 +513,20 @@ export class Camera {
     this.crossing = null
     this.passage = 0
     this.duck = 0
-    if (route) {
+    if (haunt && phase.name === 'walk') {
+      // Oczy dochodzą do samego lica muru, a przez jego wnętrze gracz przeskakuje w zupełnej ciemności.
+      const t = clamp01(elapsed / walkTime(phase))
+      const before = clamp01(t / TO_THRESHOLD.dark)
+      const after = clamp01((t - TO_THRESHOLD.dark) / (1 - TO_THRESHOLD.dark))
+      this.passed = after > 0
+      const [a, b, part] = this.passed ? [haunt.out, haunt.end, after * (2 - after)] : [start, haunt.into, smooth(before)]
+      put({ x: mix(a.x, b.x, part), y: mix(a.y, b.y, part) })
+      this.passage = !this.passed ? before : after < EMERGE ? 1 + Math.max(0.001, after / EMERGE) : 0
+    } else if (this.flight && phase.name === 'batFlight') {
+      put(this.flight(flown(phase, elapsed)))
+    } else if (route) {
       const t =
-        phase.name === 'walk' ? crossingProgress(phase.placed, elapsed, route.door) : phase.name === 'crawl' ? crawlProgress(elapsed) : clamp01(elapsed / DURATION.retreatStep)
+        phase.name === 'walk' ? crossingProgress(phase, elapsed, route.door) : phase.name === 'crawl' ? crawlProgress(elapsed) : clamp01(elapsed / DURATION.retreatStep)
       put(route.at(t))
       this.passed = t >= route.door
       if (phase.name === 'walk') {
@@ -490,7 +573,7 @@ export class Camera {
       pose.y = y
       if (held < 0.25) this.pace *= Math.exp(-dt * 14)
     }
-    const touched = this.walking > 0 ? touchedThreshold(tiles, tile, pose, this.yaw) : null
+    const touched = this.walking > 0 ? touchedThreshold(tiles, tile, pose, this.yaw, breachesOf(state)) : null
     if (touched === null) this.armed = true
     else if (this.armed) this.crossing = touched
   }
@@ -538,7 +621,7 @@ export class Camera {
   /** Kąt, do którego głowa sama się obraca w tym etapie; null – nie rusza się. */
   private goalOf(state: GameState, elapsed: number, place: Cell): number | null {
     const { phase, tiles } = state
-    const { from, heading } = journeyOf(state)
+    const { from, heading } = journeyOf(state, elapsed)
     const tile = tileAt(tiles, from)!
     /** Punkt na osi przejścia: 0 to jego próg, a dalej jest już sąsiednia płytka. */
     const beyond = (dir: Dir, far: number): number => bearingTo(place, thresholdOf(from, dir, far))
@@ -554,6 +637,7 @@ export class Camera {
       case 'portalIn':
         return beyond(currentPlayer(state).dir, 0.4)
       case 'portalOut':
+      case 'batLand':
         return heading * QUARTER
       case 'scareLeap':
         return phase.from * QUARTER
@@ -578,8 +662,9 @@ export function nearestTorch(state: GameState, tile: Tile, spot: Cell): Torch | 
 
 /** Jak daleko od środka płytki leży gracz. */
 const LYING_STAND = 0.3
-/** Szamanka leży na boku, a Kmicic na brzuchu, z uniesioną głową. */
+/** Szamanka leży na boku, a Kmicic na brzuchu, z uniesioną głową. Czarna dama unosi się tuż nad ziemią. */
 const LYING: Record<HeroKind, { eye: number; roll: number }> = {
   kmicic: { eye: 0.1, roll: 0.09 },
   szamanka: { eye: 0.075, roll: 1.18 },
+  dama: { eye: 0.13, roll: -0.8 },
 }

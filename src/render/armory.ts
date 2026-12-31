@@ -1,5 +1,6 @@
-import type { WeaponKind } from '../game/types.ts'
-import { dye, flat, type Dye, type Model, type Vec } from './model.ts'
+import type { SpellKind, WeaponKind } from '../game/types.ts'
+import { between, dye, flat, type Dye, type Model, type Vec } from './model.ts'
+import { pack, type Color } from './palette.ts'
 
 // Broń i drobiazgi trzymane w rękach. Rękojeść jest w punkcie (0, 0, 0), a ostrze idzie w górę osi y.
 
@@ -67,8 +68,28 @@ export function keyRing(m: Model): void {
 
 // ---------- Broń i klucz z bliska: w dłoni gracza, na podłodze i w locie ----------
 
+const PAPER = dye('#ecd3a0', '#b98f5c', '#6d4a30')
+const RIBBON = dye('#d9434d', '#96202f', '#4f101f')
 const EDGE = dye('#ffffff', '#d5e2ea', '#8b9db0')
 const WORN = dye('#d9cbb4', '#a08f7c', '#5f4f48')
+
+/** Zwoje różnią się wstążką i żarzącą się pieczęcią. */
+const SEALS: Record<SpellKind, { ribbon: Dye; seal: Dye; shine: Color }> = {
+  pain: { ribbon: RIBBON, seal: { tones: ['#96202f', '#d9434d', '#ff6a55', '#ffb0a0'].map(pack), glows: true }, shine: pack('#ff6a55') },
+  death: { ribbon: dye('#8a55c9', '#4c2580', '#251040'), seal: { tones: ['#5a2b9c', '#8f4fd6', '#c48bff', '#efdcff'].map(pack), glows: true }, shine: pack('#a968f0') },
+  healing: { ribbon: dye('#4fc07a', '#1f7a48', '#0f3d2a'), seal: { tones: ['#1f7a48', '#37b36a', '#7df09a', '#e2ffd6'].map(pack), glows: true }, shine: pack('#5fe08c') },
+}
+
+/** Zwinięty pergamin przewiązany wstążką, z żarzącą się pieczęcią. */
+const scroll = (kind: SpellKind) => (m: Model): void => {
+  const { ribbon, seal, shine } = SEALS[kind]
+  m.tube([[-10, 0, 0], [10, 0, 0]], [3.2], PAPER, { sides: 7 })
+  for (const x of [-10, 10]) m.tube([[x * 0.94, 0, 0], [x * 1.1, 0, 0]], [3.8], PAPER, { sides: 7 })
+  m.tube([[-1.4, 0, 0], [1.4, 0, 0]], [3.8], ribbon, { sides: 7 })
+  m.ribbon([[-1, -3, 2.4], [-2.4, -8, 3]], [[1, -3, 2.4], [0, -7, 3]], ribbon)
+  m.ball([0, 0, 3.6], [2.4, 2.4, 1.2], seal, 6)
+  m.shine([0, 0, 4], 7, shine)
+}
 
 /** Głownia o przekroju rombu: grań pośrodku dzieli ją na jasną i ciemną płaszczyznę. Każdy przekrój to [y, pół szerokości, pół grubości]. */
 function taper(m: Model, cuts: readonly Vec[], material: Dye): void {
@@ -89,7 +110,7 @@ function handle(m: Model, from: number, to: number, radius: number, material: Dy
 }
 
 /** Rzeczy w skali dłoni; punkt (0, 0, 0) to miejsce, w którym trzyma je pięść. */
-export const HELD: Record<WeaponKind | 'knife' | 'key', (m: Model) => void> = {
+export const HELD: Record<WeaponKind | SpellKind | 'knife' | 'key', (m: Model) => void> = {
   knife(m) {
     taper(m, [[8, 2.9, 2], [28, 2.5, 1.7], [37, 0.2, 0.2]], WORN)
     m.box([0, 7.6, 0], [9, 2.4, 4.6], IRON)
@@ -138,4 +159,21 @@ export const HELD: Record<WeaponKind | 'knife' | 'key', (m: Model) => void> = {
     })
     m.tube([[-2.2, 0, 0], [-0.8, 0, 0]], [2], GOLD, { sides: 6 })
   },
+  pain: scroll('pain'),
+  death: scroll('death'),
+  healing: scroll('healing'),
+}
+
+// ---------- Kamienie Szamanki ----------
+
+/** Blask, którego ciemność nie gasi. */
+export const SHINE = pack('#ffe27a')
+const LUMEN: Dye = { tones: ['#d9962e', '#fbc94a', '#fff0a0', '#ffffff'].map(pack), glows: true }
+
+/** Kamień pełen światła, uwiązany na sznurku od `top` do `end`. */
+export function stone(m: Model, top: Vec, end: Vec, size: number): void {
+  if (m.detailed) m.tube([top, between(top, end, 0.55), end], [0.4], HIDE, { sides: 4 })
+  const [x, y, z] = end
+  m.loft([{ y: y - size * 2.7, rx: size * 0.15, rz: size * 0.15, x, z }, { y: y - size, rx: size, rz: size, x, z }, { y: y + size * 0.2, rx: size * 0.45, rz: size * 0.45, x, z }], 5, LUMEN)
+  m.shine([x, y - size, z + size], size * (m.detailed ? 3.4 : 2.2), SHINE)
 }

@@ -150,6 +150,22 @@ kbd {
   align-self: center;
 }
 
+/* Znak udręki ma zawsze swoje miejsce, więc serca i punkty się nie przesuwają. */
+.curse {
+  visibility: hidden;
+}
+
+.curse[data-on='true'] {
+  visibility: visible;
+  animation: pulse 1.2s steps(2) infinite;
+}
+
+.vitality {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 3);
+}
+
 .heart {
   position: relative;
 }
@@ -250,7 +266,23 @@ kbd {
   background: rgb(0 0 0 / 0.7);
 }
 
+/* Broń, której duch nie uniesie, i zwój, który na razie nie zadziała. */
+.slot[data-off='true'] {
+  opacity: 0.35;
+}
+
 /* Premia w rogu miejsca na broń. */
+.slot__key {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 var(--px);
+  background: #000;
+  color: #fbf236;
+  font-family: 'Tiny5', monospace;
+  line-height: calc(var(--px) * 7);
+}
+
 .slot__bonus {
   position: absolute;
   right: calc(var(--px) * 1);
@@ -366,7 +398,7 @@ button.slot:enabled:hover {
 
 .scores li {
   display: grid;
-  grid-template-columns: auto auto calc(var(--px) * 7);
+  grid-template-columns: auto auto auto calc(var(--px) * 7);
   align-items: center;
   gap: calc(var(--px) * 2);
   opacity: 0.55;
@@ -658,6 +690,38 @@ button.slot:enabled:hover {
   gap: calc(var(--px) * 10);
 }
 
+.window--spells {
+  --w: 222;
+  --h: 76;
+  position: absolute;
+  bottom: calc(var(--px) * 72);
+  left: 50%;
+  grid-template-rows: calc(var(--px) * 16) minmax(0, 1fr) calc(var(--px) * 4);
+  transform: translateX(-50%);
+}
+
+.window--spells .window__header {
+  justify-content: space-between;
+  padding: calc(var(--px) * 3) calc(var(--px) * 7) 0;
+}
+
+.window--spells .cards {
+  gap: calc(var(--px) * 4);
+}
+
+/* Nazwa zaklęcia ma zawsze miejsce na dwa wiersze. */
+.card--spell {
+  grid-template-rows: calc(var(--px) * 9) calc(var(--px) * 18) calc(var(--px) * 15) calc(var(--px) * 9);
+  width: calc(var(--px) * 66);
+  height: calc(var(--px) * 55);
+}
+
+.card--spell .card__kind {
+  align-self: center;
+  line-height: calc(var(--px) * 7);
+  text-align: center;
+}
+
 .card__note {
   color: #9badb7;
   line-height: calc(var(--px) * 10);
@@ -692,12 +756,12 @@ button.slot:enabled:hover {
 .heroes {
   display: flex;
   justify-content: center;
-  gap: calc(var(--px) * 6);
+  gap: calc(var(--px) * 4);
 }
 
 .hero {
   position: relative;
-  width: calc(var(--px) * 134);
+  width: calc(var(--px) * 90);
   height: calc(var(--px) * 91);
   background: #0b0a12;
 }
@@ -841,6 +905,16 @@ button.slot:enabled:hover {
   height: calc(var(--px) * 16);
 }
 
+/* Pergamin do rysowania znaku wisi nad panelem walki, więc widać też uciekający czas. */
+.spell-scroll {
+  position: absolute;
+  bottom: calc(var(--px) * var(--bottom));
+  left: 50%;
+  cursor: crosshair;
+  touch-action: none;
+  transform: translateX(-50%);
+}
+
 .keycap {
   position: relative;
 }
@@ -906,7 +980,7 @@ button.slot:enabled:hover {
   background: #000;
 }
 
-.map--portal {
+.map--narrow {
   grid-template-columns: calc(var(--px) * 176) minmax(0, 1fr);
 }
 
@@ -977,10 +1051,18 @@ button.slot:enabled:hover {
   color: #5fe0b8;
 }
 
+/* Dwie kolumny: potwory i rzeczy po lewej, miejsca po prawej. */
+.legend {
+  display: grid;
+  grid-template-rows: repeat(10, calc(var(--px) * 13));
+  grid-auto-flow: column;
+  justify-content: space-between;
+}
+
 .legend li {
   display: flex;
   align-items: center;
-  gap: calc(var(--px) * 4);
+  gap: calc(var(--px) * 2);
   color: #9badb7;
 }
 
@@ -1236,6 +1318,7 @@ button.slot:enabled:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .pulse,
+  .curse[data-on='true'],
   .title__start,
   .panic[data-full='true'],
   .keycap[data-state='wanted'],

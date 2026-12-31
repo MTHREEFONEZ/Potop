@@ -2,6 +2,7 @@ import { DURATION, FEAR_MAX } from '../game/config.ts'
 import { cellKey, inGlow, neighbour, passageAt, portalsAwake, sameCell, tileAt } from '../game/dungeon.ts'
 import {
   bestWeapon,
+  breachesOf,
   canCrawl,
   currentPlayer,
   currentTile,
@@ -10,14 +11,17 @@ import {
   givesLight,
   isCombat,
   isFencing,
+  isGhost,
   isIntro,
   isScare,
+  isWeapon,
   otherPlayer,
 } from '../game/reducer.ts'
-import type { Cell, GameState, ItemKind, Monster, Phase, Tile, Tiles } from '../game/types.ts'
+import type { Cell, Dir, GameState, ItemKind, Monster, Phase, SpellKind, Tile, Tiles } from '../game/types.ts'
 import {
   CAST,
   crawlProgress,
+  flown,
   FOCAL,
   GUST,
   isDuel,
@@ -31,6 +35,8 @@ import {
   walkProgress,
   type Camera,
 } from './camera.ts'
+import { drawBat, drawMorph, drawRush } from './bat.ts'
+import { drawBreach, DUST_MOTES } from './breach.ts'
 import { HAND_UNITS } from './closeup.ts'
 import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, mirrorOf, SECOND_CUT, SPLINTERS, type BladePose } from './combat.ts'
 import { drawBurst, drawEmber, drawGale, drawSparkle, drawWick } from './effects.ts'
@@ -41,6 +47,7 @@ import { drawCandleHand, drawCoat, drawFreeHand, drawPocket, outfitOf, POCKET, t
 import { bearingTo, distance, QUARTER, turnBetween, vectorOf } from './gaze.ts'
 import { flameOf, shadowsFrom, type Light } from './lights.ts'
 import { drawMonster, MONSTERS } from './monsters.ts'
+import { drawDizzyStars, drawSpellCast, drawSpellHit } from './spells.ts'
 import { drawPhantom, phantomStance } from './phantoms.ts'
 import { C, PLAYER_LOOKS, tones, type Color } from './palette.ts'
 import { Raycaster, type Eye, type Shade, type VisibleTile } from './raycast.ts'
@@ -56,6 +63,7 @@ import {
   PROP_UNIT,
 } from './sprites.ts'
 import { View } from './view.ts'
+import { wallAt } from './walking.ts'
 import { DREAD, drawLurkingEyes, drawWatcher, visionNow, WATCHER_HEIGHT } from './visions.ts'
 import { drawItem, ITEM_SIZE, layItem } from './weapons.ts'
 import { drawFountain, drawHearts, FOUNTAIN_WATER, FOUNTAIN_WIDTH, RIFT_MOTES, WATER_MOTES } from './wonders.ts'
@@ -77,6 +85,8 @@ const FOUNTAIN_UNIT = 0.3 / FOUNTAIN_WIDTH
 const WATER_LEVEL = FOUNTAIN_WATER * FOUNTAIN_UNIT
 /** Wielkość odłamka lecącego z trafionego potwora, w płytkach lochu. */
 const SPLINTER = 0.0052
+/** Tyle przed środkiem płytki stoi potwór trafiony zaklęciem. */
+const FOE_AHEAD = 0.17
 /** Światło Szamanki unosi się nad środkiem każdego oświetlonego pola. */
 const WISP_HEIGHT = 0.43
 
@@ -242,7 +252,7 @@ export class SceneRenderer {
     const mood = this.moodOf(state, elapsed, time)
     const puffs = tiles.flatMap((visible) => visible.veils.flatMap((veil) => this.puffsOf(visible, veil, time)))
     puffs.sort((a, b) => b.z - a.z)
-    gpu.drawWorld(view, this.eye, tiles, rays.faces, this.halos(tiles, state, time, flame), puffs, mood)
+    gpu.drawWorld(view, this.eye, tiles, rays.faces, this.halos(tiles, state, elapsed, time, flame), puffs, mood)
 
     this.drawObjects(state, tiles, elapsed, time)
     front.clear()
@@ -288,6 +298,22 @@ export class SceneRenderer {
       case 'foeHit':
         if (phase.face > 0) mood.red = fading(900) * (0.75 + phase.face * 0.35)
         break
+      case 'spellHit':
+        mood.violet = 0.8 * fading(1100)
+        break
+      case 'curseStrike':
+        mood.violet = 0.7 * fading(DURATION.curseStrike)
+        break
+      case 'curseBite':
+        mood.violet = 1.1 * fading(DURATION.curseBite)
+        mood.red = 0.7 * fading(900)
+        break
+      case 'batFlight':
+        mood.red = 0.35 * smooth(elapsed / DURATION.batMorph)
+        break
+      case 'batLand':
+        mood.red = 0.35 * fading(700)
+        break
       case 'dodgeResult':
         if (phase.outcome !== 'dodged') mood.red = 0.45
         break
@@ -323,7 +349,7 @@ export class SceneRenderer {
 
   private collect(state: GameState, elapsed: number, time: number, flame: number): VisibleTile[] {
     const { phase, tiles } = state
-    const { from, to } = journeyOf(state)
+    const { from, to } = journeyOf(state, elapsed)
     const other = otherPlayer(state)
     const shining = givesLight(other)
     const awake = portalsAwake(tiles)
@@ -332,7 +358,7 @@ export class SceneRenderer {
     const before = inSight(tiles, from, glows)
     const after = sameCell(from, to) ? before : inSight(tiles, to, glows)
     const progress =
-      phase.name === 'walk' ? walkProgress(phase.placed, elapsed) : phase.name === 'crawl' ? crawlProgress(elapsed) : smooth(elapsed / DURATION.retreatStep)
+      phase.name === 'walk' ? walkProgress(phase, elapsed) : phase.name === 'crawl' ? crawlProgress(elapsed) : phase.name === 'batFlight' ? clamp01((flown(phase, elapsed) % 1) * 2) : smooth(elapsed / DURATION.retreatStep)
 
     const own: Light[] = flame > 0.01 ? [this.candle(state, elapsed, time, flame)] : []
     return [...new Set([...before, ...after])].slice(0, DATA.maxTiles).map((key) => {
@@ -410,7 +436,7 @@ export class SceneRenderer {
       if (tile.chest || (tile.healing && !isStart(tile))) shades.push({ x: tile.x, y: tile.y, r: 0.19 })
       if (sameCell(other.cell, tile)) shades.push({ x: this.camera.companion.x, y: this.camera.companion.y, r: 0.13 })
       let reveal = 1
-      if (fresh) reveal = this.camera.passed ? 1 : 0
+      if (fresh || (phase.name === 'walk' && phase.breach && !before.has(key))) reveal = this.camera.passed ? 1 : 0
       else if (!before.has(key)) reveal = progress
       return { tile, geometry, lights, ambient, reveal, veils, shades, awake: awake && tile.portal !== null, magic: enchanted ? magic.level : 0 }
     })
@@ -437,11 +463,11 @@ export class SceneRenderer {
     }
   }
 
-  private halos(tiles: readonly VisibleTile[], state: GameState, time: number, flame: number): Halo[] {
+  private halos(tiles: readonly VisibleTile[], state: GameState, elapsed: number, time: number, flame: number): Halo[] {
     const { eye, rays, view, front } = this
     const out: Halo[] = []
     // Własna świeca jest tuż przy oku, więc jej poświata to stałe miejsce na ekranie.
-    if (flame > 0.01 && !currentPlayer(state).downed && !isIntro(state.phase)) {
+    if (flame > 0.01 && !currentPlayer(state).downed && !isIntro(state.phase) && !isWinged(state.phase, elapsed)) {
       const { x, y } = this.candleSpot()
       out.push({ x, y: y - 41 * (front.height / HAND_UNITS), radius: front.height * 0.42, power: (0.34 + wave(time * 6, 1) * 0.1) * flame })
     }
@@ -461,6 +487,11 @@ export class SceneRenderer {
         if (portal && awake && rays.isFacing(portal)) {
           glow((portal.ax + portal.bx) / 2 + portal.nx * 0.1, (portal.ay + portal.by) / 2 + portal.ny * 0.1, 0.25, 0.46, -0.42 - wave(time * 3, portal.seed) * 0.16)
         }
+      }
+      // Kamienie na szatach Szamanki żarzą się nawet wtedy, gdy jej świeca zgasła.
+      if (other.hero === 'szamanka' && sameCell(other.cell, tile) && state.phase.name !== 'title') {
+        const { x, y } = this.camera.companion
+        glow(x, y, other.downed ? 0.05 : 0.13, 0.2, 0.2)
       }
       if (givesLight(other) && sameCell(other.cell, tile)) {
         const { x, y, h } = candleOf(this.camera.companion)
@@ -508,7 +539,7 @@ export class SceneRenderer {
     }
 
     const { phase } = state
-    const { from: here, to } = journeyOf(state)
+    const { from: here, to } = journeyOf(state, elapsed)
     const other = otherPlayer(state)
 
     for (const visible of tiles) {
@@ -547,11 +578,59 @@ export class SceneRenderer {
         add(visible, x, y, 0, FIGURE_UNIT, ({ light }) => drawFigure(view, eye, { x, y, facing: yaw, unit: FIGURE_UNIT }, figure, time, { light, visible: this.seen }), { glow })
       }
     }
+    if (!isIntro(phase)) for (const dir of breachesOf(state)) this.addBreach(state, queue, tiles, dir, elapsed, time)
     if ((phase.name === 'explore' && state.movesLeft > 0) || canCrawl(state)) this.addWay(state, queue, time)
     if (!isCombat(phase) && !isIntro(phase)) this.addVisions(add, tiles, time)
 
     queue.sort((a, b) => b.z - a.z)
     for (const object of queue) object.draw()
+  }
+
+  /**
+   * Wyrwa w murze, przez którą przeniknie Czarna dama. Rozwiera się, gdy do niej podchodzi, a bez
+   * ruchów i w walce zostają z niej same pęknięcia.
+   */
+  private addBreach(state: GameState, queue: Queue, tiles: readonly VisibleTile[], dir: Dir, elapsed: number, time: number): void {
+    const { eye, rays, view } = this
+    const { phase } = state
+    const { cell } = currentPlayer(state)
+    const visible = tiles.find(({ tile }) => sameCell(tile, cell))
+    if (!visible) return
+    const { tile } = visible
+    const into = vectorOf(dir)
+    const along = { x: -into.y, y: into.x }
+    // W korytarzu obok środka ściany może wisieć pochodnia.
+    const aside = tile.kind === 'corridor' && tile.lit && !tile.exits[dir] ? -0.04 : 0
+    const far = wallAt(state.tiles, tile, dir) - 0.004
+    const middle = { x: tile.x + into.x * far + along.x * aside, y: tile.y + into.y * far + along.y * aside }
+    if ((middle.x - eye.x) * into.x + (middle.y - eye.y) * into.y < 0.02) return
+    const crossing = phase.name === 'walk'
+    if (crossing && phase.dir !== dir && phase.breach) return
+    const closed = isCombat(phase) || (phase.name === 'explore' && state.movesLeft === 0)
+    const near = distance(eye, middle)
+    const open = closed ? 0.1 : crossing && phase.breach ? 1.02 + smooth(elapsed / 400) * 0.2 : mix(0.66, 1.02, smooth((0.7 - near) / 0.4)) + Math.sin(time * 2.3 + dir) * 0.025
+    const light = clamp01(Math.max(0.16, rays.glowAt(visible, middle.x - into.x * 0.05, middle.y - into.y * 0.05, 0.2) * 1.5))
+    const seed = Math.floor(hash2(tile.x * 31 + dir, tile.y * 57 + 3) * 1000)
+    const beyond = tileAt(state.tiles, neighbour(cell, dir))!
+    queue.push({
+      // Zakrywa kamienie zawału i łańcuchy na ścianie, ale nie to, co leży przed nią.
+      z: Math.max(0.03, rays.depthOf(middle.x, middle.y) - (tile.exits[dir] ? 0.09 : 0.02)),
+      draw: () => drawBreach(view, eye, { middle, into, along, open, light, warm: beyond.lit, seed }, time, (x, y, z) => view.isOpen(x, y, z - 0.012)),
+    })
+    if (closed) return
+    this.addMotes(
+      queue,
+      middle,
+      9,
+      0.4,
+      time,
+      (i, luck, age) => {
+        const side = (luck - 0.5) * 0.24
+        const ahead = 0.015 + hash2(i, 97) * 0.05
+        return [middle.x - into.x * ahead + along.x * side, middle.y - into.y * ahead + along.y * side, (0.3 + hash2(i, 98) * 0.05) * (1 - age * age)]
+      },
+      DUST_MOTES,
+    )
   }
 
   /** Strzałka na podłodze przed przejściem, na które patrzy gracz. */
@@ -671,7 +750,7 @@ export class SceneRenderer {
     const { view, front, night, eye } = this
     const fx = Math.sin(this.camera.front)
     const fy = -Math.cos(this.camera.front)
-    const { unit, middle } = MONSTERS[foe.kind]
+    const { unit, middle, crown, flesh } = MONSTERS[foe.kind]
     const stance = foeStance(foe.kind, active ? phase : { name: 'explore' }, elapsed, time, foe.hp, damage)
     const ahead = active ? stance.ahead : 0
     const x = visible.tile.x + fx * ahead - fy * stance.side
@@ -688,7 +767,13 @@ export class SceneRenderer {
           const light = active ? Math.max(o.light!, 1 - night * 0.52) : o.light!
           const { lift, turn, stretch, solid, hurt } = stance
           const facing = active ? this.camera.front + Math.PI : bearingTo({ x, y }, eye)
+          const top = crown * o.scale * stretch[1]
+          const stars = (behind: boolean) => {
+            if (active && stance.dizzy > 0) drawDizzyStars(view, o.x - Math.sin(turn) * top, o.y - Math.cos(turn) * top, 15 * o.scale, 1.7 * o.scale, time, stance.dizzy, behind)
+          }
+          stars(true)
           drawMonster(view, eye, { x, y, h: lift, facing, turn, stretch }, foe.kind, { ...stance, time }, { light, solid, hurt, visible: this.seen }, stance.eyesOnly || (!active && light < 0.3))
+          stars(false)
         },
         { glow: active ? 0.4 : 0 },
       )
@@ -708,7 +793,7 @@ export class SceneRenderer {
             count: 26 + strong * 14,
             reach: front.height * (0.24 + strong * 0.035),
             fall: front.height * 0.42,
-            colors: foe.kind === 'rat' ? BLOOD : SPLINTERS,
+            colors: flesh ? BLOOD : SPLINTERS,
             size: o.scale * (1.2 + strong * 0.22),
           })
           if (elapsed < 170) drawSparkle(view, o.x, o.y - 6 * o.scale, o.scale * (3 + strong * 1.2) * (1 - elapsed / 190))
@@ -958,18 +1043,29 @@ export class SceneRenderer {
     if (gale > 0) drawGale(front, time, gale, scale)
     const player = currentPlayer(state)
     const outfit = outfitOf(player.hero, PLAYER_LOOKS[state.current])
-    if (!player.downed && !isIntro(phase)) this.drawHands(state, outfit, elapsed, dt, time, flame, scale)
+    if (!player.downed && !isIntro(phase) && !isWinged(phase, elapsed)) this.drawHands(state, outfit, elapsed, dt, time, flame, scale)
     else {
       this.guard = null
       this.blade = null
       if (phase.name === 'crawl') this.drawCrawlingHands(outfit, elapsed, scale, currentTile(state).lit ? 0.8 : 0.5)
       if (phase.name === 'heal') this.drawSippingHand(state, outfit, elapsed, scale, 0.8)
     }
+    if (phase.name === 'batFlight' || phase.name === 'batLand') this.drawFlight(state, elapsed, time, scale)
+    if (phase.name === 'ritualCast') drawSpellCast(front, phase.spell, elapsed, DURATION.spellCast, this.targetOf(state, phase.spell), scale, isGhost(player))
+    if (phase.name === 'curseStrike' || phase.name === 'curseBite') drawSpellHit(front, 'death', elapsed, { x: front.width / 2, y: front.height * 0.53 }, scale, 2.5)
+    if (phase.name === 'batLand') drawHearts(front, (elapsed - 500) / (DURATION.batLand - 500))
     if (phase.name === 'heal') drawHearts(front, (elapsed - SIP.mouth + 200) / (DURATION.heal - SIP.mouth + 200))
     const phantom = phantomStance(phase, elapsed, this.scareSide)
     if (phantom) {
       const scare = 'scare' in phase ? phase.scare : 'by' in phase && isScare(phase.by) ? phase.by : null
       if (scare) drawPhantom(front, scare, phantom, time)
+    }
+    if (phase.name === 'spellCast' || phase.name === 'spellHit') {
+      const { cell } = player
+      const { kind } = currentTile(state).monster!
+      const chest = this.screenOf(cell.x + Math.sin(this.camera.front) * FOE_AHEAD, cell.y - Math.cos(this.camera.front) * FOE_AHEAD, MONSTERS[kind].middle)
+      if (phase.name === 'spellCast') drawSpellCast(front, phase.spell, elapsed, DURATION.spellCast, phase.spell === 'healing' ? this.targetOf(state, phase.spell) : chest, scale, isGhost(player))
+      else drawSpellHit(front, phase.spell, elapsed, chest, scale)
     }
     if (phase.name === 'foeHit' && phase.face > 0) {
       drawClaws(front, elapsed, phase.face, scale)
@@ -981,6 +1077,38 @@ export class SceneRenderer {
         size: scale * 2,
       })
     }
+  }
+
+  /** Dokąd leci znak rzucony na gracza: ozdrowienie w samego rzucającego, a czar śmierci w stronę drugiego gracza, choćby za mur. */
+  private targetOf(state: GameState, spell: SpellKind): { x: number; y: number } {
+    const { width, height } = this.front
+    if (spell === 'healing') return { x: width / 2, y: height * 1.02 }
+    const other = otherPlayer(state)
+    const spot = sameCell(other.cell, currentPlayer(state).cell) ? this.camera.companion : other.cell
+    const angle = turnBetween(this.camera.yaw, bearingTo(this.camera, spot))
+    // Poza ekranem znak wylatuje tą krawędzią, za którą jest ofiara.
+    return { x: width / 2 + Math.tan(Math.max(-1.25, Math.min(1.25, angle))) * height * FOCAL, y: height * 0.42 }
+  }
+
+  /** Gracz w postaci nietoperza: wzbija się z kłębu dymu, prowadzi przez korytarze i znika w drugim. */
+  private drawFlight(state: GameState, elapsed: number, time: number, scale: number): void {
+    const { front, camera } = this
+    const { phase } = state
+    const { width, height } = front
+    const landing = phase.name === 'batLand'
+    const rise = landing ? 1 : smooth((elapsed - 260) / (DURATION.batMorph - 200))
+    const dive = landing ? smooth(elapsed / 420) : 0
+    if (phase.name === 'batFlight') {
+      const flying = smooth((elapsed - DURATION.batMorph + 150) / 300)
+      if (flying > 0) drawRush(front, time, flying, scale)
+    }
+    if (rise > 0 && dive < 1) {
+      const flap = Math.sin(time * 24)
+      const x = width * 0.5 + (camera.bank * 62 + Math.sin(time * 3.1) * 4) * scale
+      const y = mix(mix(height * 1.12, height * 0.5, rise), height * 0.86, dive) - flap * 2.4 * scale
+      drawBat(front, x, y, scale * mix(mix(2.6, 1.05, rise), 3.6, dive), PLAYER_LOOKS[state.current], { flap, bank: camera.bank * 0.8 }, 1)
+    }
+    drawMorph(front, width / 2, height * (landing ? 0.8 : 0.92), (elapsed - (landing ? 260 : 60)) / 950, scale)
   }
 
   private drawHands(state: GameState, outfit: Outfit, elapsed: number, dt: number, time: number, flame: number, scale: number): void {
@@ -1013,6 +1141,8 @@ export class SceneRenderer {
     let side = camera.stride * 0.6 + bow * 13
     if (phase.name === 'turnIntro') drop += (1 - smooth((elapsed - 500) / 700)) * 50
     if (phase.name === 'retreat') drop += 12
+    if (phase.name === 'batFlight') drop += smooth(elapsed / WINGS.grown) * 60
+    if (phase.name === 'batLand') drop += (1 - smooth((elapsed - WINGS.gone) / 500)) * 60
     if (phase.name === 'playerStrike') side += smooth(elapsed / DURATION.playerStrike) * 9
     if (phase.name === 'playerHit') side += (1 - smooth(elapsed / 420)) * 9
     if (phase.name === 'scareHit' || (phase.name === 'foeHit' && phase.face > 0)) {
@@ -1150,7 +1280,7 @@ export class SceneRenderer {
     this.blade ??= { x: -reach, y: -80, turn: 0 }
     follow(this.blade, target, dt)
     const player = currentPlayer(state)
-    const held = isFencing(player) ? 'sword' : (bestWeapon(player.weapons) ?? 'knife')
+    const held = isFencing(player) ? 'sword' : isGhost(player) ? 'claws' : (bestWeapon(player.weapons) ?? 'knife')
     if (!fighting && this.blade.y < -66) this.blade = null
     else drawBlade(this.front, outfit, held, this.blade, phase, elapsed, scale, light)
   }
@@ -1193,7 +1323,7 @@ export class SceneRenderer {
     const holding = elapsed > grab - 90 && elapsed < stowed
     const grip = elapsed < grab ? smooth((elapsed - grab + 130) / 130) : elapsed < stowed ? 1 : 1 - smooth((elapsed - stowed) / 150)
     const { tiles, width: long } = ITEM_SIZE[item]
-    const full = item === 'key' ? 1.35 : 0.72
+    const full = isWeapon(item) ? 0.72 : 1.35
     const grown = mix((floor.scale * tiles) / long, full * scale, smooth((elapsed - grab) / 380))
     const swing = elapsed > lifted ? mix(-0.35, -1.45, smooth((elapsed - lifted) / 500)) : mix(0, -0.35, smooth((elapsed - grab) / 300))
     drawFreeHand(front, { ...at, scale, seed: 29, light }, outfit, grip, (m) => {
@@ -1261,8 +1391,15 @@ function follow(pose: BladePose, target: BladePose & { quick: boolean }, dt: num
   pose.turn += (target.turn - pose.turn) * rate
 }
 
+/** Kiedy w miejsce rąk wyrastają skrzydła i kiedy po lądowaniu ręce wracają (w ms od początku etapu). */
+const WINGS = { grown: 280, gone: 620 } as const
+
+/** Czy gracz jest teraz nietoperzem i nie ma rąk. */
+const isWinged = (phase: Phase, elapsed: number): boolean => (phase.name === 'batFlight' && elapsed > WINGS.grown) || (phase.name === 'batLand' && elapsed < WINGS.gone)
+
 /** Rozbłysk kręgu albo źródła, gdy gracz z nich korzysta (0–1). */
 function flareOf(phase: Phase, elapsed: number): number {
+  if (phase.name === 'batLand') return Math.sin(clamp01(elapsed / DURATION.batLand) * Math.PI)
   return phase.name === 'relight' || phase.name === 'heal' ? Math.sin(clamp01(elapsed / DURATION[phase.name]) * Math.PI) : 0
 }
 
@@ -1287,7 +1424,9 @@ function flameLevel(state: GameState, elapsed: number, time: number): number {
     // Knot chwyta ogień z krótkim rozbłyskiem.
     return t <= 0 ? 0 : t < 1 ? smooth(t) * 1.35 : 1 + 0.35 * (1 - smooth((t - 1) / 2))
   }
-  return currentPlayer(state).candle ? 1 : 0
+  // Czerwona energia nietoperza rozświetla drogę także temu, komu zgasła świeca.
+  const own = currentPlayer(state).candle ? 1 : 0
+  return phase.name === 'batFlight' ? Math.max(own, 0.8 * smooth(elapsed / DURATION.batMorph)) : own
 }
 
 /** Siła wiatru na ekranie: pełna przy podmuchu, a w wietrznej komnacie lekki przeciąg. */

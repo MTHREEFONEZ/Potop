@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { DODGE_KEYS } from './game/config.ts'
-import { canCrawl, currentPlayer, HEROES, isCombat, isIntro } from './game/reducer.ts'
+import { canCrawl, currentPlayer, HEROES, isCombat, isIntro, readySpells } from './game/reducer.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
@@ -8,6 +8,8 @@ import { DEFAULT_ZOOM, ZOOM_LEVELS } from './render/plan.ts'
 import { HeroChoice } from './ui/HeroChoice.tsx'
 import { isKey, turnOf, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
+import { SpellChoice } from './ui/SpellChoice.tsx'
+import { SpellScroll } from './ui/SpellScroll.tsx'
 import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
 import { Banner, DamageNumber, ScareWarning, TitleScreen, Unsupported } from './ui/Overlays.tsx'
 import { PausedContext } from './ui/paused.ts'
@@ -43,12 +45,19 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null)
   const { phase, phaseId } = state
 
-  // Podświetlenie broni dotyczy tylko bieżącej zamiany; nowa zaczyna od lewej.
+  // Podświetlenie broni albo zaklęcia dotyczy tylko bieżącego wyboru; nowy zaczyna od lewej.
   const focused = focusedCard.phaseId === phaseId ? focusedCard.index : 0
   const focusCard = (index: number) => setFocusedCard({ phaseId, index })
   const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
   const mapVisible = mapOpen && phase.name === 'explore'
-  const windowOpen = mapVisible || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
+  const spell = phase.name === 'stunned' || phase.name === 'ritual' ? phase.spell : null
+  const drawing = spell !== null
+  const ready = readySpells(state)
+  const aimed = ready[focused] ?? -1
+  // Jednego zaklęcia nie ma z czego wybierać: wystarczy panel walki.
+  const choosing = phase.name === 'stunned' && !drawing && ready.length > 1
+  const castAimed = () => dispatch({ type: 'useItem', slot: aimed })
+  const windowOpen = mapVisible || drawing || choosing || phase.name === 'heroes' || phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'
   const pause = () => {
     pausedAt.current = performance.now()
     setPaused(true)
@@ -81,7 +90,7 @@ export default function App() {
       return
     }
     // W tych oknach Esc rezygnuje z wyboru.
-    if (event.key === 'Escape' && phase.name !== 'heroes' && phase.name !== 'portal' && phase.name !== 'swap') {
+    if (event.key === 'Escape' && phase.name !== 'heroes' && phase.name !== 'portal' && phase.name !== 'swap' && !drawing) {
       pause()
       return
     }
@@ -94,8 +103,8 @@ export default function App() {
         if (isConfirm(event)) start()
         break
       case 'heroes':
-        if (left || right) dispatch({ type: 'aimHero', hero: HEROES[right ? 1 : 0] })
-        else if (event.key === '1' || event.key === '2') dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
+        if (left || right) dispatch({ type: 'aimHero', hero: HEROES[(HEROES.indexOf(phase.choice) + (right ? 1 : HEROES.length - 1)) % HEROES.length] })
+        else if (/^[1-3]$/.test(event.key)) dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
         else if (isConfirm(event)) pickHero()
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
@@ -104,6 +113,7 @@ export default function App() {
         else if (isKey(event, 'F')) dispatch({ type: 'castLight' })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (isKey(event, 'M')) setMapOpen(true)
+        else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
         break
       case 'choose':
         if (left || right) dispatch({ type: 'rotate', step: right ? 1 : -1 })
@@ -133,6 +143,16 @@ export default function App() {
       }
       case 'playerRoll':
         if (isConfirm(event)) dispatch({ type: 'roll' })
+        break
+      case 'stunned':
+        if (choosing && (left || right)) focusCard((focused + (right ? 1 : ready.length - 1)) % ready.length)
+        else if (isKey(event, 'E') || (choosing && isConfirm(event))) castAimed()
+        else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
+        else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
+        else if (event.key === 'Escape') dispatch({ type: 'cancel' })
+        break
+      case 'ritual':
+        if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
       case 'downed':
       case 'rest':
@@ -178,7 +198,17 @@ export default function App() {
         <Banner state={state} />
         <DamageNumber state={state} />
         {phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
-        {isCombat(phase) && <CombatPanel state={state} onRoll={() => dispatch({ type: 'roll' })} />}
+        {isCombat(phase) && <CombatPanel state={state} aimed={aimed} onRoll={() => dispatch({ type: 'roll' })} onCast={castAimed} />}
+        {choosing && (
+          <SpellChoice
+            items={currentPlayer(state).items}
+            slots={ready}
+            aimed={aimed}
+            onAim={focusCard}
+            onPick={(slot) => dispatch({ type: 'useItem', slot })}
+          />
+        )}
+        {spell && <SpellScroll spell={spell} onDraw={(stroke) => dispatch({ type: 'drawSpell', stroke })} />}
         {phase.name === 'choose' && (
           <TileChoice
             state={state}

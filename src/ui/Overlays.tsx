@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CURSE, SPELLS } from '../game/config.ts'
 import { currentPlayer, currentTile, damageOf } from '../game/reducer.ts'
 import type { GameState, Phase } from '../game/types.ts'
 import { FOCAL, type Camera } from '../render/camera.ts'
@@ -17,6 +18,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['Z X C V B', 'uniki: wciśnij podświetlone, czasem kilka naraz'],
   ['E', 'podnieś, zamień broń, otwórz skrzynię, zapal świecę, uzdrów się'],
   ['F', 'magia światła (tylko Szamanka, raz na turę)'],
+  ['1–4', 'zaklęcie z plecaka, w walce albo poza nią; znak rysujesz myszą'],
   ['T', 'oddaj turę drugiemu graczowi'],
   ['M, + / −', 'mapa lochu; przybliżanie i oddalanie małej mapy'],
   ['Esc', 'pauza i opcje: szybkość obracania kamery'],
@@ -72,6 +74,12 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
       return { text: phase.seen ? '-1 ŻYCIE!' : 'ZA PÓŹNO! -1', color: HEX.rose }
     case 'scareGone':
       return { text: 'UNIK!', color: HEX.greenLight }
+    case 'curseStrike':
+      return { text: `GRACZ ${phase.victim + 1}: ${state.players[phase.victim].downed ? 'PADA!' : `-${CURSE.strike}!`}`, color: PLAYER_LOOKS[phase.victim].hex }
+    case 'curseBite':
+      return { text: `UDRĘKA! -${CURSE.bite}`, color: HEX.pink }
+    case 'batLand':
+      return { text: 'OZDROWIENIE!', color: HEX.greenLight }
     case 'gust':
       return { text: 'PODMUCH WIATRU!', color: HEX.pale }
     case 'foeDead':
@@ -99,9 +107,9 @@ export function Banner({ state }: { state: GameState }) {
 /** Liczba, która wyskakuje przy ciosie: ile życia stracił potwór albo gracz. */
 export function DamageNumber({ state }: { state: GameState }) {
   const { phase, phaseId } = state
-  if (phase.name !== 'playerHit' && phase.name !== 'foeHit') return null
+  if (phase.name !== 'playerHit' && phase.name !== 'foeHit' && phase.name !== 'spellHit') return null
   const own = phase.name === 'foeHit'
-  const damage = phase.name === 'foeHit' ? phase.face : damageOf(currentPlayer(state), phase)
+  const damage = phase.name === 'foeHit' ? phase.face : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : damageOf(currentPlayer(state), phase)
   const missed = damage === 0
   return (
     <div key={phaseId} className={own && !missed ? 'damage damage--own' : 'damage'} data-testid="obrazenia" aria-hidden="true">

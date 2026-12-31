@@ -1,13 +1,13 @@
 import { useCallback, type ReactNode } from 'react'
-import { DODGE_KEYS, FENCER_DIE, MONSTERS } from '../game/config.ts'
-import { bestWeapon, currentPlayer, currentTile, damageOf, fearPenalty, isFencing, isScare, weaponBonus } from '../game/reducer.ts'
-import type { GameState, MonsterKind } from '../game/types.ts'
+import { DODGE_KEYS, MONSTERS, SPELL_ACCURACY, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
+import { bestWeapon, currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isScare, readySpells, weaponBonus } from '../game/reducer.ts'
+import type { GameState, MonsterKind, SpellKind } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { drawDie, drawFrame, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
+import { drawDie, drawFrame, drawItemIcon, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { damageText, MONSTER_TEXT, STRIKE_NAMES } from './text.ts'
+import { damageText, GHOST_STRIKE, ITEM_NAMES, MONSTER_TEXT, spellEffect, STRIKE_NAMES } from './text.ts'
 
 const DIE = 34
 const KEY = 26
@@ -59,12 +59,14 @@ function describeDodge(phase: Extract<GameState['phase'], { name: 'dodge' | 'dod
   }
 }
 
-function describe(state: GameState, kind: MonsterKind): View {
+function describe(state: GameState, kind: MonsterKind, aimed: number): View {
   const { phase } = state
   const foe = MONSTER_TEXT[kind]
   const player = currentPlayer(state)
   const bonus = weaponBonus(player)
   const fencing = isFencing(player)
+  const ghost = isGhost(player)
+  const paired = extraDieOf(player) !== null
   // Pełny strach osłabia każdy rzut.
   const penalty = fearPenalty(player)
   const extras = [bonus > 0 && `+${bonus} z broni`, penalty > 0 && `−${penalty} ze strachu`].filter(Boolean).join(', ')
@@ -83,26 +85,61 @@ function describe(state: GameState, kind: MonsterKind): View {
         title: 'Twój atak',
         detail: (
           <>
-            <kbd>Spacja</kbd> rzuć {fencing ? 'kośćmi' : 'kością'}
+            <kbd>Spacja</kbd> rzuć {paired ? 'kośćmi' : 'kością'}
             {extras && ` (${extras})`}
           </>
         ),
         tone: 'plain',
       }
     case 'playerRolling':
-      return { symbol: <Die owner="player" face={phase.face} rolling />, title: fencing ? 'Rzucasz kośćmi…' : 'Rzucasz kością…', detail: promise, tone: 'plain' }
+      return { symbol: <Die owner="player" face={phase.face} rolling />, title: paired ? 'Rzucasz kośćmi…' : 'Rzucasz kością…', detail: promise, tone: 'plain' }
     case 'playerStrike':
-      return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : STRIKE_NAMES[bestWeapon(player.weapons) ?? 'knife'], detail: promise, tone: 'plain' }
+      return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : ghost ? GHOST_STRIKE : STRIKE_NAMES[bestWeapon(player.weapons) ?? 'knife'], detail: promise, tone: 'plain' }
     case 'playerHit': {
       const { face, extra } = phase
       const damage = damageOf(player, phase)
-      const dice = extra === null ? `Kostka ${face}` : `Kostki ${face} + ${extra}`
+      const dice = extra === null ? `Kostka ${face}` : `Kostki ${face} + ${extra || 'pudło'}`
+      const stunned = damage > 0 && readySpells(state).length > 0
       const sum = extras ? `${dice}${penalty > 0 ? ` − strach ${penalty}` : ''}${bonus > 0 ? ` + broń ${bonus}` : ''}. ` : ''
       return {
         symbol: <Die owner="player" face={phase.face} />,
         title: damage > 0 ? `Zadajesz ${damageText(damage)}!` : 'Pudło ze strachu!',
-        detail: sum + (currentTile(state).monster?.hp === 0 ? foe.dead : `Teraz kolej ${foe.of}.`),
+        detail: sum + (currentTile(state).monster?.hp === 0 ? foe.dead : stunned ? 'Cios ogłusza potwora!' : `Teraz kolej ${foe.of}.`),
         tone: damage > 0 ? 'good' : 'bad',
+      }
+    }
+    case 'stunned': {
+      const spell = phase.spell ?? (player.items[aimed] as SpellKind)
+      const symbol = <SpellIcon spell={spell} />
+      if (phase.spell && phase.lifted) {
+        return { symbol, title: 'Ręka oderwana!', detail: 'Rysuj bez przerwy aż do K. Zacznij od nowa od S!', tone: 'bad' }
+      }
+      if (phase.spell && phase.score !== null) {
+        return { symbol, title: `Za mało: ${Math.floor(phase.score * 100)}%`, detail: `Znak musi się zgadzać w ${SPELL_ACCURACY * 100}%. Spróbuj jeszcze raz!`, tone: 'bad' }
+      }
+      if (phase.spell) return { symbol, title: 'Narysuj znak!', detail: 'Jednym ruchem od S do K, nie puszczając przycisku myszy.', tone: 'plain' }
+      return {
+        symbol,
+        title: 'Potwór jest ogłuszony!',
+        detail: (
+          <>
+            <kbd>E</kbd> {ITEM_NAMES[spell].take} ({spellEffect(spell)})
+            <br />
+            <kbd>T</kbd> nie rzucaj
+          </>
+        ),
+        tone: 'good',
+      }
+    }
+    case 'spellCast':
+      return { symbol: <SpellIcon spell={phase.spell} />, title: phase.spell === 'healing' ? 'Zmieniasz się!' : 'Znak płonie!', detail: phase.spell === 'healing' ? 'Znak wnika w ciebie, a ramiona porastają błoną.' : ghost ? 'Znak odlatuje, a zwój zostaje u ciebie.' : 'Pergamin obraca się w popiół.', tone: 'good' }
+    case 'spellHit': {
+      const more = ghost && readySpells(state).length > 0
+      return {
+        symbol: <SpellIcon spell={phase.spell} />,
+        title: `Zadajesz ${damageText(SPELLS[phase.spell].damage)}!`,
+        detail: `${ITEM_NAMES[phase.spell].name}. ${currentTile(state).monster?.hp === 0 ? foe.dead : more ? `Na następny zwój masz o ${SPELL_TIME_BONUS / 1000} s więcej!` : `Teraz kolej ${foe.of}.`}`,
+        tone: 'good',
       }
     }
     case 'foeRolling':
@@ -120,35 +157,41 @@ function describe(state: GameState, kind: MonsterKind): View {
 
 interface Props {
   state: GameState
+  /** Miejsce w plecaku z zaklęciem, które rzuci klawisz E. */
+  aimed: number
   onRoll: () => void
+  /** Gracz sięga po zaklęcie, gdy potwór jest ogłuszony. */
+  onCast: () => void
 }
 
 /**
  * Panel walki. Nagłówek, treść i pasek czasu mają stałe miejsce i wymiary, więc
  * między unikami, rzutami i wynikami nic w nim nie skacze.
  */
-export function CombatPanel({ state, onRoll }: Props) {
+export function CombatPanel({ state, aimed, onRoll, onCast }: Props) {
   const { phase, phaseId } = state
   // Podczas uników przed zjawą na płytce nie ma potwora.
   const { monster } = currentTile(state)
   const dodging = phase.name === 'dodge' || phase.name === 'dodgeResult'
   const haunted = dodging && isScare(phase.by)
   const kind = monster?.kind ?? 'rat'
-  const view = dodging ? describeDodge(phase) : describe(state, kind)
+  const view = dodging ? describeDodge(phase) : describe(state, kind, aimed)
   const waiting = phase.name === 'playerRoll'
-  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : 0
+  const click = waiting ? onRoll : phase.name === 'stunned' && !phase.spell ? onCast : undefined
+  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : 0
   // Miejsce na drugą kostkę czeka przez całą walkę, więc tekst nigdy się nie przesuwa.
-  const fencing = !haunted && isFencing(currentPlayer(state))
+  const player = currentPlayer(state)
+  const extraDie = haunted ? null : extraDieOf(player)
   const rolled = phase.name === 'playerRolling' || phase.name === 'playerStrike' || phase.name === 'playerHit' ? phase.extra : null
 
   return (
     <div
       role="dialog"
       aria-labelledby="walka-tytul"
-      className={waiting ? 'window window--combat window--click' : 'window window--combat'}
+      className={click ? 'window window--combat window--click' : 'window window--combat'}
       data-testid="panel-walki"
       data-foe={haunted ? phase.by : kind}
-      onClick={waiting ? onRoll : undefined}
+      onClick={click}
     >
       <PixelCanvas width={212} height={64} draw={panelFrame} className="window__frame" />
       <header className="window__header" data-testid="walka-naglowek">
@@ -161,7 +204,7 @@ export function CombatPanel({ state, onRoll }: Props) {
           </div>
         )}
       </header>
-      <div className="window__body combat" data-fencing={fencing && !view.keys} data-keys={Boolean(view.keys)}>
+      <div className="window__body combat" data-fencing={extraDie !== null && !view.keys} data-keys={Boolean(view.keys)}>
         {!view.keys && <div className="combat__symbol">{view.symbol}</div>}
         <div className="combat__text" data-tone={view.tone} aria-live="assertive">
           <strong data-testid="walka-wynik">{view.title}</strong>
@@ -174,20 +217,27 @@ export function CombatPanel({ state, onRoll }: Props) {
             ))}
           </div>
         )}
-        {fencing && !view.keys && (
+        {extraDie && !view.keys && (
           <div className="combat__extra" data-testid="druga-kostka" data-face={rolled}>
-            {(rolled !== null || waiting) && <SmallDie face={rolled ?? FENCER_DIE.length} rolling={phase.name === 'playerRolling'} />}
+            {(rolled !== null || waiting) && <SmallDie faces={extraDie} ghostly={isGhost(player)} face={rolled ?? Math.max(...extraDie)} rolling={phase.name === 'playerRolling'} />}
           </div>
         )}
       </div>
       <footer className="window__footer timer" data-testid="walka-stopka">
-        {phase.name === 'dodge' && (
+        {(phase.name === 'dodge' || phase.name === 'stunned') && (
           <div key={phaseId} className="timer__bar" style={{ animationDuration: `${phase.ms}ms` }} />
         )}
       </footer>
     </div>
   )
 }
+
+const SPELL_PAINT: Record<SpellKind, (buffer: PixelBuffer) => void> = {
+  pain: drawItemIcon('pain'),
+  death: drawItemIcon('death'),
+  healing: drawItemIcon('healing'),
+}
+const SpellIcon = ({ spell }: { spell: SpellKind }) => <PixelCanvas width={DIE} height={DIE} draw={SPELL_PAINT[spell]} label={ITEM_NAMES[spell].name} />
 
 const KEY_COLORS: Record<KeyState, Color> = { idle: C.greyDark, wanted: C.yellow, held: C.greenLight, failed: C.red }
 
@@ -207,15 +257,15 @@ function tumble(faces: readonly number[], face: number, time: number, seed: numb
   return [t >= 1 ? face : faces[Math.floor(hash2(step, seed) * faces.length)], (1 - t) ** 2 * 11]
 }
 
-function SmallDie({ face, rolling }: { face: number; rolling: boolean }) {
+function SmallDie({ faces, ghostly, face, rolling }: { faces: readonly number[]; ghostly: boolean; face: number; rolling: boolean }) {
   const paint = useCallback(
     (buffer: PixelBuffer, time: number) => {
-      const [shown, spin] = rolling ? tumble(FENCER_DIE, face, time, 9) : [face, 0]
-      drawSmallDie(buffer, shown, -spin)
+      const [shown, spin] = rolling ? tumble(faces, face, time, 9) : [face, 0]
+      drawSmallDie(buffer, shown, -spin, ghostly)
     },
-    [face, rolling],
+    [faces, ghostly, face, rolling],
   )
-  return <PixelCanvas width={SMALL_DIE[0]} height={SMALL_DIE[1]} draw={paint} fps={rolling ? 30 : 0} label={rolling ? undefined : `Druga kostka: ${face}`} />
+  return <PixelCanvas width={SMALL_DIE[0]} height={SMALL_DIE[1]} draw={paint} fps={rolling ? 30 : 0} label={rolling ? undefined : `Druga kostka: ${face || 'pudło'}`} />
 }
 
 function Die({ owner, face, rolling = false }: { owner: DieOwner; face: number; rolling?: boolean }) {

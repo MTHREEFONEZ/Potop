@@ -1,4 +1,4 @@
-import { dim, pack, type Color } from './palette.ts'
+import { dim, pack, sheer, type Color } from './palette.ts'
 import { hash2, type Surface } from './spray.ts'
 
 // Modele 3D z kilkuset ścianek, malowane wprost na siatce pikseli gry. Wyglądają jak
@@ -125,6 +125,8 @@ export interface RenderOptions {
   light?: number
   /** 0–1: jaka część ziaren jest w ogóle rysowana (rozsypywanie się w pył). */
   solid?: number
+  /** 0–1: jak mocno model kryje to, co jest za nim (duchy prześwitują). */
+  sheerness?: number
   hurt?: boolean
   /** Skąd pada światło: w prawo, w górę i od widza. */
   sun?: Vec
@@ -159,6 +161,9 @@ export class Model {
   /** Po `FACE` liczb na ściankę: cztery rogi (trójkąt powtarza ostatni), materiał i część (ujemna – widać ją z obu stron). */
   private readonly faces: number[] = []
   private readonly dyes: Dye[] = []
+  private readonly shines: { at: Vec; radius: number; color: Color }[] = []
+  /** Czy model jest na tyle duży, że drobiazgi będą czytelne; inaczej zlałyby się w szum. */
+  detailed = true
   private frame: Frame = WHOLE
   private part = 0
   private joined = false
@@ -186,7 +191,9 @@ export class Model {
     this.corners.length = 0
     this.faces.length = 0
     this.dyes.length = 0
+    this.shines.length = 0
     this.frame = WHOLE
+    this.detailed = scale > 1
     this.part = 0
     this.boil = Math.floor(time * SKETCH_FPS) % 4
     this.thin = 0.5 / scale
@@ -344,6 +351,11 @@ export class Model {
     for (let i = 1; i + 1 < spots.length; i += 2) this.face(spots[0], spots[i], spots[i + 1], spots[Math.min(i + 2, spots.length - 1)], ink, true)
   }
 
+  /** Poświata z rozproszonych ziaren sprayu wokół czegoś, co świeci samo. */
+  shine(p: Vec, radius: number, color: Color): void {
+    this.shines.push({ at: place(this.frame, p), radius, color })
+  }
+
   // ---------- Malowanie ----------
 
   /** Miejsce na ekranie punktu zapisanego w układzie całego modelu, po ostatnim `paint`. */
@@ -376,7 +388,7 @@ export class Model {
   }
 
   /** Rzuca model na ekran i maluje go na `target`. */
-  paint(target: Surface, lens: Lens, placement: Placement, { light = 1, solid = 1, hurt = false, sun = SUN, fringe, visible }: RenderOptions = {}): void {
+  paint(target: Surface, lens: Lens, placement: Placement, { light = 1, solid = 1, sheerness = 1, hurt = false, sun = SUN, fringe, visible }: RenderOptions = {}): void {
     this.lens = lens
     this.placement = placement
     this.sun = unit(sun)
@@ -425,7 +437,8 @@ export class Model {
     const anchorX = Math.round(base.x)
     const anchorY = Math.round(base.y)
     for (let at = 0; at < faces.length; at += FACE) this.drawFace(at, colors, anchorX, anchorY)
-    this.finish(target, base.scale, level, solid, fringe, visible)
+    this.finish(target, base.scale, level, solid, sheerness, fringe, visible)
+    this.scatter(target, solid, visible)
   }
 
   private drawFace(at: number, colors: readonly Color[], anchorX: number, anchorY: number): void {
@@ -448,6 +461,23 @@ export class Model {
       if (cut.length < 3) continue
       const flatSpots = cut.map(([side, up, z]) => [lens.center + (side * lens.focal) / z, lens.horizon - (up * lens.focal) / z, 1 / z] as const)
       this.fill(flatSpots, Math.abs(part), ink, lit, colors, anchorX, anchorY)
+    }
+  }
+
+  /** Sypie poświaty na gotowy obraz: gęsto przy źródle, a dalej coraz rzadziej. */
+  private scatter(target: Surface, solid: number, visible: RenderOptions['visible']): void {
+    for (const { at, radius, color } of this.shines) {
+      const { x, y, z, scale } = this.spotOf(at)
+      const reach = radius * scale
+      if (z < NEAR || reach < 1.5) continue
+      const ink = sheer(color, 0.3)
+      for (let row = Math.max(target.minY, Math.floor(y - reach)); row <= Math.min(target.maxY - 1, y + reach); row++) {
+        for (let column = Math.max(target.minX, Math.floor(x - reach)); column <= Math.min(target.maxX - 1, x + reach); column++) {
+          const thick = (1 - Math.hypot(column - x, row - y) / reach) * 1.25 * solid
+          if (thick <= 0 || noiseAt(column, row) + 0.5 > thick || this.hides(column, row, z) || (visible && !visible(column, row, z))) continue
+          target.set(column, row, ink)
+        }
+      }
     }
   }
 
@@ -491,7 +521,7 @@ export class Model {
   }
 
   /** Dorysowuje kontur i linie między częściami, a potem przenosi model na obraz. */
-  private finish(target: Surface, scale: number, light: number, solid: number, fringe: RenderOptions['fringe'], visible: RenderOptions['visible']): void {
+  private finish(target: Surface, scale: number, light: number, solid: number, sheerness: number, fringe: RenderOptions['fringe'], visible: RenderOptions['visible']): void {
     const { width, height, left, top, near, shown, parts } = this
     const ink = dim(CONTOUR, Math.max(0.5, light))
     const rims = fringe?.map((color) => dim(color, Math.max(0.3, light)))
@@ -532,7 +562,7 @@ export class Model {
         }
         if (solid < 1 && NOISE[(((y >> 1) & 63) << 6) | ((x >> 1) & 63)] + 0.5 >= solid) continue
         if (visible && !visible(x, y, 1 / depth)) continue
-        target.set(x, y, color)
+        target.set(x, y, sheerness < 1 ? sheer(color, sheerness) : color)
       }
     }
   }

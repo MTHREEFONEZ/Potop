@@ -35,10 +35,12 @@ export interface Card {
 }
 
 export type WeaponKind = 'daggers' | 'sword' | 'axe'
-export type ItemKind = 'key' | WeaponKind
+/** Jednorazowe zaklęcia spisane na pergaminie. */
+export type SpellKind = 'pain' | 'death' | 'healing'
+export type ItemKind = 'key' | SpellKind | WeaponKind
 
-/** Szczur, szkielet klucznik, szkielet z mieczem i topornik. */
-export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman'
+/** Szczur, szkielet klucznik, szkielet z mieczem, topornik, młody bies, licho i wąpierz. */
+export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman' | 'bies' | 'licho' | 'wapierz'
 /** Zjawy totalnego lęku: blada twarz, las rąk i wielka paszcza. */
 export type ScareKind = 'wraith' | 'hands' | 'maw'
 export type Attacker = MonsterKind | ScareKind
@@ -71,7 +73,7 @@ export interface Tile extends Cell {
 export type Tiles = Readonly<Record<string, Tile>>
 
 /** Postacie do wyboru przed grą. */
-export type HeroKind = 'kmicic' | 'szamanka'
+export type HeroKind = 'kmicic' | 'szamanka' | 'dama'
 
 export interface Player {
   hero: HeroKind
@@ -81,7 +83,7 @@ export interface Player {
   /** W którą stronę szedł, gdy tu stanął: za plecami ma wejście, przez które wszedł. */
   heading: Dir
   hp: number
-  /** Plecak: tu trafiają klucze. */
+  /** Plecak: tu trafiają klucze i zaklęcia. */
   items: readonly ItemKind[]
   /** Osobne miejsca na broń (najwyżej WEAPON_SLOTS). */
   weapons: readonly WeaponKind[]
@@ -96,6 +98,8 @@ export interface Player {
   downed: boolean
   /** O ile pól powalony Kmicic może się jeszcze przeczołgać. */
   crawl: number
+  /** Udręka: klątwa, która na początku każdej tury zabiera życie. Zdejmuje ją uzdrowienie albo omdlenie. */
+  cursed: boolean
 }
 
 export type PlayerIndex = 0 | 1
@@ -116,18 +120,39 @@ export type Phase =
   | { name: 'explore' }
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
   | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number }
-  | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean }
+  /** `placed` – na płytkę odkrytą w tym ruchu, `breach` – przez wyrwę w murze, a nie przejściem. */
+  | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean }
   /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów. */
   | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' }
   /** Trzeba przytrzymać naraz wszystkie klawisze z `keys`; `held` to te, które już są wciśnięte. */
   | { name: 'dodge'; by: Attacker; attack: number; total: number; keys: readonly string[]; held: readonly string[]; ms: number }
   | { name: 'dodgeResult'; by: Attacker; attack: number; total: number; keys: readonly string[]; outcome: DodgeOutcome }
   | { name: 'playerRoll' }
-  /** `extra` to druga, czworościenna kostka Kmicica z dwiema szablami. */
+  /** `extra` to druga, czworościenna kostka: Kmicica z dwiema szablami albo Czarnej damy (0 to pudło). */
   | { name: 'playerRolling'; face: number; extra: number | null }
   /** Gracz tnie bronią; obrażenia wchodzą na końcu zamachu. */
   | { name: 'playerStrike'; face: number; extra: number | null }
   | { name: 'playerHit'; face: number; extra: number | null }
+  /**
+   * Trafiony potwór jest ogłuszony, a gracz ma `ms` milisekund, żeby dorzucić zaklęcie. `spell` to
+   * zaklęcie, które właśnie rysuje, `slot` – jego miejsce w plecaku, `score` – pokrycie (0–1)
+   * ostatniej nieudanej próby, a `lifted` mówi, czy przepadła, bo ręka oderwała się przed końcem znaku.
+   */
+  | { name: 'stunned'; ms: number; spell: SpellKind | null; slot: number; score: number | null; lifted: boolean }
+  /** Pergamin spala się, a znak leci w potwora; obrażenia wchodzą na końcu. */
+  | { name: 'spellCast'; spell: SpellKind }
+  | { name: 'spellHit'; spell: SpellKind }
+  /** Zaklęcie rzucane poza walką: gracz rysuje znak bez pośpiechu. Pola jak w `stunned`. */
+  | { name: 'ritual'; spell: SpellKind; slot: number; score: number | null; lifted: boolean }
+  | { name: 'ritualCast'; spell: SpellKind }
+  /** Czar śmierci znalazł ofiarę: stracone życie i udręka są już wpisane. */
+  | { name: 'curseStrike'; victim: PlayerIndex }
+  /** Udręka na początku tury zabiera życie. */
+  | { name: 'curseBite' }
+  /** Gracz jako nietoperz leci do uzdrowienia; `path` to pola po kolei, od tego, na którym stał. */
+  | { name: 'batFlight'; path: readonly Cell[] }
+  /** Nietoperz zmienia się z powrotem w gracza, już zdrowego. */
+  | { name: 'batLand' }
   | { name: 'foeRolling'; face: number }
   /** Potwór rzuca się na gracza. */
   | { name: 'foeStrike'; face: number }
@@ -179,7 +204,16 @@ export type NoticeCode =
   | 'keyNeedsChest'
   | 'pickedKey'
   | 'pickedWeapon'
+  | 'pickedSpell'
+  | 'spellNeedsFoe'
+  | 'noVictim'
+  | 'curseLaid'
+  | 'victimDown'
+  | 'alreadyHealing'
+  | 'cursed'
+  | 'batHealed'
   | 'fencing'
+  | 'noGrip'
   | 'terror'
   | 'scareGone'
   | 'candleLit'
@@ -203,6 +237,8 @@ export interface GameState {
   prowling: boolean
   /** Pole, na którym Szamanka wzbudziła światło w tej turze. Świeci ono i osiem pól wokół. */
   glow: Cell | null
+  /** Miejsca w plecaku ze zwojami, których Czarna dama użyła już w tej walce. */
+  spent: readonly number[]
   phase: Phase
   /** Rośnie przy każdej zmianie etapu – po nim poznajemy spóźnione odliczania. */
   phaseId: number
@@ -231,5 +267,7 @@ export type Action =
   | { type: 'swapWeapon'; slot: number }
   | { type: 'cancel' }
   | { type: 'useItem'; slot: number }
+  /** Gracz skończył rysować znak zaklęcia; punkty są w jednostkach znaku (patrz `spells.ts`). */
+  | { type: 'drawSpell'; stroke: readonly (readonly [number, number])[] }
   | { type: 'endTurn' }
   | { type: 'phaseEnd'; phaseId: number }
