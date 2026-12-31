@@ -165,6 +165,7 @@ export class Model {
   /** Czy model jest na tyle duży, że drobiazgi będą czytelne; inaczej zlałyby się w szum. */
   detailed = true
   private frame: Frame = WHOLE
+  private readonly kept: Frame[] = []
   private part = 0
   private joined = false
   private boil = 0
@@ -193,6 +194,7 @@ export class Model {
     this.dyes.length = 0
     this.shines.length = 0
     this.frame = WHOLE
+    this.kept.length = 0
     this.detailed = scale > 1
     this.part = 0
     this.boil = Math.floor(time * SKETCH_FPS) % 4
@@ -206,6 +208,31 @@ export class Model {
   within(origin: Vec, [pitch, yaw, roll]: Vec, draw: () => void): void {
     const [cp, sp, cy, sy, cr, sr] = [Math.cos(pitch), Math.sin(pitch), Math.cos(yaw), Math.sin(yaw), Math.cos(roll), Math.sin(roll)]
     this.inside(origin, [cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr], [-cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr], [sy * cp, -sp, cy * cp], draw)
+  }
+
+  /** Jak `within`, ale układ zostaje aż do `leave`. */
+  enter(origin: Vec, turns: Vec): void {
+    const outer = this.frame
+    let inner = outer
+    this.within(origin, turns, () => (inner = this.frame))
+    this.kept.push(outer)
+    this.frame = inner
+  }
+
+  /** Zgięcie wokół punktu `pivot`, które trwa aż do `leave`. */
+  hinge(pivot: Vec, turns: Vec): void {
+    this.enter(pivot, turns)
+    this.within([-pivot[0], -pivot[1], -pivot[2]], [0, 0, 0], () => (this.kept[this.kept.length] = this.frame))
+    this.frame = this.kept.pop()!
+  }
+
+  leave(): void {
+    this.frame = this.kept.pop()!
+  }
+
+  /** Punkt bieżącego układu zapisany w układzie całego modelu. */
+  at(p: Vec): Vec {
+    return place(this.frame, p)
   }
 
   /** Rysuje w układzie, w którym `up` jest osią y – np. wzdłuż ostrza – a z patrzy mniej więcej w stronę `front`. */

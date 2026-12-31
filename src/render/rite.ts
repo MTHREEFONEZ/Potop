@@ -562,7 +562,7 @@ export class RiteView {
 }
 
 /** Kolejne uchylenia powiek: [ms, otwarcie 0–1]. */
-const LIDS = [[0, -0.1], [450, -0.1], [850, 0.2], [1150, -0.1], [1350, -0.1], [1800, 0.45], [2050, 0.12], [2750, 1.05]] as const
+const LIDS = [[0, -0.1], [350, -0.1], [700, 0.2], [950, -0.1], [1100, -0.1], [1500, 0.5], [1750, 0.15], [2300, 1.05]] as const
 
 function openAt(elapsed: number): number {
   const next = LIDS.findIndex(([at]) => at > elapsed)

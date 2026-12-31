@@ -5,6 +5,7 @@ import { breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, flightTime, 
 import type { Cell, Dir, GameState, HeroKind, Phase, PhaseName, PlayerIndex, Tile } from '../game/types.ts'
 import { aimAt, bearingOf, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
 import { clearance, geometryOf, type Torch } from './geometry.ts'
+import { dazeAt, dodgeOf, dodgeSeen, fallingLids, fallSeen, hurtSeen, riseSeen, risingLids, type Glimpse } from './poses.ts'
 import { FINAL_LEG, flightOf, hauntOf, postOf, routeOf, settle, steer, touchedThreshold, wallAt, type Haunt, type Route } from './walking.ts'
 
 export const EYE = 0.27
@@ -52,7 +53,7 @@ const WAITING: Cell = { x: -0.24, y: -0.22 }
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'rouse', 'wake', 'fall', 'downed', 'rest', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
 const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
 
@@ -105,8 +106,16 @@ export function ridden(phase: Extract<Phase, { name: 'batFlight' }>, elapsed: nu
   return smooth((flown(phase, elapsed) - from) / (to - from))
 }
 
-/** Jak wysoko nad ziemią są oczy powalonego Kmicica, gdy wstaje po uzdrowieniu: 0 – leży, 1 – stoi. */
-export const risen = (elapsed: number): number => smooth((elapsed - SIP.mouth) / (DURATION.heal - SIP.mouth - 120))
+/** Postęp wstawania z ziemi (0–1) w etapach, w których ktoś się podnosi; w pozostałych null. */
+export function risingAt(phase: Phase, elapsed: number): number | null {
+  if (phase.name === 'rise') return clamp01(elapsed / DURATION.rise)
+  if (phase.name === 'wake') return clamp01((elapsed - DURATION.wake + DURATION.rise) / DURATION.rise)
+  if (phase.name === 'heal' && phase.rising) return clamp01((elapsed - SIP.mouth) / (DURATION.healRising - SIP.mouth))
+  return null
+}
+
+/** Jak mocno rzuca graczem cios: tyle samo widać z zewnątrz i z jego oczu. */
+export const forceOf = (face: number): number => Math.min(1.2, 0.6 + face * 0.15)
 
 /** Skąd i dokąd gracz właśnie idzie albo leci; gdy stoi, oba pola są takie same. */
 export function journeyOf(state: GameState, elapsed: number): { from: Cell; to: Cell; heading: Dir } {
@@ -148,6 +157,17 @@ export class Camera {
   yaw = 0
   eye = EYE
   roll = 0
+  /** Chwilowy skręt głowy poza `yaw`: przy uniku i po ciosie. */
+  twist = 0
+  /** Rozmyty wzrok (0–1) i powieki: 1 – otwarte, poniżej 0 – zamknięte. */
+  blur = 0
+  lids = 1
+  /** Ruch ciała w tej chwili; null, gdy gracz zwyczajnie stoi albo idzie. */
+  seen: Glimpse | null = null
+  /** Ile ms temu dosięgła tego gracza śmierć rzucona w cudzej turze. */
+  struck: number | null = null
+  /** Czy system prosi o mniej ruchu: bez kręcenia obrazem i bez mrugania. */
+  calm = false
   /** Pochylenie głowy w dół, w ułamku wysokości obrazu. */
   tilt = 0
   /** Ta część pochylenia, o której nie decyduje gracz: zerknięcie na przedmiot, kieszeń albo potwora. */
@@ -303,6 +323,8 @@ export class Camera {
     // Nowa tura: gracz stoi i patrzy tak, jak skończył. Po wyjściu z teleportu – przed siebie.
     const before = this.poses[state.current]
     const pose = this.poseOf(state, state.current)
+    /** Kamera przeskakuje do innych oczu, więc wzrok nie dostraja się powoli. */
+    const cut = this.owner !== state.current
     if (this.owner !== state.current || pose !== before) {
       this.yaw = pose.yaw
       this.nod = pose.nod
@@ -393,6 +415,8 @@ export class Camera {
     /** Wychylenie do przodu i nagłe ugięcie kolan w walce. */
     let lunge = 0
     let drop = 0
+    let seen: Glimpse | null = null
+    let lids = 1
     this.stride = 0
 
     const stepping = (t: number, stagger: number) => {
@@ -428,10 +452,9 @@ export class Camera {
         break
       case 'dodgeResult':
         if (phase.outcome === 'dodged') {
-          const duck = Math.sin(clamp01(elapsed / DURATION.dodgeResult) * Math.PI) * (phase.attack % 2 ? 1 : -1)
-          sway = duck * 0.13
-          roll = duck * 0.14
-        }
+          const { kind, way } = dodgeOf(player.hero, phase.attack)
+          seen = dodgeSeen(kind, way, clamp01(elapsed / DURATION.dodgeResult), this.calm)
+        } else seen = hurtSeen(elapsed, 0.45, phase.attack % 2 ? 1 : -1)
         break
       case 'playerStrike': {
         // Wykrok razem z cięciem.
@@ -459,17 +482,18 @@ export class Camera {
         break
       case 'foeHit':
         if (phase.face > 0) {
+          // Cios odrzuca głowę, potem zgina gracza wpół.
           const shake = Math.max(0, 1 - elapsed / 520) * (0.7 + phase.face * 0.5)
-          const jolt = Math.exp(-elapsed / 130)
-          lunge = -0.035 * (1 - smooth(elapsed / 500)) - jolt * 0.05
-          sway = Math.sin(elapsed * 0.062) * 0.016 * shake
-          roll = jolt * 0.16 + Math.sin(elapsed * 0.047) * 0.03 * shake
-          drop = jolt * 0.03
+          seen = hurtSeen(elapsed, forceOf(phase.face), phase.face % 2 ? 1 : -1)
+          lunge = -0.035 * (1 - smooth(elapsed / 500))
+          sway = Math.sin(elapsed * 0.062) * 0.012 * shake
+          roll = Math.sin(elapsed * 0.047) * 0.022 * shake
         } else {
           const back = 1 - smooth((elapsed - 260) / 500)
           lunge = -0.035 * back
           sway = -0.07 * back
           roll = -0.05 * Math.sin(clamp01(elapsed / 700) * Math.PI)
+          drop = 0.05 * Math.sin(clamp01(elapsed / 700) * Math.PI)
         }
         break
       case 'gust': {
@@ -495,16 +519,15 @@ export class Camera {
       }
       case 'scareHit': {
         const shake = Math.max(0, 1 - elapsed / 900)
-        const jolt = Math.exp(-elapsed / 150)
+        seen = hurtSeen(elapsed, 1, -1)
         sway = Math.sin(elapsed * 0.05) * 0.02 * shake
-        roll = Math.sin(elapsed * 0.037) * 0.05 * shake + jolt * 0.15
-        drop = jolt * 0.03
+        roll = Math.sin(elapsed * 0.037) * 0.04 * shake
         break
       }
       case 'fall': {
-        const t = clamp01(elapsed / (DURATION.fall * 0.62)) ** 2
-        eye = mix(EYE - 0.05, lying.eye, t)
-        roll = lying.roll * t
+        const t = clamp01(elapsed / DURATION.fall)
+        seen = fallSeen(t)
+        lids = fallingLids(t)
         break
       }
       case 'batFlight': {
@@ -521,15 +544,7 @@ export class Camera {
         const shake = Math.max(0, 1 - elapsed / 800)
         sway = Math.sin(elapsed * 0.05) * 0.016 * shake
         roll = Math.sin(elapsed * 0.034) * 0.045 * shake
-        drop = Math.exp(-elapsed / 200) * 0.02
-        break
-      }
-      case 'wake': {
-        // Leży, mruga, a potem powoli staje na nogi.
-        const up = smooth((elapsed - 1500) / 1300)
-        eye = mix(lying.eye + Math.sin(time * 1.6) * 0.004, EYE, up)
-        roll = lying.roll * (1 - up)
-        this.tilt += Math.sin(clamp01((elapsed - 1500) / 1300) * Math.PI) * 0.08
+        seen = hurtSeen(elapsed, 0.8, 1)
         break
       }
       case 'crawl': {
@@ -541,11 +556,42 @@ export class Camera {
         break
       }
     }
-    if (player.downed && phase.name !== 'fall' && phase.name !== 'crawl') {
-      const up = phase.name === 'heal' ? risen(elapsed) : 0
-      eye = mix(lying.eye + Math.sin(time * 1.6) * 0.004, EYE, up)
-      roll = (lying.roll + Math.sin(time * 0.8) * 0.015) * (1 - up)
+    if (this.struck !== null) {
+      const t = clamp01((this.struck - 300) / DURATION.fall)
+      seen = player.downed ? fallSeen(t) : hurtSeen(this.struck - 300, 1, 1)
+      if (player.downed) lids = fallingLids(t)
     }
+    // Leży, mruga, a potem powoli staje na nogi. W lochu po wyborze postaci powieki rysuje `rite.ts`.
+    const rising = risingAt(phase, elapsed)
+    if (rising !== null) {
+      seen = riseSeen(rising)
+      if (phase.name === 'rise') lids = this.calm ? 1 : risingLids(rising)
+    }
+    let blur = 0
+    if (player.downed && !(seen && (rising ?? 1) > 0)) {
+      if (phase.name !== 'crawl') {
+        eye = lying.eye + Math.sin(time * 1.6) * 0.004
+        roll = lying.roll + Math.sin(time * 0.8) * 0.015
+      }
+      seen = null
+      const daze = this.calm ? { blur: 0.6, lids: 0.8 } : dazeAt(time)
+      // Kto jeszcze się czołga, musi widzieć dokąd.
+      blur = daze.blur * (this.free || phase.name === 'crawl' ? 0.5 : 1)
+      lids = daze.lids
+    } else if (seen) {
+      // Dopiero pod sam koniec upadku głowa opada tak, jak się leży.
+      const laid = seen.up < 0.42 && (player.downed || rising !== null) ? smooth((0.42 - seen.up) / 0.42) : 0
+      eye = mix(player.downed || rising !== null ? lying.eye : LOW, EYE, seen.up)
+      roll += seen.roll + lying.roll * laid
+      this.tilt += seen.tilt
+      lunge += seen.ahead
+      sway += seen.side
+      blur = seen.blur
+    }
+    this.seen = seen
+    this.twist = seen?.twist ?? 0
+    this.blur += (blur - this.blur) * (cut ? 1 : 1 - Math.exp(-dt * 14))
+    this.lids += (lids - this.lids) * (cut ? 1 : 1 - Math.exp(-dt * 18))
 
     const fx = Math.sin(this.yaw)
     const fy = -Math.cos(this.yaw)
@@ -634,7 +680,7 @@ export class Camera {
       const goal = this.taskPlace(state, tile, pose)
       if (goal) {
         // Leżący dochodzi na miejsce dopiero, gdy wstanie.
-        const rate = 1 - Math.exp(-dt * 6 * (currentPlayer(state).downed ? risen(elapsed) : 1))
+        const rate = 1 - Math.exp(-dt * 6 * smooth(risingAt(phase, elapsed) ?? 1))
         put(settle(tiles, tile, { x: mix(pose.x, goal.x, rate), y: mix(pose.y, goal.y, rate) }))
       }
     }
@@ -777,6 +823,8 @@ export function nearestTorch(state: GameState, tile: Tile, spot: Cell): Torch | 
 
 /** Jak daleko od środka płytki leży gracz. */
 const LYING_STAND = 0.3
+/** Najniżej, jak schodzą oczy przy uniku. */
+const LOW = 0.085
 /** Szamanka leży na boku, a Kmicic na brzuchu, z uniesioną głową. Czarna dama unosi się tuż nad ziemią. */
 const LYING: Record<HeroKind, { eye: number; roll: number }> = {
   kmicic: { eye: 0.1, roll: 0.09 },

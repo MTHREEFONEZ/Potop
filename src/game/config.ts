@@ -153,14 +153,15 @@ export const DURATION = {
   /** Wybrana postać wchodzi w worek, worki zamieniają się w postacie, a te otwierają oczy w lochu. */
   possess: 1700,
   rouse: 3750,
-  wake: 2900,
+  /** Mruganie, a potem wstawanie (`rise`). */
+  wake: 3900,
   turnIntro: 1700,
   /** Przejście przez próg na odkrytą płytkę i wejście w mrok nowej. */
   walk: 900,
   walkNewTile: 1300,
   eventMonster: 1700,
   eventChest: 1300,
-  dodgeResult: 520,
+  dodgeResult: 720,
   dodgeFailed: 1100,
   dodgeWon: 1000,
   diceRoll: 850,
@@ -181,7 +182,10 @@ export const DURATION = {
   batLand: 1700,
   foeDead: 1300,
   retreatStep: 700,
-  fall: 1100,
+  fall: 1900,
+  /** Wstawanie z ziemi: na początku tury i po uzdrowieniu na leżąco. */
+  rise: 2900,
+  healRising: 3800,
   pickup: 2300,
   unlock: 1150,
   chestOpen: 2100,

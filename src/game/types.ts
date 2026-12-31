@@ -199,7 +199,10 @@ export type Phase =
   /** Gracz zapala świecę od kręgu na starcie, od pochodni, od świecy innego gracza albo czarami. */
   | { name: 'relight' }
   /** Gracz odzyskuje życie przy źródle albo na starcie; kto się tam doczołgał, wstaje. */
-  | { name: 'heal' }
+  /** `rising` – uzdrowiony leżał na ziemi, więc jeszcze z niej wstaje. */
+  | { name: 'heal'; rising?: boolean }
+  /** Kto odzyskał siły na ziemi, na początku swojej tury wstaje. */
+  | { name: 'rise' }
   /** Gracz stoi w teleporcie i wybiera na mapie, z którego innego wyjdzie. */
   | { name: 'portal'; options: readonly Cell[]; choice: number }
   | { name: 'portalIn'; to: Cell }
