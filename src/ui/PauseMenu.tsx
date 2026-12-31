@@ -3,8 +3,12 @@ import { C } from '../render/palette.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { isKey, turnOf, useKeyboard } from './hooks.ts'
 import { drawFrame } from './icons.ts'
+import { MetalText } from './MetalText.tsx'
+import { PausedContext } from './paused.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
 import { DEFAULTS, fit, LIMITS, type Settings } from './settings.ts'
+import { StoneSlider } from './StoneSlider.tsx'
+import { Arrowhead } from './TitlePointer.tsx'
 
 const WINDOW = { width: 212, height: 124 }
 const frame = (b: PixelBuffer) => drawFrame(b, C.green, 95)
@@ -20,18 +24,31 @@ interface Props {
   onResume: () => void
   /** Same opcje, bez pauzy: „Wróć" od razu zamyka okno. */
   optionsOnly?: boolean
+  playSound?: () => void
 }
 
 /** Pauza: wznowienie gry i opcje. Oba widoki mieszczą się w tym samym oknie o stałym rozmiarze. */
-export function PauseMenu({ settings, onChange, onResume, optionsOnly = false }: Props) {
+export function PauseMenu({ settings, onChange, onResume, optionsOnly = false, playSound }: Props) {
   const [view, setView] = useState<'menu' | 'options'>(optionsOnly ? 'options' : 'menu')
   const [focused, setFocused] = useState(0)
   const open = (next: 'menu' | 'options', focus = 0) => {
     setView(next)
     setFocused(focus)
   }
-  const reset = () => onChange(DEFAULTS)
-  const back = () => (optionsOnly ? onResume() : open('menu', 1))
+  const select = (index: number) => {
+    if (focused === index) return
+    playSound?.()
+    setFocused(index)
+  }
+  const reset = () => {
+    playSound?.()
+    onChange(DEFAULTS)
+  }
+  const back = () => {
+    playSound?.()
+    if (optionsOnly) onResume()
+    else open('menu', 1)
+  }
   const actions = view === 'menu' ? [onResume, () => open('options')] : [null, null, reset, back]
 
   useKeyboard((event) => {
@@ -46,7 +63,7 @@ export function PauseMenu({ settings, onChange, onResume, optionsOnly = false }:
     }
     if (event.repeat) return
     const step = isKey(event, 'W') || event.key === 'ArrowUp' ? -1 : isKey(event, 'S') || event.key === 'ArrowDown' ? 1 : event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : 0
-    if (step !== 0) setFocused((focused + step + actions.length) % actions.length)
+    if (step !== 0) select((focused + step + actions.length) % actions.length)
     else if (event.key === 'Enter' || event.code === 'Space') actions[focused]?.()
     else if (event.key === 'Escape') {
       if (view === 'options') back()
@@ -58,14 +75,20 @@ export function PauseMenu({ settings, onChange, onResume, optionsOnly = false }:
     <button
       type="button"
       tabIndex={-1}
-      className="menu__button"
+      className={view === 'options' ? 'title__button' : 'menu__button'}
+      aria-label={text}
       data-focused={focused === index}
       data-testid={testId}
-      onMouseMove={() => setFocused(index)}
+      onMouseMove={() => select(index)}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => actions[index]?.()}
     >
-      {text}
+      {view === 'options' ? (
+        <>
+          {focused === index && <Arrowhead />}
+          <MetalText text={text} />
+        </>
+      ) : text}
     </button>
   )
 
@@ -86,23 +109,22 @@ export function PauseMenu({ settings, onChange, onResume, optionsOnly = false }:
         ) : (
           <div className="menu menu--options">
             {SLIDERS.map(({ name, label }, index) => (
-              <label key={name} className="slider" data-focused={focused === index} onMouseMove={() => setFocused(index)}>
+              <label key={name} className="slider" data-focused={focused === index} onMouseMove={() => select(index)}>
                 <span>{label}</span>
                 <output data-testid={`wartosc-${name}`}>{settings[name]}%</output>
-                <input
-                  type="range"
-                  tabIndex={-1}
-                  {...LIMITS}
+                <StoneSlider
+                  testId={`suwak-${name}`}
                   value={settings[name]}
-                  data-testid={`suwak-${name}`}
-                  onChange={(event) => onChange({ ...settings, [name]: Number(event.target.value) })}
+                  onChange={(value) => onChange({ ...settings, [name]: value })}
                 />
               </label>
             ))}
-            <div className="menu__row">
-              {button(2, 'Domyślne', 'domyslne')}
-              {button(3, 'Wróć', 'wroc-do-pauzy')}
-            </div>
+            <PausedContext value={false}>
+              <div className="menu__row">
+                {button(2, 'Domyślne', 'domyslne')}
+                {button(3, 'Wróć', 'wroc-do-pauzy')}
+              </div>
+            </PausedContext>
           </div>
         )}
         <footer className="window__footer hint" data-testid="pauza-stopka">

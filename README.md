@@ -13,7 +13,9 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 
 ## Ekran tytułowy
 
-Stoisz na skarpie, z której o zmierzchu widać zamek w Kamieńcu Podolskim. Kamera lekko się kołysze, jakby ktoś trzymał ją w ręku. Są tu tylko dwa przyciski: „Graj" i „Opcje" (mysz albo `A` `D` / `W` `S` i `Enter`). Po „Graj" ziemia pod nogami pęka, spadasz w ciemność i dopiero tam wybierasz postać. Gdy system ma włączone ograniczanie animacji, kamera stoi, a zamiast upadku zapada mrok.
+Obok zamku w Kamieńcu Podolskim są cztery pozycje menu. „Graj” uruchamia zejście do lochu i wybór postaci, „Opcje” otwierają ustawienia, „Autorzy” pokazują twórcę gry, a „Wyjście” prosi o potwierdzenie zamknięcia karty.
+
+Wybieraj myszką, strzałkami, klawiszami `W` `S` / `A` `D` albo `Tab` i `Shift` + `Tab`. Zatwierdź kliknięciem, klawiszem `Enter` lub spacją. Klawisz `Esc` wraca do menu. Przeglądarka może wyciszać dźwięk wyboru do pierwszego kliknięcia lub naciśnięcia klawisza.
 
 ## Wybór postaci
 
