@@ -11,7 +11,7 @@ import { hash2, PixelBuffer, wave } from './spray.ts'
 // a gdy wszyscy wybiorą, worki zamieniają się w postacie. Miejsca liczą się w jednostkach modelu:
 // w prawo od środka ekranu i w górę od ziemi.
 
-export type RitePhase = Extract<Phase, { name: 'sack' | 'heroes' | 'possess' | 'rouse' | 'wake' }>
+export type RitePhase = Extract<Phase, { name: 'sack' | 'heroes' | 'possess' | 'world' | 'rouse' | 'wake' }>
 
 /** Kolejne chwile, w ms od początku etapu. */
 export const RITE = {
@@ -255,12 +255,14 @@ export class RiteView {
     out.pixels.set(this.backdrop.pixels)
     this.drawMotes(out, time)
 
-    const taken: readonly HeroKind[] = phase.name === 'rouse' ? frame.players.map(({ hero }) => hero) : phase.chosen
-    const sacks = phase.name === 'rouse' ? taken.length : taken.length + 1
+    /** Wszyscy już wybrali, więc w każdym worku ktoś jest. */
+    const done = phase.name === 'world' || phase.name === 'rouse'
+    const taken: readonly HeroKind[] = done ? frame.players.map(({ hero }) => hero) : phase.chosen
+    const sacks = done ? taken.length : taken.length + 1
     const poses = Array.from({ length: sacks }, (_, i) => this.poseOf(i, sacks, frame, time))
     poses.forEach((pose, i) => this.drawShadow(out, pose, i))
 
-    if (phase.name !== 'rouse') {
+    if (phase.name !== 'world' && phase.name !== 'rouse') {
       // Koło kręci się krótszą drogą, więc wybrana postać zawsze przylatuje prosto nad worek.
       const goal = (-HEROES.indexOf(phase.choice) * Math.PI * 2) / HEROES.length
       const way = Math.atan2(Math.sin(goal - this.turn), Math.cos(goal - this.turn))
@@ -289,7 +291,7 @@ export class RiteView {
   private poseOf(index: number, count: number, { phase, elapsed }: RiteFrame, time: number): SackPose {
     const rest = 10 + 17 * index
     const pose: SackPose = { x: index % 2 ? 3 : 0, y: rest, upright: 0, limp: 0, tilt: index % 2 ? 0.06 : -0.03, eyes: glow(PLAYER_LOOKS[index].hex), solid: 1 }
-    const active = index === count - 1
+    const active = index === count - 1 && phase.name !== 'world'
     const lift = index === 0 ? 14 : 8
     const hover = (power: number) => {
       pose.y = rest + (lift + Math.sin(time * 1.5) * 1.8) * power

@@ -53,7 +53,7 @@ const WAITING: Cell = { x: -0.24, y: -0.22 }
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
 const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
 

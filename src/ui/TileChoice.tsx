@@ -55,7 +55,7 @@ export function TileChoice({ state, phase, onSwitch, onRotate, onPlace }: Props)
   const { cards, card, turn, target, dir } = phase
   const { spec, options } = cards[card]
   const paint = useCallback((buffer: PixelBuffer) => drawPlacement(buffer, state, phase), [state, phase])
-  const tiles = { ...state.tiles, [cellKey(target)]: plannedTile(phase) }
+  const tiles = { ...state.tiles, [cellKey(target)]: plannedTile(phase, state.world) }
   // Strona, z której wchodzi gracz, zawsze pasuje, więc jej nie liczymy.
   const joins = DIRS.filter((side) => side !== turnDir(dir, 2)).map((side) => joinAt(tiles, target, side))
   const count = (join: Join) => joins.filter((other) => other === join).length

@@ -72,6 +72,19 @@ export interface Tile extends Cell {
 
 export type Tiles = Readonly<Record<string, Tile>>
 
+/** Jak zachowują się potwory w swojej turze: stoją, krążą po ciemnych korytarzach albo gonią graczy. */
+export type Prowling = 'still' | 'restless' | 'bloodthirsty'
+/** Ile jest pochodni: żadnych, zwyczajnie, dużo albo wszędzie. */
+export type Lighting = 'dark' | 'dungeon' | 'tour' | 'exhibition'
+
+/** Ustawienia świata, wybierane przed grą. */
+export interface World {
+  prowling: Prowling
+  /** Potwory, które mogą się pojawić. */
+  monsters: readonly MonsterKind[]
+  lighting: Lighting
+}
+
 /** Postacie do wyboru przed grą. */
 export type HeroKind = 'kmicic' | 'szamanka' | 'dama'
 
@@ -126,7 +139,9 @@ export type Phase =
   | { name: 'heroes'; choice: HeroKind; chosen: readonly HeroKind[]; plan: HeroKind | null }
   /** Wybrana postać wstępuje w worek. */
   | { name: 'possess'; choice: HeroKind; chosen: readonly HeroKind[] }
-  /** Wszyscy wybrali: worki zamieniają się w postacie. */
+  /** Wszyscy mają już postacie: człowiek ustawia świat. */
+  | { name: 'world' }
+  /** Świat gotowy: worki zamieniają się w postacie. */
   | { name: 'rouse' }
   /** Postacie budzą się na płytce startowej. */
   | { name: 'wake' }
@@ -247,6 +262,7 @@ export type NoticeCode =
 
 export interface GameState {
   rng: number
+  world: World
   tiles: Tiles
   players: readonly [Player, Player]
   current: PlayerIndex
@@ -267,6 +283,9 @@ export type Action =
   | { type: 'start' }
   | { type: 'aimHero'; hero: HeroKind }
   | { type: 'pickHero' }
+  | { type: 'setWorld'; world: World }
+  /** Świat ustawiony: gra rusza. */
+  | { type: 'enterWorld' }
   | { type: 'face'; dir: Dir }
   /** Gracz dostrzegł zjawę, zanim ta zaatakowała. */
   | { type: 'spot' }

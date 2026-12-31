@@ -1,5 +1,5 @@
 import { CRAWL_STEPS, CURSE, FEAR_MAX, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
-import type { HeroKind, ItemKind, MonsterKind, NoticeCode, SpellKind, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
+import type { HeroKind, ItemKind, Lighting, MonsterKind, NoticeCode, Prowling, SpellKind, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
 
 export const KIND_NAMES: Record<TileKind, string> = {
   corridor: 'Korytarz',
@@ -83,6 +83,20 @@ export const STRIKE_NAMES: Record<WeaponKind | 'knife', string> = {
 
 /** Czarna dama nie ma broni: drapie. */
 export const GHOST_STRIKE = 'Rozdzierasz pazurami!'
+
+/** Ustawienia świata; `turn` to dopisek w turze potworów. */
+export const PROWLING_TEXT: Record<Prowling, { name: string; text: string; turn: string }> = {
+  still: { name: 'Statyczne', text: 'Nie ruszają się z miejsca.', turn: 'Czekają' },
+  restless: { name: 'Niespokojne', text: 'Krążą po ciemnych korytarzach, do 4 pól na turę.', turn: 'Krążą po ciemnych korytarzach' },
+  bloodthirsty: { name: 'Żądne krwi', text: 'Gonią gracza, który stoi na nogach, do 8 pól na turę.', turn: 'Gonią tego, kto stoi na nogach' },
+}
+
+export const LIGHTING_TEXT: Record<Lighting, { name: string; text: string }> = {
+  dark: { name: 'Ciemność', text: 'Pochodnie płoną tylko tam, gdzie zaczynasz.' },
+  dungeon: { name: 'Loch', text: 'Większość lochu tonie w mroku, światło trafia się czasem.' },
+  tour: { name: 'Trasa turystyczna', text: 'Światło pali się w ponad połowie miejsc.' },
+  exhibition: { name: 'Wystawa', text: 'Pochodnie płoną wszędzie.' },
+}
 
 interface MonsterText {
   name: string
