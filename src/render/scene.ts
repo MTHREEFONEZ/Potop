@@ -534,7 +534,7 @@ export class SceneRenderer {
           lights.push({ x: 0, y: 0, h: 0.07, power: flare * (1.1 + wave(time * 9, 8) * 0.5), core: 0.05, reach: 1, shadows: null, warmth: 0.35 })
         }
       } else if (tile.healing) {
-        lights.push({ x: tile.x, y: tile.y, h: 0.24, power: 0.55 + wave(time * 2, 9) * 0.2 + flare, core: 0.05, reach: 0.9, shadows: null, warmth: -0.35 })
+        lights.push({ x: tile.x, y: tile.y, h: 0.24, power: (0.55 + wave(time * 2, 9) * 0.2) * (tile.lit ? 1 : 0.25) + flare, core: 0.05, reach: 0.9, shadows: null, warmth: -0.35 })
       }
       const veils: Door[] = []
       for (const door of geometry.doors) {

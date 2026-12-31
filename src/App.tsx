@@ -20,6 +20,7 @@ import { Spectate } from './ui/Spectate.tsx'
 import { TileChoice } from './ui/TileChoice.tsx'
 import { TitleScreen, Vista } from './ui/TitleScreen.tsx'
 import { WeaponSwap } from './ui/WeaponSwap.tsx'
+import { WorldChoice } from './ui/WorldChoice.tsx'
 
 /** Klawisze + i −, także te z klawiatury numerycznej i bez Shifta. */
 const zoomStep = (event: KeyboardEvent): 1 | -1 | 0 =>
@@ -77,9 +78,10 @@ export default function App() {
   const castAimed = () => dispatch({ type: 'useItem', slot: aimed })
   /** Człowiek wybiera postać; gdy wybiera bot, tylko patrzymy. */
   const picking = phase.name === 'heroes' && phase.plan === null
-  /** Na ekranie tytułowym i przy wyborze postaci Esc nie otwiera pauzy. */
-  const menu = phase.name === 'title' || phase.name === 'plunge' || picking
-  const windowOpen = mapVisible || drawing || choosing || picking || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'))
+  const shaping = phase.name === 'world'
+  /** Na ekranie tytułowym, przy wyborze postaci i ustawieniach świata Esc nie otwiera pauzy. */
+  const menu = phase.name === 'title' || phase.name === 'plunge' || picking || shaping
+  const windowOpen = mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap'))
   // Okna leżą w tym samym miejscu, więc karta na ten czas znika, a potem wraca.
   const help = helpOpen && !windowOpen && !isIntro(phase)
   const pause = () => {
@@ -96,8 +98,9 @@ export default function App() {
     for (const eyes of [camera, body]) eyes.tune(settings.mouse / 100, settings.keys / 100)
   }, [camera, body, settings])
 
-  const pickHero = () => {
-    dispatch({ type: 'pickHero' })
+  const pickHero = () => dispatch({ type: 'pickHero' })
+  const enterWorld = () => {
+    dispatch({ type: 'enterWorld' })
     // Zaraz potem zaczyna się gra, więc od razu chwytamy kursor.
     grab()
   }
@@ -226,9 +229,10 @@ export default function App() {
         {(phase.name === 'title' || phase.name === 'plunge') && (
           <TitleScreen falling={phase.name === 'plunge'} covered={tuning} onStart={() => dispatch({ type: 'start' })} onOptions={() => setTuning(true)} />
         )}
-        {(phase.name === 'sack' || phase.name === 'heroes' || phase.name === 'possess' || phase.name === 'rouse' || phase.name === 'wake') && (
+        {(phase.name === 'sack' || phase.name === 'heroes' || phase.name === 'possess' || phase.name === 'world' || phase.name === 'rouse' || phase.name === 'wake') && (
           <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
+        {shaping && <WorldChoice world={state.world} onChange={(world) => dispatch({ type: 'setWorld', world })} onStart={enterWorld} onCancel={() => dispatch({ type: 'cancel' })} />}
         {!isIntro(phase) && phase.name !== 'wake' && (
           <Hud
             state={inside ? idleState(state) : state}

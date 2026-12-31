@@ -178,8 +178,8 @@ export function distanceToLight(tiles: Tiles, from: Cell, glow: Cell | null): nu
 }
 
 /**
- * Drogi, którymi potwór może pójść z pola `from`: najwyżej `most` kroków, bez zawracania,
- * tylko po odkrytych polach bez pochodni, skrzyni i innego potwora. Pole ze stojącym
+ * Drogi, którymi niespokojny potwór może pójść z pola `from`: najwyżej `most` kroków, bez zawracania,
+ * tylko po odkrytych korytarzach bez pochodni i innego potwora. Pole ze stojącym
  * graczem kończy drogę (będzie walka), a przez pole z leżącym można tylko przejść.
  */
 export function prowlPaths(tiles: Tiles, from: Cell, most: number, standing: ReadonlySet<string>, lying: ReadonlySet<string>): Cell[][] {
@@ -190,7 +190,7 @@ export function prowlPaths(tiles: Tiles, from: Cell, most: number, standing: Rea
       const next = neighbour(here, dir)
       if (passageAt(tiles, here, dir) !== 'open' || path.some((cell) => sameCell(cell, next))) continue
       const tile = tileAt(tiles, next)!
-      if (tile.lit || tile.monster || tile.chest || !tile.visited) continue
+      if (tile.kind !== 'corridor' || tile.lit || tile.monster) continue
       const longer = [...path, next]
       const key = cellKey(next)
       if (!lying.has(key)) out.push(longer)
@@ -199,6 +199,38 @@ export function prowlPaths(tiles: Tiles, from: Cell, most: number, standing: Rea
   }
   walk([{ x: from.x, y: from.y }])
   return out
+}
+
+/**
+ * Droga potwora żądnego krwi: najwyżej `most` kroków ku najbliższemu stojącemu graczowi, także przez światło.
+ * Innych potworów nie wyminie, więc gdy zagrodzą mu drogę, podchodzi tak blisko, jak się da. Zatrzymuje się na polu
+ * gracza albo na zwykłym: nie na skrzyni, na źródle ani na kimś, kto leży. Null – nie ma kogo gonić albo bliżej się nie da.
+ */
+export function huntPath(tiles: Tiles, from: Cell, most: number, standing: ReadonlySet<string>, lying: ReadonlySet<string>): Cell[] | null {
+  const spread = (starts: readonly Cell[], enters: (tile: Tile) => boolean) => {
+    const routes = new Map<string, Cell[]>(starts.map((cell) => [cellKey(cell), [cell]]))
+    for (const route of routes.values()) {
+      const here = route[route.length - 1]
+      for (const dir of DIRS) {
+        const next = neighbour(here, dir)
+        if (routes.has(cellKey(next)) || passageAt(tiles, here, dir) !== 'open' || !enters(tileAt(tiles, next)!)) continue
+        routes.set(cellKey(next), [...route, next])
+      }
+    }
+    return routes
+  }
+  const prey = Object.values(tiles).filter((tile) => standing.has(cellKey(tile)))
+  const away = new Map([...spread(prey, () => true)].map(([key, route]) => [key, route.length - 1]))
+  let best: { path: Cell[]; left: number } | null = null
+  const here = away.get(cellKey(from))
+  if (here === undefined || here === 0) return null
+  for (const [key, path] of spread([{ x: from.x, y: from.y }], (tile) => !tile.monster && tile.visited)) {
+    const { chest, healing } = tiles[key]
+    const left = away.get(key)!
+    if (path.length < 2 || path.length - 1 > most || left >= (best?.left ?? here)) continue
+    if (left === 0 || (!chest && !healing && !lying.has(key))) best = { path, left }
+  }
+  return best?.path.map(({ x, y }) => ({ x, y })) ?? null
 }
 
 /** Czy z pola `cell` da się w `steps` krokach wyczołgać tam, gdzie nie ma potwora? */

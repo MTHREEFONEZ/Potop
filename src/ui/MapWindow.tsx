@@ -7,7 +7,7 @@ import { drawMap, fitMap, LEGEND, mapCellAt, monsterMark, type MapChoice } from 
 import type { PixelBuffer } from '../render/spray.ts'
 import { drawFrame } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { MONSTER_TEXT } from './text.ts'
+import { MONSTER_TEXT, PROWLING_TEXT } from './text.ts'
 
 const MAP = { width: 212, height: 132 }
 /** Mapa z listą obok jest węższa: w oknie teleportu i w dużej mapie z legendą. */
@@ -64,7 +64,7 @@ export function ProwlWindow({ state, phase }: { state: GameState; phase: Extract
     const end = path[path.length - 1]
     const victims = state.players.flatMap((player, index) => (!player.downed && sameCell(player.cell, end) ? [PLAYER_LOOKS[index]] : []))
     const steps = path.length - 1
-    return { kind: monster.kind, victims, steps: steps === 1 ? '1 pole' : `${steps} pola` }
+    return { kind: monster.kind, victims, steps: steps === 1 ? '1 pole' : `${steps} ${steps < 5 ? 'pola' : 'pól'}` }
   })
   // Atak jest najważniejszy, więc nie może zniknąć pod końcem listy.
   rows.sort((a, b) => b.victims.length - a.victims.length)
@@ -77,7 +77,7 @@ export function ProwlWindow({ state, phase }: { state: GameState; phase: Extract
           <h2 id="potwory-tytul" className="label label--prowl">
             Tura potworów
           </h2>
-          <span className="hint">Krążą tylko w ciemności</span>
+          <span className="hint">{PROWLING_TEXT[state.world.prowling].turn}</span>
         </header>
         <div className="window__body map">
           <PixelCanvas {...MAP} draw={paint} fps={30} label="Mapa: potwory przechodzą na inne pola" />

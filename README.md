@@ -17,7 +17,17 @@ Stoisz na skarpie, z której o zmierzchu widać zamek w Kamieńcu Podolskim. Kam
 
 ## Wybór postaci
 
-Na omszałej ziemi lochu, w smudze światła, leży kukła z worka i siana. Wstępuje w nią duch, worek się unosi, a nad nim krążą bez ciężaru postacie. Ta dokładnie nad workiem jest wybrana i nad nią widać opis jej umiejętności. `D` przenosi na środek postać z lewej, `A` tę z prawej; można też kliknąć postać z boku. `Enter` albo kliknięcie środkowej zatwierdza: postać wchodzi w worek, a na niego spada następny, dla kolejnego gracza. Bot wybiera sam. Gdy wybiorą wszyscy, worki zamieniają się w postacie, a te budzą się na płytce startowej.
+Na omszałej ziemi lochu, w smudze światła, leży kukła z worka i siana. Wstępuje w nią duch, worek się unosi, a nad nim krążą bez ciężaru postacie. Ta dokładnie nad workiem jest wybrana i nad nią widać opis jej umiejętności. `D` przenosi na środek postać z lewej, `A` tę z prawej; można też kliknąć postać z boku. `Enter` albo kliknięcie środkowej zatwierdza: postać wchodzi w worek, a na niego spada następny, dla kolejnego gracza. Bot wybiera sam. Gdy wybiorą wszyscy, ustawiasz świat, a potem worki zamieniają się w postacie, które budzą się na płytce startowej.
+
+## Ustawienia świata
+
+Okno pojawia się po wyborze postaci. Ustawienia obowiązują do końca gry; domyślne są pogrubione.
+
+| Ustawienie | Możliwości |
+| --- | --- |
+| agresywność potworów | *statyczne* nie ruszają się z miejsca; ***niespokojne*** krążą po ciemnych korytarzach, do 4 pól na turę; *żądne krwi* gonią najbliższego gracza, który stoi na nogach, do 8 pól na turę |
+| potwory w grze | każdego można odznaczyć; **domyślnie są wszystkie**. Bez klucznika nie ma kluczy, więc skrzynie zostają zamknięte. Gdy odznaczysz wszystkie, w komnatach są same skrzynie |
+| źródła światła | *ciemność*: pochodnie płoną tylko na płytce startowej; ***loch***: światło trafia się czasem; *trasa turystyczna*: świeci się ponad połowa lochu; *wystawa*: nie ma ciemnych miejsc |
 
 ## Sterowanie
 
@@ -46,6 +56,7 @@ W oknach:
 | Okno | Klawisze |
 | --- | --- |
 | wybór postaci | `A` `D` albo kliknięcie zmienia postać, `Enter` ją bierze, `Esc` wraca na ekran tytułowy |
+| ustawienia świata | `W` `S` zmienia wiersz, `A` `D` wybór, `Spacja` zaznacza potwora, `Enter` zaczyna grę, `Esc` wraca do wyboru postaci; działa też mysz |
 | nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
 | zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
 | znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K; puszczenie go wcześniej kasuje rysunek; `Esc` zwija pergamin |
@@ -102,7 +113,9 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych.
 ### Tura potworów
 
 - Gdy obaj gracze skończą, ruszają się potwory, które już się ujawniły. Ich tura robi się sama.
-- Każdy przechodzi 1–3 pola po ciemnych, odkrytych płytkach. Omija światło pochodni i pola ze skrzynią.
+- To, jak chodzą, zależy od ustawień świata. Statyczne stoją, więc ich tury nie ma.
+- Niespokojne przechodzą 1–4 pola po ciemnych, odkrytych korytarzach. Nie wchodzą do komnat ani w światło pochodni.
+- Żądne krwi idą najkrótszą drogą do najbliższego stojącego gracza, najwyżej 8 pól, także przez światło i komnaty. Gdy obaj leżą, nikogo nie gonią.
 - Gdy wejdzie na pole gracza, który stoi, zaczyna się walka. Przez pole leżącego może przejść, ale się na nim nie zatrzyma.
 
 ### Potwory
@@ -147,7 +160,7 @@ Każdy zwój zajmuje miejsce w plecaku i działa raz (tylko Czarna dama zachowuj
 
 ### Światło i świeca
 
-- Komnaty są przeważnie ciemne: pochodnie płoną mniej więcej w co siódmej, a w korytarzach w co trzecim.
+- Komnaty są przeważnie ciemne: pochodnie płoną mniej więcej w co siódmej, a w korytarzach w co trzecim. Tak jest w „lochu"; inne ustawienie światła to zmienia. W „ciemności" nie świecą nawet źródła.
 - W niektórych ciemnych komnatach wieje silny wiatr i gasi świecę.
 - Zapalisz ją na płytce startowej, w każdej komnacie z pochodniami i od płonącej świecy gracza, który stoi na tym samym polu. Nie kosztuje to ruchu.
 
@@ -176,9 +189,11 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | `CURSE` | ile życia zabiera czar śmierci i udręka |
 | `REACTION` | ile czasu na unik daje potwór i ile zabiera każdy punkt jego życia |
 | `PANIC_STEP`, `SCARE_TIME`, `FEAR_PENALTY` | jak szybko rośnie panika, ile daje czasu i o ile strach osłabia ataki |
-| `LIT_CHANCE`, `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się światło, wiatr, źródło i teleport |
+| `DEFAULT_WORLD` | domyślne ustawienia świata |
+| `LIGHTS` | jak często trafia się światło przy każdym ustawieniu |
+| `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się wiatr, źródło i teleport |
 | `SCARE_CHANCE` | jak często w totalnym lęku pojawia się zjawa |
-| `PROWL_STEPS` | o ile pól chodzą potwory |
+| `PROWL_STEPS` | do ilu pól na turę przechodzą potwory przy każdej agresywności |
 | `BOT` | jak często bot myli uniki i znaki, dostrzega zjawy i rzuca czar śmierci |
 | `CRAWL_STEPS`, `FENCER_DIE`, `FORESEEN_TILES`, `GLOW_REACH` | umiejętności Kmicica i Szamanki |
 | `GHOST_DIE`, `SPELL_TIME_BONUS` | kostka Czarnej damy i dodatkowy czas za każde jej udane zaklęcie |
@@ -195,4 +210,4 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 - `src/render/` – kamera, mury, światło, walka, zjawy i rysunki; programy karty graficznej są w `shaders.ts`
 - `src/ui/` – okna i elementy ekranu
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Ekran tytułowy z zamkiem, kołysanie kamery i upadek rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Ekran tytułowy z zamkiem, kołysanie kamery i upadek rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Okno ustawień świata jest w `src/ui/WorldChoice.tsx`, a trasy potworów liczą `prowlPaths` i `huntPath` w `src/game/dungeon.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
