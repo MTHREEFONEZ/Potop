@@ -1,5 +1,5 @@
-import { CRAWL_STEPS, CURSE, FEAR_MAX, SPELL_TIME_BONUS } from '../game/config.ts'
-import type { HeroKind, ItemKind, MonsterKind, NoticeCode, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
+import { CRAWL_STEPS, CURSE, FEAR_MAX, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
+import type { HeroKind, ItemKind, MonsterKind, NoticeCode, SpellKind, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
 
 export const KIND_NAMES: Record<TileKind, string> = {
   corridor: 'Korytarz',
@@ -53,6 +53,9 @@ export const ITEM_NAMES: Record<ItemKind, { name: string; take: string }> = {
   sword: { name: 'Miecz', take: 'miecz' },
   axe: { name: 'Topór', take: 'topór' },
 }
+
+/** Co zaklęcie zrobi w walce. */
+export const spellEffect = (spell: SpellKind): string => (spell === 'healing' ? 'odlot do źródła' : `−${SPELLS[spell].damage}`)
 
 /** Napis przy ciosie gracza, zależnie od broni w ręce. */
 export const STRIKE_NAMES: Record<WeaponKind | 'knife', string> = {

@@ -272,6 +272,17 @@ kbd {
 }
 
 /* Premia w rogu miejsca na broń. */
+.slot__key {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 var(--px);
+  background: #000;
+  color: #fbf236;
+  font-family: 'Tiny5', monospace;
+  line-height: calc(var(--px) * 7);
+}
+
 .slot__bonus {
   position: absolute;
   right: calc(var(--px) * 1);
@@ -677,6 +688,38 @@ button.slot:enabled:hover {
 .window--swap .window__footer {
   justify-content: center;
   gap: calc(var(--px) * 10);
+}
+
+.window--spells {
+  --w: 222;
+  --h: 76;
+  position: absolute;
+  bottom: calc(var(--px) * 72);
+  left: 50%;
+  grid-template-rows: calc(var(--px) * 16) minmax(0, 1fr) calc(var(--px) * 4);
+  transform: translateX(-50%);
+}
+
+.window--spells .window__header {
+  justify-content: space-between;
+  padding: calc(var(--px) * 3) calc(var(--px) * 7) 0;
+}
+
+.window--spells .cards {
+  gap: calc(var(--px) * 4);
+}
+
+/* Nazwa zaklęcia ma zawsze miejsce na dwa wiersze. */
+.card--spell {
+  grid-template-rows: calc(var(--px) * 9) calc(var(--px) * 18) calc(var(--px) * 15) calc(var(--px) * 9);
+  width: calc(var(--px) * 66);
+  height: calc(var(--px) * 55);
+}
+
+.card--spell .card__kind {
+  align-self: center;
+  line-height: calc(var(--px) * 7);
+  text-align: center;
 }
 
 .card__note {

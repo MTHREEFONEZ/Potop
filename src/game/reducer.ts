@@ -158,15 +158,21 @@ export function breachesOf(state: GameState): readonly Dir[] {
 /** Czworościenna kostka, którą gracz dorzuca do każdego ataku. */
 export const extraDieOf = (player: Player): readonly number[] | null => (isFencing(player) ? FENCER_DIE : isGhost(player) ? GHOST_DIE : null)
 
-/** Miejsce w plecaku z pierwszym zaklęciem, którego można teraz użyć; −1, gdy takiego nie ma. */
-export const readySpell = (state: GameState): number =>
-  currentPlayer(state).items.findIndex((item, slot) => isSpell(item) && !state.spent.includes(slot))
-
-/** Czy zwój z tego miejsca w plecaku zadziała poza walką. */
-export const canChant = (state: GameState, slot: number): boolean => {
-  const spell = currentPlayer(state).items[slot]
-  return isSpell(spell) && SPELLS[spell].anywhere
+/** Miejsca w plecaku ze zwojami, które przechodzą `fits`, po jednym na każdy rodzaj zaklęcia. */
+const spellSlots = (state: GameState, fits: (spell: SpellKind, slot: number) => boolean): number[] => {
+  const seen = new Set<SpellKind>()
+  return currentPlayer(state).items.flatMap((item, slot) => {
+    if (!isSpell(item) || seen.has(item) || !fits(item, slot)) return []
+    seen.add(item)
+    return [slot]
+  })
 }
+
+/** Zaklęcia, które można teraz rzucić na potwora. */
+export const readySpells = (state: GameState): number[] => spellSlots(state, (_, slot) => !state.spent.includes(slot))
+
+/** Zaklęcia, które działają też poza walką. */
+export const chantSpells = (state: GameState): number[] => spellSlots(state, (spell) => SPELLS[spell].anywhere)
 
 /** Tyle strach zabiera graczowi z rzutu kostką. */
 export const fearPenalty = ({ fear }: Player): number => (fear >= FEAR_MAX ? FEAR_PENALTY : 0)
@@ -560,7 +566,7 @@ function slay(state: GameState): GameState {
  * wykorzystać. Czarnej damie każde udane zaklęcie daje więcej czasu na kolejne.
  */
 function stun(state: GameState): GameState {
-  if (readySpell(state) < 0) return rollFoeDie(state)
+  if (readySpells(state).length === 0) return rollFoeDie(state)
   return go(state, { name: 'stunned', ms: STUN_TIME + state.spent.length * SPELL_TIME_BONUS, spell: null, slot: -1, score: null, lifted: false })
 }
 
@@ -1002,7 +1008,7 @@ export function reduce(state: GameState, action: Action): GameState {
     case 'stunned':
       switch (action.type) {
         case 'interact':
-          return unrollSpell(state, readySpell(state))
+          return unrollSpell(state, readySpells(state)[0])
         case 'useItem':
           return unrollSpell(state, action.slot)
         case 'drawSpell':

@@ -14,7 +14,7 @@ import {
   WEAPON_SLOTS,
 } from '../game/config.ts'
 import { isBreach, passageAt, portalsAwake } from '../game/dungeon.ts'
-import { canChant, canCrawl, canRelight, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, isFencing, isGhost, weaponBonus } from '../game/reducer.ts'
+import { canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, isFencing, isGhost, readySpells, weaponBonus } from '../game/reducer.ts'
 import type { GameState, ItemKind, Phase } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap, ZOOM_LEVELS } from '../render/plan.ts'
@@ -93,6 +93,8 @@ export function Hud({ state, zoom, onZoom, onUseItem, onOpenMap }: Props) {
   const bonus = weaponBonus(player)
   const fencing = isFencing(currentPlayer(state))
   const ghost = isGhost(player)
+  // Numer na zwoju to klawisz, którym można go teraz rzucić.
+  const castable = phase.name === 'explore' && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' ? readySpells(state) : []
   const paintFear = useCallback((buffer: PixelBuffer, time: number) => drawFear(buffer, fear, FEAR_MAX, time), [fear])
   // Powalony Kmicic zamiast ruchów liczy pola, o które może się jeszcze przeczołgać.
   const crawling = player.downed && player.hero === 'kmicic'
@@ -207,6 +209,7 @@ export function Hud({ state, zoom, onZoom, onUseItem, onOpenMap }: Props) {
               >
                 <PixelCanvas width={SLOT} height={SLOT} draw={item ? filledSlotFrame : slotFrame} />
                 {item && <PixelCanvas width={SLOT} height={SLOT} draw={ITEM_PAINT[item]} className="slot__item" label={ITEM_NAMES[item].name} />}
+                {castable.includes(slot) && <span className="slot__key">{slot + 1}</span>}
               </button>
             )
           })}
@@ -370,7 +373,7 @@ export function HintBar({ state, grabbed, onEndTurn }: HintBarProps) {
   const awake = portalsAwake(state.tiles)
   const action = exploring ? describeInteraction(state) : null
   const spent = state.movesLeft === 0
-  const chant = player.items.findIndex((_, slot) => canChant(state, slot))
+  const chants = chantSpells(state)
 
   let message = notice ? NOTICES[notice.code] : ''
   if (!message && crawling) message = `Doczołgaj się do źródła albo na start, a wstaniesz zdrowy. Zostało sił na pola: ${player.crawl}.`
@@ -419,7 +422,7 @@ export function HintBar({ state, grabbed, onEndTurn }: HintBarProps) {
           </Hint>
         )}
         {exploring && player.hero === 'szamanka' && !state.glow && <Hint keyName="F">światło</Hint>}
-        {exploring && !spent && chant >= 0 && <Hint keyName={String(chant + 1)}>rzuć zaklęcie</Hint>}
+        {exploring && !spent && chants.length > 0 && <Hint keyName={chants.map((slot) => slot + 1).join(' / ')}>zaklęcie</Hint>}
         <button
           type="button"
           tabIndex={-1}

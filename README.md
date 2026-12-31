@@ -22,7 +22,7 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 | `F` | światło Szamanki |
 | `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz |
 | `Spacja` / `Enter` / kliknięcie | rzut kostką |
-| `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony; `T` rezygnuje |
+| `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony; gdy masz różne zwoje, `A` `D` wskazuje, który rzucisz; `T` rezygnuje |
 | `1`–`4` albo kliknięcie zwoju poza walką | czar śmierci albo zwój ozdrowienia, za 1 ruch |
 | `T` | oddaj turę (gdy zostały ruchy, naciśnij dwa razy) |
 | `M` | mapa lochu |

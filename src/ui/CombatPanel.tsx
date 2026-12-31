@@ -1,13 +1,13 @@
 import { useCallback, type ReactNode } from 'react'
 import { DODGE_KEYS, MONSTERS, SPELL_ACCURACY, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
-import { bestWeapon, currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isScare, readySpell, weaponBonus } from '../game/reducer.ts'
+import { bestWeapon, currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isScare, readySpells, weaponBonus } from '../game/reducer.ts'
 import type { GameState, MonsterKind, SpellKind } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
 import { drawDie, drawFrame, drawItemIcon, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { damageText, GHOST_STRIKE, ITEM_NAMES, MONSTER_TEXT, STRIKE_NAMES } from './text.ts'
+import { damageText, GHOST_STRIKE, ITEM_NAMES, MONSTER_TEXT, spellEffect, STRIKE_NAMES } from './text.ts'
 
 const DIE = 34
 const KEY = 26
@@ -26,9 +26,6 @@ interface View {
   detail: ReactNode
   tone: Tone
 }
-
-/** Co zaklęcie zrobi w walce, w nawiasie po nazwie. */
-const spellEffect = (spell: SpellKind): string => (spell === 'healing' ? 'odlot do źródła' : `−${SPELLS[spell].damage}`)
 
 const CHORD_TEXT = ['Wciśnij klawisz!', 'Wciśnij dwa naraz!', 'Wciśnij trzy naraz!'] as const
 
@@ -62,7 +59,7 @@ function describeDodge(phase: Extract<GameState['phase'], { name: 'dodge' | 'dod
   }
 }
 
-function describe(state: GameState, kind: MonsterKind): View {
+function describe(state: GameState, kind: MonsterKind, aimed: number): View {
   const { phase } = state
   const foe = MONSTER_TEXT[kind]
   const player = currentPlayer(state)
@@ -102,7 +99,7 @@ function describe(state: GameState, kind: MonsterKind): View {
       const { face, extra } = phase
       const damage = damageOf(player, phase)
       const dice = extra === null ? `Kostka ${face}` : `Kostki ${face} + ${extra || 'pudło'}`
-      const stunned = damage > 0 && readySpell(state) >= 0
+      const stunned = damage > 0 && readySpells(state).length > 0
       const sum = extras ? `${dice}${penalty > 0 ? ` − strach ${penalty}` : ''}${bonus > 0 ? ` + broń ${bonus}` : ''}. ` : ''
       return {
         symbol: <Die owner="player" face={phase.face} />,
@@ -112,7 +109,7 @@ function describe(state: GameState, kind: MonsterKind): View {
       }
     }
     case 'stunned': {
-      const spell = phase.spell ?? (player.items[readySpell(state)] as SpellKind)
+      const spell = phase.spell ?? (player.items[aimed] as SpellKind)
       const symbol = <SpellIcon spell={spell} />
       if (phase.spell && phase.lifted) {
         return { symbol, title: 'Ręka oderwana!', detail: 'Rysuj bez przerwy aż do K. Zacznij od nowa od S!', tone: 'bad' }
@@ -137,7 +134,7 @@ function describe(state: GameState, kind: MonsterKind): View {
     case 'spellCast':
       return { symbol: <SpellIcon spell={phase.spell} />, title: phase.spell === 'healing' ? 'Zmieniasz się!' : 'Znak płonie!', detail: phase.spell === 'healing' ? 'Znak wnika w ciebie, a ramiona porastają błoną.' : ghost ? 'Znak odlatuje, a zwój zostaje u ciebie.' : 'Pergamin obraca się w popiół.', tone: 'good' }
     case 'spellHit': {
-      const more = ghost && readySpell(state) >= 0
+      const more = ghost && readySpells(state).length > 0
       return {
         symbol: <SpellIcon spell={phase.spell} />,
         title: `Zadajesz ${damageText(SPELLS[phase.spell].damage)}!`,
@@ -160,6 +157,8 @@ function describe(state: GameState, kind: MonsterKind): View {
 
 interface Props {
   state: GameState
+  /** Miejsce w plecaku z zaklęciem, które rzuci klawisz E. */
+  aimed: number
   onRoll: () => void
   /** Gracz sięga po zaklęcie, gdy potwór jest ogłuszony. */
   onCast: () => void
@@ -169,14 +168,14 @@ interface Props {
  * Panel walki. Nagłówek, treść i pasek czasu mają stałe miejsce i wymiary, więc
  * między unikami, rzutami i wynikami nic w nim nie skacze.
  */
-export function CombatPanel({ state, onRoll, onCast }: Props) {
+export function CombatPanel({ state, aimed, onRoll, onCast }: Props) {
   const { phase, phaseId } = state
   // Podczas uników przed zjawą na płytce nie ma potwora.
   const { monster } = currentTile(state)
   const dodging = phase.name === 'dodge' || phase.name === 'dodgeResult'
   const haunted = dodging && isScare(phase.by)
   const kind = monster?.kind ?? 'rat'
-  const view = dodging ? describeDodge(phase) : describe(state, kind)
+  const view = dodging ? describeDodge(phase) : describe(state, kind, aimed)
   const waiting = phase.name === 'playerRoll'
   const click = waiting ? onRoll : phase.name === 'stunned' && !phase.spell ? onCast : undefined
   const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : 0
