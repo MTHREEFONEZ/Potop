@@ -367,7 +367,7 @@ const PIPS: Record<number, readonly (readonly [number, number])[]> = {
 
 export type DieOwner = 'bestia' | 'player' | MonsterKind
 
-/** Każdy potwór ma własną kostkę: ze skóry, z nagrobnego kamienia, z kości, z żelaza, z kudłatej skóry, z żółtej łuski i ze skrzepłej krwi. */
+/** Każdy potwór ma własną kostkę: ze skóry, z nagrobnego kamienia, z kości, z żelaza, z kudłatej skóry, z żółtej łuski, ze skrzepłej krwi i z czarnych piór. */
 const DICE: Record<DieOwner, { body: Ink; pip: Ink }> = {
   player: { body: { ...BONE, ramp: tones(5, '#6d6250', '#b9ab8d', '#efe4c6', '#ffffff'), grain: 0.6 }, pip: { ramp: [C.black] } },
   rat: { body: { ...LEATHER, ramp: tones(5, '#1c0d10', '#4a1f22', '#7a3531', '#a95a48'), grain: 0.8 }, pip: { ...GOLD, edge: undefined } },
@@ -378,6 +378,7 @@ const DICE: Record<DieOwner, { body: Ink; pip: Ink }> = {
   licho: { body: { ...BONE, ramp: tones(5, '#3a2f20', '#75654a', '#a8946c', '#d6c69c'), grain: 1 }, pip: { ramp: tones(3, '#7a1420', '#c22d2e') } },
   bestia: { body: { ...BONE, ramp: tones(5, '#20100a', '#5a3220', '#94583a', '#c98a5c'), grain: 1 }, pip: { ramp: tones(3, '#ffc52e', '#fff3b0') } },
   wapierz: { body: { ...LEATHER, ramp: tones(5, '#14060c', '#3a0d18', '#621624', '#8c2430'), grain: 0.9 }, pip: { ramp: tones(3, '#c9d6e6', '#ffffff') } },
+  zeber: { body: { ...LEATHER, ramp: tones(5, '#07080d', '#161a26', '#2b3346', '#556a84'), grain: 1 }, pip: { ramp: tones(3, '#f0949a', '#ffe0d8') } },
 }
 
 /** Kostka. `spin` to obrót w radianach (0 = leży płasko). Ścianka 0 to pudło: krzyżyk. */

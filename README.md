@@ -31,8 +31,8 @@ Okno pojawia się po wyborze postaci. Ustawienia obowiązują do końca gry; dom
 
 | Ustawienie | Możliwości |
 | --- | --- |
-| agresywność potworów | *statyczne* nie ruszają się z miejsca; ***niespokojne*** krążą po ciemnych korytarzach, do 4 pól na turę; *żądne krwi* gonią najbliższego gracza, który stoi na nogach, do 8 pól na turę |
-| potwory w grze | każdego można odznaczyć; **domyślnie są wszystkie**. Bez klucznika nie ma kluczy, więc skrzynie zostają zamknięte. Gdy odznaczysz wszystkie, w komnatach są same skrzynie |
+| agresywność potworów | *statyczne* nie ruszają się z miejsca; ***niespokojne*** krążą po ciemnych korytarzach, do 4 pól na turę; *żądne krwi* gonią najbliższego gracza, który stoi na nogach, do 8 pól na turę. Zeber chodzi dwa razy dalej |
+| potwory w grze | każdego można odznaczyć; **domyślnie są wszystkie**. Miejsca odznaczonych zajmują po równo pozostali, ale kluczników nie przybywa. Bez klucznika nie ma kluczy, więc skrzynie zostają zamknięte. Bez Zebera gra nie ma końca. Gdy odznaczysz wszystkie, w komnatach są same skrzynie |
 | źródła światła | *ciemność*: pochodnie płoną tylko na płytce startowej; ***loch***: światło trafia się czasem; *trasa turystyczna*: świeci się ponad połowa lochu; *wystawa*: nie ma ciemnych miejsc |
 
 ## Sterowanie
@@ -132,7 +132,8 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 - Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy.
 - Na sąsiednią płytkę wychodzi się tylko przodem. Na odkrytą płytkę wchodzisz, schylając się pod łukiem. Przy wejściu w nieznane mrok zamyka się na progu i rozstępuje za nim.
 - Wejście w ciemność losuje płytkę. Ty decydujesz, jak ją obrócić, byle dało się do niej wejść. Podgląd pokazuje, jak łączy się z sąsiednimi.
-- W nowej komnacie czeka potwór albo skrzynia skarbów. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
+- Loch ma 128 płytek i startową: 64 zwykłe komnaty, 56 korytarzy i 8 komnat ze źródłem, które zajmują miejsca korytarzy. Kształt mapy zależy od was. Gdy odkryjecie ostatnią płytkę, wszystkie pozostałe wyjścia okazują się zawalone. Ile już znacie, widać nad dużą mapą (`M`).
+- W każdej zwykłej komnacie czeka potwór albo skrzynia skarbów. Los decyduje tylko o kolejności, bo na cały loch przypada: 12 skrzyń, 12 kluczników, 8 szczurów, 8 wąpierzy oraz po 6 biesów, lich, szkieletów z mieczem, 5 toporników i jeden Zeber. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
 - Wzrok sięga dwóch płytek w przód. Trzecią kryje mroczna aura, chyba że coś tam świeci: pochodnie, czary, czynny teleport albo świeca drugiego gracza.
 - Bez życia uciekasz na najbliższe pole bez potwora i padasz. Następną turę oddajesz, żeby odzyskać 1 punkt życia, a wstajesz w kolejnej. Dopóki leżysz, obraz się rozmywa, a powieki co chwilę ciężko opadają. Omdlenie zeruje strach i zdejmuje udrękę.
 
@@ -146,9 +147,17 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 
 - Gdy obaj gracze skończą, ruszają się potwory, które już się ujawniły. Ich tura robi się sama.
 - To, jak chodzą, zależy od ustawień świata. Statyczne stoją, więc ich tury nie ma.
-- Niespokojne przechodzą 1–4 pola po ciemnych, odkrytych korytarzach. Nie wchodzą do komnat ani w światło pochodni.
-- Żądne krwi idą najkrótszą drogą do najbliższego stojącego gracza, najwyżej 8 pól, także przez światło i komnaty. Gdy obaj leżą, nikogo nie gonią.
+- Niespokojne przechodzą 1–4 pola po ciemnych, odkrytych korytarzach. Nie wchodzą do komnat ani w światło pochodni. Zeber przechodzi 1–8 pól.
+- Żądne krwi idą najkrótszą drogą do najbliższego stojącego gracza, najwyżej 8 pól (Zeber 16), także przez światło i komnaty. Gdy obaj leżą, nikogo nie gonią.
 - Gdy wejdzie na pole gracza, który stoi, zaczyna się walka. Przez pole leżącego może przejść, ale się na nim nie zatrzyma.
+
+### Zeber i koniec gry
+
+- Zeber to boss: jest jeden na cały loch i może się trafić w każdej komnacie, od pierwszej do ostatniej. Potem chodzi jak inne potwory, tylko dwa razy dalej.
+- Gdy kogoś dopadnie, zamyka piórami wszystkie wyjścia i skacze mu prosto w twarz. Walkę zawsze zaczyna on, a jego cios potrafi powalić od razu z pełnego życia.
+- Ze zwojem ozdrowienia można się stamtąd wymknąć jako nietoperz. Kto padnie, ucieka jak po każdej przegranej walce.
+- Z pokonanego Zebera wylatuje skarb wart 1,5 punktu, który od razu bierze pogromca. Na tym gra się kończy: wygrywa ten, kto ma najwięcej punktów ze skrzyń i skarbu. Przy równej liczbie jest remis.
+- Bot sam szuka Zebera dopiero, gdy ma pełne życie, dobrą broń, a skarb dałby mu zwycięstwo.
 
 ### Potwory
 
@@ -161,8 +170,9 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 | Młody bies | 8 | ✕ ✕ 1 1 2 2 | 2–4 | 1,65 s | 1–3 | zaklęcie bólu |
 | Licho, co nigdy nie śpi | 7 | ✕ ✕ 1 1 2 3 | 3–6 | 1,83 s | 1–3 | czar śmierci |
 | Wąpierz | 9 | ✕ 1 1 1 2 3 | 3–5 | 1,48 s | 1–3 | zwój ozdrowienia |
+| **Zeber** (boss) | 15 | 2 2 3 3 4 5 | 3–5 | 1,15 s | 1–3 | skarb: 1,5 punktu |
 
-Im więcej życia ma potwór na początku walki, tym mniej czasu na unik. Rany go nie przyspieszają ani nie spowalniają.
+Im więcej życia ma potwór na początku walki, tym mniej czasu na unik, ale nigdy mniej niż 1,15 s. Rany go nie przyspieszają ani nie spowalniają.
 
 Unikniesz wszystkich ataków: zaczynasz walkę. Pomylisz klawisz albo nie zdążysz: zaczyna potwór. Potem rzucacie na zmianę.
 
@@ -219,11 +229,14 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | `MONSTERS`, `WEAPON_BONUS` | życie, kostki, uniki i liczba klawiszy naraz oraz premie z broni |
 | `SPELLS`, `STUN_TIME`, `SPELL_ACCURACY`, `SPELL_FINISH` | obrażenia zaklęć, czas ogłuszenia, wymagane pokrycie znaku i jak blisko K trzeba dojechać |
 | `CURSE` | ile życia zabiera czar śmierci i udręka |
-| `REACTION` | ile czasu na unik daje potwór i ile zabiera każdy punkt jego życia |
+| `REACTION` | ile czasu na unik daje potwór, ile zabiera każdy punkt jego życia i ile zostaje zawsze |
+| `TREASURE`, `pace` w `MONSTERS` | ile punktów daje skarb Zebera i ile razy dłuższe ma ruchy |
 | `PANIC_STEP`, `SCARE_TIME`, `FEAR_PENALTY` | jak szybko rośnie panika, ile daje czasu i o ile strach osłabia ataki |
 | `DEFAULT_WORLD` | domyślne ustawienia świata |
 | `LIGHTS` | jak często trafia się światło przy każdym ustawieniu |
-| `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się wiatr, źródło i teleport |
+| `TILE_LIMITS`, `SPRINGS` | ile jest korytarzy i komnat oraz ile miejsc na korytarze zajmują źródła |
+| `CHESTS`, `count` w `MONSTERS` | ile jest skrzyń i każdego potwora; razem tyle, ile zwykłych komnat |
+| `WIND_CHANCE`, `PORTAL_CHANCE` | jak często trafia się wiatr i teleport |
 | `SCARE_CHANCE` | jak często w totalnym lęku pojawia się zjawa |
 | `PROWL_STEPS` | do ilu pól na turę przechodzą potwory przy każdej agresywności |
 | `BOT` | jak często bot myli uniki i znaki, dostrzega zjawy i rzuca czar śmierci |
@@ -244,4 +257,4 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 - `src/ui/` – okna i elementy ekranu
 - `src/audio/` – dźwięk: `sounds.ts` to przepisy na dźwięki i ich głośność, `score.ts` mówi, co i kiedy gra, a `mixer.ts` je tworzy
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Łowcę i bestię buduje `hunter.ts`, a części wspólne dla wszystkich postaci są w `body.ts`. Przebieg egzorcyzmu i cofający się zegar są w `exorcism.ts`, a okna łowów i rabunku w `src/ui/HuntPanel.tsx` i `src/ui/LootWindow.tsx`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Zamek ze zdjęcia, skarpę i upadek po „Graj” rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Okno ustawień świata jest w `src/ui/WorldChoice.tsx`, a trasy potworów liczą `prowlPaths` i `huntPath` w `src/game/dungeon.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Łowcę i bestię buduje `hunter.ts`, a części wspólne dla wszystkich postaci są w `body.ts`. Przebieg egzorcyzmu i cofający się zegar są w `exorcism.ts`, a okna łowów i rabunku w `src/ui/HuntPanel.tsx` i `src/ui/LootWindow.tsx`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Zamek ze zdjęcia, skarpę i upadek po „Graj” rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Okno ustawień świata jest w `src/ui/WorldChoice.tsx`, a trasy potworów liczą `prowlPaths` i `huntPath` w `src/game/dungeon.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Zeber, jego skok w twarz, zasłony z piór i skarb są w `src/render/zeber.ts`, a okno z wynikiem w `src/ui/FinaleWindow.tsx`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.

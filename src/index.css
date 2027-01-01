@@ -1574,7 +1574,7 @@ button.slot:enabled:hover {
 /* ---------- Ustawienia świata ---------- */
 
 .window--world {
-  --w: 320;
+  --w: 346;
   --h: 158;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: calc(var(--px) * 18) minmax(0, 1fr) calc(var(--px) * 26);
@@ -1700,6 +1700,92 @@ button.slot:enabled:hover {
   color: #df7126;
 }
 
+/* ---------- Koniec gry ---------- */
+
+.window--finale {
+  --w: 260;
+  --h: 150;
+  grid-template-rows: calc(var(--px) * 18) calc(var(--px) * 74) calc(var(--px) * 36) minmax(0, 1fr);
+}
+
+.window--finale .window__header,
+.window--finale .window__footer {
+  justify-content: center;
+  gap: calc(var(--px) * 8);
+}
+
+.window--finale .window__footer {
+  align-items: start;
+}
+
+.finale {
+  display: grid;
+  grid-template-columns: repeat(2, calc(var(--px) * 112));
+  justify-content: center;
+  gap: calc(var(--px) * 8);
+}
+
+.finale__player {
+  display: grid;
+  grid-template-rows: repeat(4, calc(var(--px) * 12)) minmax(0, 1fr);
+  padding: calc(var(--px) * 2) calc(var(--px) * 6);
+  border: var(--px) solid #323c39;
+}
+
+.finale__player[data-won='true'] {
+  border-color: #fbf236;
+  background: #1a1d12;
+}
+
+.finale__hero {
+  color: #847e87;
+}
+
+.finale__row {
+  display: grid;
+  grid-template-columns: calc(var(--px) * 10) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--px) * 3);
+  color: #9badb7;
+}
+
+.finale__row b {
+  color: #cbdbfc;
+  font-weight: 400;
+}
+
+.finale__row[data-none='true'] {
+  opacity: 0.45;
+}
+
+.finale__total {
+  align-self: center;
+  color: #fbf236;
+  font-family: 'Tiny5', monospace;
+  font-size: calc(var(--px) * 16);
+  line-height: 1;
+  text-align: center;
+}
+
+.finale__result {
+  display: grid;
+  place-items: center;
+}
+
+.finale__button {
+  width: calc(var(--px) * 86);
+  height: calc(var(--px) * 15);
+  border: var(--px) solid #323c39;
+  background: #000;
+  color: #cbdbfc;
+  white-space: nowrap;
+}
+
+.finale__button[data-focused='true'] {
+  border-color: #fbf236;
+  color: #fbf236;
+}
+
 /* ---------- Ostrzeżenie przed zjawą ---------- */
 
 .warning {
@@ -1764,6 +1850,18 @@ button.slot:enabled:hover {
   top: 0;
   bottom: 0;
   align-content: center;
+}
+
+/* Imię bossa i panel walki pojawiają się dopiero po jego skoku w twarz, żeby go nie zasłaniać. */
+.banner[data-late='true'],
+.window--combat[data-late='true'] {
+  animation: late 1ms 3.4s both;
+}
+
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
 }
 
 /* Liczba obrażeń wyskakuje z miejsca trafienia i gaśnie. */

@@ -69,9 +69,18 @@ const WAITING: readonly Cell[] = [{ x: 0, y: 0.34 }, { x: -0.24, y: -0.22 }, { x
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
+<<<<<<< HEAD
 const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'handover', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'morph', 'loot'])
+=======
+/** Wejście bossa, w ms: oczy w mroku, skrzydła zamykają wyjścia, skok w twarz, powrót na miejsce. */
+export const BOSS = { lurks: 250, shuts: 900, leaps: 2150, lands: 2290, lets: 3050, back: 3450 } as const
+/** Po tylu ms od śmierci bossa wynurza się z niego skarb. */
+export const HOARD_RISES = 950
+
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'morph', 'loot'])
+>>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
-const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
+const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead', 'trophy', 'finale'])
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 export const smooth = (t: number): number => {
@@ -423,7 +432,7 @@ export class Camera {
 
     // W walce patrzymy niżej, żeby panel nie zasłaniał szczura; wysokim potworom patrzymy w oczy.
     const foe = isCombat(phase) ? tileAt(state.tiles, player.cell)?.monster : null
-    let look = isCombat(phase) ? (foe && foe.kind !== 'rat' ? 0.045 : 0.11) : phase.name === 'unlock' ? 0.09 : 0
+    let look = isCombat(phase) ? (foe?.kind === 'zeber' ? -0.075 : foe && foe.kind !== 'rat' ? 0.045 : 0.11) : phase.name === 'unlock' ? 0.09 : 0
     let lean = 0
     // Na starcie ogień jest w kręgu na podłodze, a w komnatach – w pochodniach na murach.
     const fire = fireNearby(state)
@@ -532,6 +541,17 @@ export class Camera {
         stepping(elapsed / DURATION.retreatStep, 3)
         eye -= 0.05
         break
+      case 'event': {
+        if (!phase.boss) break
+        // Boss skacze prosto w twarz: gracz odskakuje, a głowa trzęsie mu się, dopóki potwór przy niej skrzeczy.
+        const since = elapsed - BOSS.leaps
+        const shock = since < 0 ? 0 : smooth(since / 90) * (1 - smooth((elapsed - BOSS.lets) / 500)) * (this.calm ? 0.15 : 1)
+        lunge = -0.05 * smooth(since / 160) * (1 - smooth((elapsed - BOSS.lets) / 600))
+        sway = Math.sin(elapsed * 0.061) * 0.014 * shock
+        roll = Math.sin(elapsed * 0.047) * 0.05 * shock
+        drop = 0.02 * shock
+        break
+      }
       case 'dodgeResult':
         if (phase.outcome === 'dodged') {
           const { kind, way } = dodgeOf(bodyOf(player), phase.attack)

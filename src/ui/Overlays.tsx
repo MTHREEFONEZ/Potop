@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+<<<<<<< HEAD
 import { CURSE, SPELLS } from '../game/config.ts'
 import { currentPlayer, currentTile, damageOf, isBotTurn, isHotseat } from '../game/reducer.ts'
+=======
+import { CURSE, SPELLS, TREASURE } from '../game/config.ts'
+import { currentPlayer, currentTile, damageOf, isBotTurn } from '../game/reducer.ts'
+>>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
 import type { GameState, Phase } from '../game/types.ts'
 import { FOCAL, type Camera } from '../render/camera.ts'
 import { QUARTER, turnBetween } from '../render/gaze.ts'
@@ -9,7 +14,7 @@ import type { PixelBuffer } from '../render/spray.ts'
 import { drawWarning, WARNING_SIZE } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
 import { SprayText } from './SprayText.tsx'
-import { MONSTER_TEXT } from './text.ts'
+import { MONSTER_TEXT, pointsText } from './text.ts'
 
 /** Bez karty graficznej nie da się narysować lochu: mówimy, co z tym zrobić. */
 export function Unsupported() {
@@ -31,11 +36,18 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
       const { monster } = currentTile(state)
       if (!monster || phase.event === 'chest') return { text: 'SKARB!', color: HEX.yellow }
       // W turze potworów ekran należy nagle do zaatakowanego gracza: mówimy, do którego.
+<<<<<<< HEAD
       const victim = phase.meeting === 'ambush' && state.players.length > 1 ? `GRACZ ${state.current + 1}: ` : ''
+=======
+      const victim = phase.meeting === 'ambush' ? `GRACZ ${state.current + 1}: ` : ''
+      // Imię bossa pada dopiero po jego skoku, żeby nie zdradzić go za wcześnie.
+>>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
       return { text: victim + MONSTER_TEXT[monster.kind].banner, color: victim ? PLAYER_LOOKS[state.current].hex : HEX.rose }
     }
     case 'chestOpen':
       return { text: '+1 PUNKT!', color: HEX.yellow }
+    case 'trophy':
+      return { text: `+${pointsText(TREASURE)} PUNKTU!`, color: HEX.yellow }
     case 'scareHit':
       return { text: phase.seen ? '-1 ŻYCIE!' : 'ZA PÓŹNO! -1', color: HEX.rose }
     case 'scareGone':
@@ -68,7 +80,7 @@ export function Banner({ state }: { state: GameState }) {
   const low = phase.name === 'event' && phase.event === 'monster' && currentTile(state).monster?.kind !== 'rat'
   const place = phase.name === 'turnIntro' ? 'banner banner--center' : low ? 'banner banner--low' : 'banner'
   return (
-    <div className={place} data-testid="baner">
+    <div className={place} data-late={phase.name === 'event' && phase.boss} data-testid="baner">
       <SprayText key={state.phaseId} text={banner.text} color={banner.color} size={3} />
     </div>
   )

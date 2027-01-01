@@ -1,7 +1,9 @@
 import type { MonsterKind } from '../game/types.ts'
+import { arc, footLift, leanOf, mix, reeling, SIDES } from './anatomy.ts'
 import { battleAxe, broadsword, dagger, HELD, keyRing } from './armory.ts'
 import { add, between, dye, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import { hash2, type Surface } from './spray.ts'
+import { buildZeber, zeberLurks } from './zeber.ts'
 
 // Potwory jako modele 3D. Stoją przodem w stronę osi z, a cios idzie naprawdę do przodu, na gracza.
 // Nowy potwór to jedna funkcja lepiąca model i wpis w MONSTERS.
@@ -17,6 +19,8 @@ export interface MonsterPose {
   dead?: boolean
   /** 0–1: ogłuszony kręci głową i skacze z nogi na nogę. */
   dizzy?: number
+  /** 0–1: jak szeroko boss rozkłada skrzydła. */
+  flare?: number
 }
 
 interface MonsterModel {
@@ -37,19 +41,18 @@ const model = new Model()
 
 export function drawMonster(target: Surface, lens: Lens, placement: Omit<Placement, 'unit'> & { size?: number }, kind: MonsterKind, pose: MonsterPose, options: RenderOptions = {}, eyesOnly = false): void {
   const { unit, build, eyes } = MONSTERS[kind]
-  const { swipe = 0, dead = false, jaw, dizzy = 0 } = pose
+  const { swipe = 0, dead = false, jaw, dizzy = 0, flare = 0 } = pose
   const place = { ...placement, unit: unit * (placement.size ?? 1) }
   const depth = Math.max(0.05, (place.x - lens.x) * lens.fx + (place.y - lens.y) * lens.fy)
   model.begin(dead ? 0 : pose.time, (lens.focal / depth) * place.unit)
   // Oddech i kołysanie przeskakują z klatki na klatkę, jak w filmie rysunkowym.
   if (eyesOnly) eyes(model)
-  else build(model, { jaw, swipe, dead, dizzy: dead ? 0 : dizzy, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
+  else build(model, { jaw, swipe, dead, flare, dizzy: dead ? 0 : dizzy, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
   model.paint(target, lens, place, { fringe: eyesOnly ? undefined : FRINGE, ...options })
 }
 
 // ---------- Wspólne kawałki ----------
 
-const SIDES = [-1, 1] as const
 const BONE = dye('#f6ecd2', '#c8b792', '#7f705c')
 const HOLLOW = flat('#120c18')
 const PIT = flat('#08050c')
@@ -64,10 +67,6 @@ const GOLD_EYES: Glare = [glow('#d9861f'), glow('#fff0a0')]
 const COLD_EYES: Glare = [glow('#4f8cff'), glow('#e2efff')]
 const RED_EYES: Glare = [glow('#d92b2b'), glow('#ffb45a')]
 
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t
-/** Łuk od 0 przez 1 z powrotem do 0. */
-const arc = (t: number): number => Math.sin(Math.max(0, Math.min(1, t)) * Math.PI)
-
 /** Chwyt broni: gdzie jest dłoń i dokąd biegnie ostrze. */
 type Grip = readonly [hand: Vec, up: Vec]
 /** Droga dłoni z bronią: spoczynek, zamach nad głowę i cios w gracza. */
@@ -75,14 +74,6 @@ function gripAt(swipe: number, [rest, high, low]: readonly [Grip, Grip, Grip]): 
   const [from, to, t] = swipe < 0.5 ? [rest, high, swipe * 2] : [high, low, swipe * 2 - 1]
   return [between(from[0], to[0], t), between(from[1], to[1], t)]
 }
-/** Rytm skakania ogłuszonego potwora: od −1 (stoi na lewej nodze) do 1 (na prawej). */
-export const hopAt = (time: number): number => Math.sin(time * 6.4)
-/** O ile jednostek ogłuszony podnosi stopę po stronie `side`. */
-const footLift = (side: number, dizzy: number, time: number): number => Math.max(0, -side * hopAt(time)) * dizzy * 5
-/** Głowa ogłuszonego zatacza kółka; `rest` to jej zwykłe ustawienie. */
-const reeling = ([pitch, yaw, roll]: Vec, dizzy: number, time: number): Vec => [pitch + Math.sin(time * 5) * 0.2 * dizzy, yaw, roll + Math.cos(time * 5) * 0.34 * dizzy]
-/** Pochylenie tułowia: przy zamachu do tyłu, przy ciosie do przodu. */
-const leanOf = (swipe: number): number => (swipe < 0.5 ? -0.24 * swipe : mix(-0.12, 0.34, swipe * 2 - 1))
 
 function hexagon(at: (x: number, y: number) => Vec, x: number, y: number, wide: number, tall: number, lift = 0): Vec[] {
   return [[-1, 0], [-0.5, -0.9], [0.5, -0.9], [1, 0], [0.5, 0.9], [-0.5, 0.9]].map(([u, v]) => add(at(x + u * wide, y + v * tall), [0, 0, lift]))
@@ -1051,4 +1042,5 @@ export const MONSTERS: Record<MonsterKind, MonsterModel> = {
   bies: { unit: 0.0052, middle: 0.17, crown: 84, flesh: true, build: buildBies, eyes: (m) => m.within(BIES_HEAD, [BIES_BOW, 0, 0], () => biesEyes(m)) },
   licho: { unit: 0.0053, middle: 0.24, crown: 91, flesh: true, build: buildLicho, eyes: (m) => m.within(LICHO_HEAD, [0, 0, 0], () => lichoEye(m, 0)) },
   wapierz: { unit: 0.0053, middle: 0.27, crown: 84, flesh: true, build: buildWapierz, eyes: (m) => m.within(WAPIERZ_HEAD, [0, 0, 0], () => wapierzEyes(m)) },
+  zeber: { unit: 0.0053, middle: 0.27, crown: 92, flesh: true, build: buildZeber, eyes: zeberLurks },
 }

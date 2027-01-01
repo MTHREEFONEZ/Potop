@@ -39,8 +39,10 @@ export type WeaponKind = 'daggers' | 'sword' | 'axe'
 export type SpellKind = 'pain' | 'death' | 'healing'
 export type ItemKind = 'key' | SpellKind | WeaponKind
 
-/** Szczur, szkielet klucznik, szkielet z mieczem, topornik, młody bies, licho i wąpierz. */
-export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman' | 'bies' | 'licho' | 'wapierz'
+/** Szczur, szkielet klucznik, szkielet z mieczem, topornik, młody bies, licho, wąpierz i Zeber – boss. */
+export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman' | 'bies' | 'licho' | 'wapierz' | 'zeber'
+/** Co czeka w nowej komnacie. */
+export type Encounter = MonsterKind | 'chest'
 /** Zjawy totalnego lęku: blada twarz, las rąk i wielka paszcza. */
 export type ScareKind = 'wraith' | 'hands' | 'maw'
 export type Attacker = MonsterKind | ScareKind
@@ -174,7 +176,7 @@ export type Phase =
   /** `placed` – na płytkę odkrytą w tym ruchu, `breach` – przez wyrwę w murze, a nie przejściem. */
   | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean }
   /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów, czy bestia jego. */
-  | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' | 'hunt' }
+  | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' | 'hunt'; /** Boss rzuca się graczowi prosto w twarz. */ boss?: boolean }
   /** Trzeba przytrzymać naraz wszystkie klawisze z `keys`; `held` to te, które już są wciśnięte. */
   | { name: 'dodge'; by: Attacker; attack: number; total: number; keys: readonly string[]; held: readonly string[]; ms: number }
   | { name: 'dodgeResult'; by: Attacker; attack: number; total: number; keys: readonly string[]; outcome: DodgeOutcome }
@@ -223,6 +225,10 @@ export type Phase =
   | { name: 'foeStrike'; face: number }
   | { name: 'foeHit'; face: number }
   | { name: 'foeDead'; kind: MonsterKind }
+  /** Pogromca bossa bierze jego skarb; punkty są już wpisane. */
+  | { name: 'trophy' }
+  /** Koniec gry: liczenie punktów. Pogromca bossa to gracz, który ma turę. */
+  | { name: 'finale' }
   | { name: 'retreat'; path: readonly Cell[]; step: number; dir: Dir }
   | { name: 'fall' }
   | { name: 'downed' }
@@ -265,6 +271,7 @@ export type PhaseName = Phase['name']
 /** Krótkie podpowiedzi, które nie zmieniają stanu gry (np. „nie masz już ruchów"). */
 export type NoticeCode =
   | 'rubble'
+  | 'mapEnd'
   | 'noMoves'
   | 'confirmEnd'
   | 'inventoryFull'
@@ -313,6 +320,8 @@ export interface GameState {
   movesLeft: number
   /** Trwa tura potworów; po każdej walce sprawdzamy, czy ktoś jeszcze nie został zaatakowany. */
   prowling: boolean
+  /** Ile skrzyń i których potworów gracze już odkryli. */
+  met: Readonly<Partial<Record<Encounter, number>>>
   /** Pole, na którym Szamanka wzbudziła światło w tej turze. Świeci ono i osiem pól wokół. */
   glow: Cell | null
   /** Miejsca w plecaku ze zwojami, których Czarna dama użyła już w tej walce. */
@@ -326,10 +335,16 @@ export interface GameState {
 }
 
 export type Action =
+<<<<<<< HEAD
   /** `players` – ilu ludzi zagra na zmianę przy tym komputerze; bez tej liczby gra się z botem. */
   | { type: 'start'; players?: number }
   /** Następny gracz siedzi już przy komputerze. */
   | { type: 'ready' }
+=======
+  | { type: 'start' }
+  /** Po finale: nowa gra w tym samym świecie (`again`) albo powrót na ekran tytułowy. */
+  | { type: 'restart'; seed: number; again: boolean }
+>>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
   | { type: 'aimHero'; hero: HeroKind }
   | { type: 'pickHero' }
   | { type: 'setWorld'; world: World }

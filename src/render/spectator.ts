@@ -19,7 +19,7 @@ export const STYLE = {
   lens: { far: 0.7, low: 0.5, steep: 1.3, roof: 0.09, glide: 1.7, focal: 0.6 },
   drone: { far: 0.62, low: 0.42, steep: 0.3, roof: 0.1, glide: 2.4, focal: FOCAL },
 } as const
-const TOGETHER: ReadonlySet<PhaseName> = new Set<PhaseName>(['event', 'foeDead', 'unlock', 'chestOpen', 'maul', 'loot'])
+const TOGETHER: ReadonlySet<PhaseName> = new Set<PhaseName>(['event', 'foeDead', 'trophy', 'unlock', 'chestOpen', 'maul', 'loot'])
 /** Największa szybkość oka, w płytkach na sekundę. */
 const DRIFT = { lens: 0.4, drone: 0.7 } as const
 /** O tyle lepsze musi być nowe miejsce, żeby oko się do niego przeniosło. */
@@ -172,6 +172,8 @@ function bestPerch(tiles: Tiles, tile: Tile, subject: Cell, busy: readonly Cell[
     // W walce muszą się zmieścić obie strony, więc liczy się odległość od bliższej.
     const near = fighting ? Math.min(away, distance(spot, tile)) : 0
     let score = (fighting ? Math.min(0.56, near) * 7 : -((away - far) ** 2) * 4) - (away < 0.3 ? 2 : 0) - (seen(spot, subject) ? 0 : 5)
+    // Zeber jest wielki, a przejścia zasłaniają pióra, więc jego walkę widać dobrze tylko z rogów komnaty.
+    if (fighting && flight === 'lens' && tile.monster?.kind === 'zeber' && Math.min(Math.abs(spot.x - tile.x), Math.abs(spot.y - tile.y)) < 0.1) score -= 3
     // Podgląd patrzy trochę z boku, żeby nikt nie zasłaniał drugiego. Oko, na które patrzy gracz, zagląda zza potwora.
     if (fighting) score += flight === 'lens' ? Math.abs(Math.sin(side)) * 0.5 : Math.cos(side) * 1.4
     else score += Math.cos(side) * (flight === 'lens' ? 0.12 : 0.6)

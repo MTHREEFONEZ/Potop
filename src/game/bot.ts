@@ -1,9 +1,9 @@
-import { BOT, FEAR_MAX, INVENTORY_SLOTS, MONSTERS, PLAYER_MAX_HP, WEAPON_BONUS, WEAPON_SLOTS } from './config.ts'
+import { BOT, FEAR_MAX, INVENTORY_SLOTS, MONSTERS, PLAYER_MAX_HP, TREASURE, WEAPON_BONUS, WEAPON_SLOTS } from './config.ts'
 import { cellKey, DIRS, isBreach, neighbour, passageAt, pathToHealing, sameCell, tileAt, turnDir } from './dungeon.ts'
 import { belongingsOf, chantSpells, currentPlayer, currentTile, interactionOf, isGhost, isHungry, isSpell, isWeapon, nailOf, preyOf, readySpells, victimsOf } from './reducer.ts'
 import { random } from './rng.ts'
 import { SIGIL_LINES, type Point } from './spells.ts'
-import type { Action, Cell, Dir, GameState, ItemKind, Phase, Player, SpellKind, Tile, WeaponKind } from './types.ts'
+import type { Action, Cell, Dir, GameState, ItemKind, Phase, Player, Monster, SpellKind, Tile, WeaponKind } from './types.ts'
 
 // Gracz komputerowy. Dostaje stan gry i mówi, co by teraz zrobił i po jakim namyśle. Gra na tych samych
 // zasadach co człowiek: wysyła te same akcje i nie wie nic o tym, czego jeszcze nie odkryto.
@@ -127,15 +127,17 @@ function wants(player: Player, item: ItemKind): boolean {
 }
 
 /** Ile warte jest dojście na tę płytkę; im dalej, tym mniej z tego zostaje. */
-function worthOf(player: Player, tile: Tile, fresh: boolean): number {
+function worthOf(state: GameState, tile: Tile, fresh: boolean): number {
+  const player = currentPlayer(state)
   const hasKey = player.items.includes('key')
   const worth = [0]
   if (tile.chest === 'closed' && hasKey) worth.push(14)
   if (tile.healing && (player.hp < PLAYER_MAX_HP || player.cursed || player.wounds > 0)) worth.push(isWounded(player) ? 16 : player.wounds > 0 ? 8 : player.hp === 3 ? 6 : 2)
   if (!tile.monster) for (const item of tile.items) if (wants(player, item)) worth.push(item === 'key' ? (hasKey ? 3 : 11) : isSpell(item) ? 6 : 7)
   if (tile.monster) {
-    const { drop } = MONSTERS[tile.monster.kind]
-    if (wants(player, drop)) worth.push(drop === 'key' ? (hasKey ? 3 : 11) : 6)
+    const { drop, boss } = MONSTERS[tile.monster.kind]
+    if (boss && daresBoss(state)) worth.push(22)
+    if (drop && wants(player, drop)) worth.push(drop === 'key' ? (hasKey ? 3 : 11) : 6)
   }
   if (tile.lit && (player.fear === FEAR_MAX || (!player.candle && tile.kind === 'chamber'))) worth.push(4)
   // Ciemność kusi zdrowych: tam czekają skrzynie, potwory i łupy.
@@ -143,8 +145,15 @@ function worthOf(player: Player, tile: Tile, fresh: boolean): number {
   return Math.max(...worth)
 }
 
-/** Ile „płytek" kosztuje wejście w walkę: tym więcej, im mniej życia i im słabsza broń. */
-const dangerOf = ({ hp, weapons }: Player): number => 2 + (PLAYER_MAX_HP - hp) * 3 - Math.min(2, weapons.length)
+/** Ile „płytek" kosztuje wejście w walkę: tym więcej, im mniej życia i im słabsza broń. Bossa boi się o wiele bardziej. */
+const dangerOf = ({ hp, weapons }: Player, { kind }: Monster): number => 2 + (PLAYER_MAX_HP - hp) * 3 - Math.min(2, weapons.length) + (MONSTERS[kind].boss ? 6 : 0)
+
+/** Śmierć bossa kończy grę, więc bot idzie na niego dopiero, gdy jest zdrowy, dobrze uzbrojony, a skarb da mu zwycięstwo. */
+function daresBoss(state: GameState): boolean {
+  const player = currentPlayer(state)
+  const rival = state.players.find((other) => other !== player)!
+  return player.hp === PLAYER_MAX_HP && player.points + TREASURE > rival.points && (weaponBonus(player) >= 4 || player.hero === 'dama' || player.beast)
+}
 
 /** Kierunek następnego kroku: ku miejscu, które najbardziej opłaca się odwiedzić. */
 function nextStep(state: GameState): Dir | null {
@@ -159,7 +168,7 @@ function nextStep(state: GameState): Dir | null {
     for (const dir of DIRS) {
       if (!open(cell, dir)) continue
       const next = neighbour(cell, dir)
-      const price = cost + 1 + (tileAt(tiles, next)!.monster ? dangerOf(player) : 0)
+      const price = cost + 1 + (tileAt(tiles, next)!.monster ? dangerOf(player, tileAt(tiles, next)!.monster!) : 0)
       const known = routes.get(cellKey(next))
       if (known && known.cost <= price) continue
       routes.set(cellKey(next), { cell: next, cost: price, first: first ?? dir })
@@ -172,7 +181,10 @@ function nextStep(state: GameState): Dir | null {
     const here = sameCell(cell, player.cell)
     // Na własnej płytce wszystko, co się dało, już zrobił: zostaje tylko wejście w mrok.
     if (here && dark.length === 0) continue
-    const score = here ? worthOf(player, { ...tileAt(tiles, cell)!, chest: null, items: [], healing: false, lit: false }, true) : worthOf(player, tileAt(tiles, cell)!, dark.length > 0) - cost
+    const worth = here ? worthOf(state, { ...tileAt(tiles, cell)!, chest: null, items: [], healing: false, lit: false }, true) : worthOf(state, tileAt(tiles, cell)!, dark.length > 0)
+    // Gdy cały loch jest odkryty, nie chodzi bez celu.
+    if (worth === 0) continue
+    const score = worth - cost
     if (best && best.score >= score) continue
     best = { score, dir: first ?? (dark.includes(player.dir) ? player.dir : dark[Math.floor(luck(state, 4) * dark.length)]) }
   }

@@ -27,6 +27,7 @@ import type { Cell, Dir, GameState, ItemKind, Monster, Phase, Player, PlayerInde
 import { actOf, bystanderPose, type Act } from './acting.ts'
 import {
   bodyAt,
+  BOSS,
   CAST,
   EYE,
   insight,
@@ -38,6 +39,7 @@ import {
   risingAt,
   FOCAL,
   GUST,
+  HOARD_RISES,
   isDuel,
   journeyOf,
   PICKUP,
@@ -54,17 +56,18 @@ import {
 import { drawBat, drawMorph, drawOwnWings, drawRush, SMOKE } from './bat.ts'
 import { drawBreach, DUST_MOTES } from './breach.ts'
 import { HAND_UNITS } from './closeup.ts'
-import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, mirrorOf, SECOND_CUT, SPLINTERS, type BladePose } from './combat.ts'
+import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, gateOf, lungeOf, mirrorOf, SECOND_CUT, SPLINTERS, type BladePose } from './combat.ts'
 import { drawRewind, nailMove } from './exorcism.ts'
 import { drawBurst, drawTag, drawEmber, drawGale, drawSparkle, drawWick } from './effects.ts'
 import { drawFlyingEye, EYE_UNIT } from './eye.ts'
 import { candleOf, drawFigure, FIGURE_UNIT } from './figures.ts'
-import { geometryOf, type Door, type Panel, type Prop } from './geometry.ts'
+import { ARCH_TOP, DOOR, geometryOf, type Door, type Panel, type Prop } from './geometry.ts'
 import { Gpu, type Halo, type Mood, type Puff } from './gpu.ts'
 import { drawCandleHand, drawCoat, drawFreeHand, drawNailing, drawPocket, mirrored, outfitOf, POCKET, type Outfit } from './hands.ts'
 import { bearingTo, distance, QUARTER, turnBetween, vectorOf } from './gaze.ts'
 import { flameOf, shadowsFrom, type Light } from './lights.ts'
 import { drawMonster, MONSTERS } from './monsters.ts'
+import { drawFeatherGate, drawHoard, drawLunge, HOARD_UNIT } from './zeber.ts'
 import { drawDizzyStars, drawSpellCast, drawSpellFlight, drawSpellHit } from './spells.ts'
 import { drawPhantom, phantomStance } from './phantoms.ts'
 import type { BodyPose } from './poses.ts'
@@ -110,6 +113,8 @@ const WISP_HEIGHT = 0.43
 const fract = (v: number): number => v - Math.floor(v)
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t
+/** Zeber ledwie mieści się pod sklepieniem korytarza, a w komnacie prostuje grzbiet. */
+const BOSS_SIZE = { corridor: 0.9, chamber: 1 } as const
 
 /**
  * Skąd patrzymy: `eyes` – oczami gracza, który ma turę; `watch` – spod sklepienia na cudzą turę;
@@ -420,6 +425,16 @@ export class SceneRenderer {
       case 'portalOut':
         mood.warp = 1 - smooth((elapsed - 80) / 700)
         break
+      case 'event': {
+        if (!phase.boss) break
+        // W chwili skoku obraz zalewa czerwień.
+        const since = elapsed - BOSS.leaps
+        if (since > 0) {
+          mood.red = 1.1 * Math.exp(-since / 420)
+          mood.violet = 0.5 * Math.exp(-since / 800)
+        }
+        break
+      }
       case 'foeHit':
         if (phase.face > 0) mood.red = fading(900) * (0.75 + phase.face * 0.35)
         break
@@ -631,7 +646,10 @@ export class SceneRenderer {
     const { eye } = this
     let power = 1.75 + wave(time * 6, 1) * 0.33 - this.dread * (0.33 + wave(time * 13, 2) * 0.33)
     if (phase.name === 'scareWarning' || phase.name === 'scareLeap') power *= 0.45 + wave(time * 16, 3) * 0.4
-    if (phase.name === 'event' && phase.event === 'monster') power *= 0.35 + 0.65 * smooth((elapsed - 350) / 400)
+    if (phase.name === 'event' && phase.boss) {
+      // Przed bossem świeca prawie gaśnie i migocze aż do skoku.
+      power *= elapsed < BOSS.leaps ? 0.16 + 0.3 * smooth((elapsed - BOSS.shuts) / 700) * (0.6 + wave(time * 15, 3) * 0.6) : 1
+    } else if (phase.name === 'event' && phase.event === 'monster') power *= 0.35 + 0.65 * smooth((elapsed - 350) / 400)
     if (currentPlayer(state).downed) power *= 0.34
     return {
       x: eye.x + eye.fx * 0.1 - eye.fy * 0.07,
@@ -747,6 +765,8 @@ export class SceneRenderer {
       this.addItems(add, visible, phase, active, elapsed, time)
       const foe = tile.monster ?? (active && phase.name === 'foeDead' ? { kind: phase.kind, hp: 0 } : null)
       if (foe) this.addMonster(add, visible, foe, phase, active, phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : 0, elapsed, time)
+      if (active && foe?.kind === 'zeber' && (isCombat(phase) || phase.name === 'foeDead')) this.addGates(visible, queue, gateOf(phase, elapsed), time)
+      if (active && (phase.name === 'trophy' || (phase.name === 'foeDead' && phase.kind === 'zeber'))) this.addHoard(add, visible, phase, elapsed, time)
       if (isStart(tile)) this.addEmbers(state, own, visible, queue, elapsed, time)
       else if (tile.healing) this.addFountain(add, visible, queue, phase, elapsed, time)
       if (geometry.portal && visible.awake) this.addRift(queue, geometry.portal, time)
@@ -1047,12 +1067,66 @@ export class SceneRenderer {
     })
   }
 
+  /** Podczas walki z bossem jego pióra zamykają wszystkie przejścia. */
+  private addGates(visible: VisibleTile, queue: Queue, shut: number, time: number): void {
+    if (shut <= 0.02) return
+    const { view, eye, rays } = this
+    for (const { arch } of visible.geometry.doors) {
+      const [x, y] = [(arch.ax + arch.bx) / 2 + arch.nx * 0.02, (arch.ay + arch.by) / 2 + arch.ny * 0.02]
+      queue.push({
+        z: Math.max(0.03, rays.depthOf(x, y)),
+        draw: () => drawFeatherGate(view, eye, { x, y, facing: Math.atan2(arch.nx, -arch.ny), half: DOOR, top: ARCH_TOP }, shut, time, { light: clamp01(Math.max(0.3, rays.glowAt(visible, x + arch.nx * 0.05, y + arch.ny * 0.05, 0.25) * 1.7)), visible: this.seen }),
+      })
+    }
+  }
+
+  /** Skarb wynurza się z rozsypującego się bossa, wiruje przed graczem i wpada mu w ręce. */
+  private addHoard(add: Add, visible: VisibleTile, phase: Phase, elapsed: number, time: number): void {
+    const { view, eye, front } = this
+    const since = phase.name === 'trophy' ? elapsed + DURATION.bossDead - HOARD_RISES : elapsed - HOARD_RISES
+    if (since < 0) return
+    const rise = smooth(since / 700)
+    const taken = phase.name === 'trophy' ? smooth((elapsed - DURATION.trophy + 650) / 600) : 0
+    const ahead = mix(mix(0.14, 0.02, rise), -0.26, taken)
+    const x = visible.tile.x + Math.sin(this.camera.front) * ahead
+    const y = visible.tile.y - Math.cos(this.camera.front) * ahead
+    const h = mix(mix(0.03, 0.2, rise) + Math.sin(clamp01(since / 700) * Math.PI) * 0.09 + Math.sin(time * 2.4) * 0.008, 0.1, taken)
+    add(
+      visible,
+      x,
+      y,
+      h,
+      HOARD_UNIT,
+      (o) => {
+        drawBurst(view, o.x, o.y - 8 * o.scale, since / 1300, 211, { count: 190, reach: front.height * 0.5, fall: front.height * 0.3, colors: [C.yellow, C.orange, C.white, C.yellow, C.gold], size: o.scale * 1.7 })
+        drawHoard(view, eye, { x, y, h, facing: this.camera.front + Math.PI + time * 1.3, size: mix(0.5, 1.15, rise) }, time, { light: 1, visible: this.seen })
+        for (let i = 0; i < 4; i++) {
+          const beat = fract(time * 0.9 + i * 0.27)
+          drawSparkle(view, o.x + (hash2(i, 212) - 0.5) * 30 * o.scale, o.y - (4 + hash2(i, 213) * 22) * o.scale, 4.5 * o.scale * Math.sin(beat * Math.PI))
+        }
+      },
+      { glow: 1 },
+    )
+  }
+
   private addMonster(add: Add, visible: VisibleTile, foe: Monster, phase: Phase, active: boolean, damage: number, elapsed: number, time: number): void {
     const { view, front, night, eye } = this
     const fx = Math.sin(this.camera.front)
     const fy = -Math.cos(this.camera.front)
     const { unit, middle, crown, flesh } = MONSTERS[foe.kind]
     const stance = foeStance(foe.kind, active ? phase : { name: 'explore' }, elapsed, time, foe.hp, damage)
+    const lunge = active ? lungeOf(phase, elapsed) : null
+    if (lunge) {
+      // Napadnięty ma łeb bossa przed samą twarzą (`drawLunge`), a kto patrzy z boku, widzi skok na ofiarę.
+      if (this.mode === 'eyes') stance.solid = lunge.near > 0.1 ? 0 : 1
+      else {
+        stance.ahead = mix(stance.ahead, -0.02, lunge.near)
+        stance.lift += Math.sin(lunge.near * Math.PI) * 0.06
+        stance.swipe = lunge.near * 0.55
+      }
+    }
+    // Z boku widać go całego, więc nie musi się cofać, żeby zmieścić łeb w kadrze.
+    if (active && foe.kind === 'zeber' && this.mode !== 'eyes') stance.ahead -= 0.1
     const ahead = active ? stance.ahead : 0
     const x = visible.tile.x + fx * ahead - fy * stance.side
     const y = visible.tile.y + fy * ahead + fx * stance.side
@@ -1073,7 +1147,7 @@ export class SceneRenderer {
             if (active && stance.dizzy > 0) drawDizzyStars(view, o.x - Math.sin(turn) * top, o.y - Math.cos(turn) * top, 15 * o.scale, 1.7 * o.scale, time, stance.dizzy, behind)
           }
           stars(true)
-          drawMonster(view, eye, { x, y, h: lift, facing, turn, stretch }, foe.kind, { ...stance, time }, { light, solid, hurt, visible: this.seen }, stance.eyesOnly || (!active && light < 0.3))
+          drawMonster(view, eye, { x, y, h: lift, facing, turn, stretch, size: foe.kind === 'zeber' ? BOSS_SIZE[visible.tile.kind] : 1 }, foe.kind, { ...stance, time }, { light, solid, hurt, visible: this.seen }, stance.eyesOnly || (!active && light < 0.3))
           stars(false)
         },
         { glow: active ? 0.4 : 0 },
@@ -1466,6 +1540,8 @@ export class SceneRenderer {
       const scare = 'scare' in phase ? phase.scare : 'by' in phase && isScare(phase.by) ? phase.by : null
       if (scare) drawPhantom(front, scare, phantom, time)
     }
+    const lunge = lungeOf(phase, elapsed)
+    if (lunge && lunge.near > 0.1) drawLunge(front, this.eye, front.height, lunge.near, lunge.jaw, time, { light: 0.95 })
     if (phase.name === 'spellCast' || phase.name === 'spellHit') {
       const { cell } = player
       const { kind } = currentTile(state).monster!
