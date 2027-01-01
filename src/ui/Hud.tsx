@@ -23,7 +23,7 @@ import type { PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
 import { BOOT, CANDLE_SIZE, CURSE_MARK, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
 import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
-import { fearText, HERO_TEXT, ITEM_NAMES, itemUse, NOTICES } from './text.ts'
+import { fearText, HERO_TEXT, ITEM_NAMES, itemUse, NOTICES, pointsText } from './text.ts'
 
 const readyBoot = drawIcon(BOOT)
 const usedBoot = drawIcon(USED_BOOT)
@@ -53,7 +53,7 @@ const MAP_SIZE = 50
 
 /** Walka, zjawa albo napis: środek góry ekranu ma być wolny, a licznik ruchów i tak wtedy nie jest potrzebny. */
 function isBusy(phase: Phase): boolean {
-  return isCombat(phase) || ['event', 'foeDead', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand', 'morph', 'hunt', 'pounce', 'maul', 'loot'].includes(phase.name)
+  return isCombat(phase) || ['event', 'foeDead', 'trophy', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand', 'morph', 'hunt', 'pounce', 'maul', 'loot'].includes(phase.name)
 }
 
 /** Gracz właśnie zużywa ruch: but wyskakuje z licznika. */
@@ -317,12 +317,12 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
               data-active={index === state.current}
               data-testid={`punkty-${index}`}
               data-points={other.points}
-              aria-label={`${PLAYER_LOOKS[index].name}, punkty zwycięstwa: ${other.points}`}
+              aria-label={`${PLAYER_LOOKS[index].name}, punkty zwycięstwa: ${pointsText(other.points)}`}
             >
               <span>{PLAYER_LOOKS[index].name}</span>
               <CurseMark on={other.cursed} />
               <PixelCanvas width={STAR.width} height={STAR.height} draw={star} />
-              <span>{other.points}</span>
+              <span>{pointsText(other.points)}</span>
             </li>
           ))}
         </ul>

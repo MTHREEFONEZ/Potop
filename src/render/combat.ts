@@ -1,12 +1,12 @@
 import { DURATION } from '../game/config.ts'
 import { phaseDuration } from '../game/reducer.ts'
 import type { MonsterKind, Phase } from '../game/types.ts'
-import { smooth } from './camera.ts'
+import { BOSS, smooth } from './camera.ts'
 import { seenAt } from './closeup.ts'
 import { bladePoint, drawWeaponHand, type Outfit } from './hands.ts'
 import { C, tones } from './palette.ts'
 import { Brush, hash2, type Ink, type PixelBuffer, type Surface } from './spray.ts'
-import { hopAt } from './monsters.ts'
+import { hopAt } from './anatomy.ts'
 import { BLADE_SPAN, type Blade } from './weapons.ts'
 
 // Ruch w walce: gdzie w danej chwili jest potwór, gdzie broń gracza i co widać po ciosach.
@@ -15,6 +15,22 @@ const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t
 /** Łuk od 0 przez 1 z powrotem do 0. */
 const arc = (t: number): number => Math.sin(clamp01(t) * Math.PI)
+
+/** Skok w twarz: jak blisko jest łeb (0–1) i jak rozwarty dziób; null, gdy boss stoi u siebie. */
+export function lungeOf(phase: Phase, elapsed: number): { near: number; jaw: number } | null {
+  if (phase.name !== 'event' || !phase.boss || elapsed < BOSS.leaps || elapsed > BOSS.back) return null
+  const leap = clamp01((elapsed - BOSS.leaps) / (BOSS.lands - BOSS.leaps))
+  const off = smooth((elapsed - BOSS.lets) / (BOSS.back - BOSS.lets))
+  // Gdy już jest przy twarzy, skrzeczy i kłapie dziobem.
+  const screech = 0.86 + Math.sin(elapsed * 0.045) * 0.14
+  return { near: leap * leap * (1 - off), jaw: mix(0.2, screech, leap) * (1 - off * 0.6) }
+}
+
+/** Jak szczelnie skrzydła zamykają wyjścia: 0 – wcale, 1 – całkiem. */
+export function gateOf(phase: Phase, elapsed: number): number {
+  if (phase.name === 'event') return smooth((elapsed - BOSS.shuts) / 750)
+  return phase.name === 'foeDead' ? 1 - smooth((elapsed - 350) / 900) : 1
+}
 
 export interface FoeStance {
   /** Przesunięcie od środka płytki: w głąb, w prawo i w górę, w płytkach. */
@@ -34,6 +50,8 @@ export interface FoeStance {
   dead: boolean
   /** 0–1: ogłuszony po ciosie kręci głową i skacze z nogi na nogę. */
   dizzy: number
+  /** 0–1: jak szeroko boss rozkłada skrzydła. */
+  flare: number
 }
 
 /** Jak martwy potwór leży na podłodze: szczur rozpłaszczony na boku, a szkielety padają jak długie. Bies wali się na bok. */
@@ -41,8 +59,10 @@ const LYING_RAT = { turn: -1.5, side: -0.1, lift: 0.068, stretch: [0.6, 1.08] } 
 const LYING_SKELETON = { turn: -1.52, side: -0.2, lift: 0.055, stretch: [0.9, 1] } as const
 
 const LYING_BIES = { turn: -1.45, side: -0.12, lift: 0.1, stretch: [0.8, 1] } as const
+/** Zeber osuwa się na brzuch, a skrzydła opadają na niego. */
+const LYING_ZEBER = { turn: -0.5, side: -0.05, lift: 0.02, stretch: [1.06, 0.52] } as const
 type Lying = { turn: number; side: number; lift: number; stretch: readonly [number, number] }
-const lyingOf = (kind: MonsterKind): Lying => (kind === 'rat' ? LYING_RAT : kind === 'bies' ? LYING_BIES : LYING_SKELETON)
+const lyingOf = (kind: MonsterKind): Lying => (kind === 'rat' ? LYING_RAT : kind === 'bies' ? LYING_BIES : kind === 'zeber' ? LYING_ZEBER : LYING_SKELETON)
 
 /** Poza potwora w każdej chwili walki. Szczur skacze, a szkielety twardo stąpają. */
 export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time: number, hp: number, damage: number): FoeStance {
@@ -59,6 +79,7 @@ export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time
     }
   }
   pose.lift += hover
+  if (kind === 'zeber') zeberStance(pose, phase, elapsed, time)
   if (pose.dizzy > 0 && !pose.dead) {
     // Przeskakuje z nogi na nogę i chwieje się w stronę tej, na której stoi.
     const hop = hopAt(time)
@@ -68,6 +89,32 @@ export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time
     pose.jaw = mix(pose.jaw, 0.45, pose.dizzy)
   }
   return pose
+}
+
+/** Zeber nie skacze: pilnuje wyjść z rozłożonymi skrzydłami, a wejście ma własne. */
+function zeberStance(pose: FoeStance, phase: Phase, elapsed: number, time: number): void {
+  if (phase.name === 'explore') return
+  if (phase.name === 'foeDead') {
+    pose.solid = 1 - clamp01((elapsed - 450) / 900)
+    return
+  }
+  // Jest długi, więc staje głębiej od innych.
+  pose.ahead += 0.05
+  pose.flare = 0.5 + Math.sin(time * 1.3) * 0.12
+  if (phase.name === 'event') {
+    const lunge = lungeOf(phase, elapsed)
+    pose.eyesOnly = elapsed < BOSS.shuts
+    pose.ahead = 0.26 - 0.05 * smooth((elapsed - BOSS.shuts) / 500)
+    pose.lift = 0
+    pose.flare = smooth((elapsed - BOSS.shuts) / 700) * (elapsed > BOSS.back ? 0.7 : 1)
+    pose.jaw = elapsed > BOSS.back ? 0.5 + Math.sin(elapsed * 0.02) * 0.4 : 0.15
+    // Przed skokiem przysiada.
+    const crouch = smooth((elapsed - BOSS.leaps + 320) / 300) * (elapsed < BOSS.back ? 1 : 0)
+    pose.stretch = [1 + crouch * 0.05, 1 - crouch * 0.1]
+    if (lunge) pose.jaw = lunge.jaw
+  } else if (phase.name === 'foeStrike' || phase.name === 'dodgeResult' || phase.name === 'foeHit') {
+    pose.flare = Math.max(pose.flare, pose.swipe)
+  }
 }
 
 function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage: number, LYING: Lying): FoeStance {
@@ -84,6 +131,7 @@ function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage:
     eyesOnly: false,
     dead: false,
     dizzy: 0,
+    flare: 0,
   }
   const t = clamp01(elapsed / (phaseDuration(phase) ?? 1))
   switch (phase.name) {

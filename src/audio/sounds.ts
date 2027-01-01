@@ -124,6 +124,11 @@ export const SOUNDS = {
     blow(m, at + 0.72, 0.7)
     bells(m, at + 0.85, [392, 523, 659], 0.09, 0.12)
   },
+  /** Skarb bossa i ogłoszenie zwycięzcy. */
+  fanfare: (m, at) => {
+    bells(m, at, [392, 523, 659, 784], 0.13, 0.14)
+    bells(m, at + 0.62, [523, 659, 784, 1047], 0.05, 0.13, 1.6)
+  },
   stow: (m, at) => m.noise({ at, long: 0.2, from: 900, to: 420, q: 0.8, gain: 0.26, attack: 0.04 }),
 
   // ---------- Walka ----------
@@ -167,6 +172,20 @@ export const SOUNDS = {
   vampire: (m, at) => {
     m.noise({ at, long: 0.9, from: 5200, to: 2200, q: 1.1, gain: 0.26, attack: 0.12, echo: 0.6 })
     growl(m, at + 0.05, 78, 0.8, 0.17)
+  },
+  // Wrona wielkości konia: trzy chrapliwe skrzeknięcia, a pod nimi głuchy pomruk.
+  caw: (m, at) => {
+    for (const [i, late] of [0, 0.3, 0.52].entries()) {
+      const pitch = vary(430 - i * 45, 0.05)
+      m.tone({ at: at + late, long: 0.27, from: pitch, to: pitch * 0.68, wave: 'sawtooth', dull: 2100, shake: [58, 120], gain: 0.2, attack: 0.02, echo: 0.6 })
+      m.noise({ at: at + late, long: 0.25, from: 1700, to: 900, q: 1.6, gain: 0.34, attack: 0.02, echo: 0.6 })
+    }
+    growl(m, at, 62, 0.9, 0.2)
+  },
+  /** Pióra sunące po kamieniu: skrzydła zamykają wyjścia. */
+  feathers: (m, at) => {
+    for (let i = 0; i < 8; i++) m.noise({ at: at + i * 0.09, long: 0.2, from: vary(2100, 0.3), to: 900, q: 0.9, gain: 0.2, attack: 0.05, echo: 0.3 })
+    blow(m, at + 0.78, 0.7)
   },
   slain: (m, at) => {
     blow(m, at, 0.9)

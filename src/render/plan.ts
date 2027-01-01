@@ -181,6 +181,7 @@ const SMALL: MarkSet = {
     bies: bitmap('I.I.I', '.IbI.', 'bYbYb', '.bbb.', '.RRR.'),
     licho: bitmap('.III.', 'IIIII', 'IwRwI', 'IIIII', '.kIk.'),
     wapierz: bitmap('R...R', 'RbRbR', 'RwbwR', 'RbbbR', '.R.R.'),
+    zeber: bitmap('w.w.w', 'hhhh.', 'hwhII', 'hhhh.', 'w.w.w'),
   },
   chest: bitmap('.....', 'BBBBB', 'yyYyy', 'BBYBB', 'BBBBB'),
   key: bitmap('.YYY.', '.Y.Y.', '.YYY.', '..Y..', '..YY.'),
@@ -202,6 +203,7 @@ const LARGE: MarkSet = {
     bies: bitmap('kI.kIk.Ik', 'kIIkIkIIk', '.kIIIIIk.', '.kBBBBBk.', 'kBYkBkYBk', '.kBBBBBk.', '.kRkRkRk.', '..kRRRk..', '...kkk...'),
     licho: bitmap('..kkkkk..', '.kIIIIIk.', 'kIwIwIwIk', 'kIIkwkIIk', 'kIwwRwwIk', 'kIIkwkIIk', '.kIIIIIk.', '.kIkIkIk.', '..kkkkk..'),
     wapierz: bitmap('k.......k', 'kRk...kRk', 'krRkkkRrk', 'krRbbbRrk', 'krbwbwbrk', 'kkkbbbkkk', '..kwkwk..', '..kkRkk..', '...kRk...'),
+    zeber: bitmap('k.kkkk...', 'khkhhhk..', 'khhhhhhk.', '.khwwhIIk', 'khhwwhIIk', 'khhhhhkkk', '.khhhkIIk', 'kkIIkkkk.', 'kIIIIk...'),
   },
   chest: bitmap('.kkkkkkk.', 'kBBBBBBBk', 'kBBBBBBBk', 'kyyyYyyyk', 'kbbbYbbbk', 'kbbbbbbbk', 'kbbbbbbbk', 'kkkkkkkkk'),
   scroll: bitmap('kkkkkkkkk', 'kIIIIIIIk', 'kkIIIIIkk', '.kIRRIIk.', '.kRIIRIk.', '.kIIRRIk.', 'kkIIIIIkk', 'kIIIIIIIk', 'kkkkkkkkk'),
@@ -442,6 +444,7 @@ const MONSTER_MARKS: Record<MonsterKind, (buffer: PixelBuffer) => void> = {
   bies: mark(LARGE.monsters.bies),
   licho: mark(LARGE.monsters.licho),
   wapierz: mark(LARGE.monsters.wapierz),
+  zeber: mark(LARGE.monsters.zeber),
 }
 
 /** Znaczek potwora do list obok mapy. */
@@ -459,6 +462,7 @@ export const LEGEND: readonly { name: string; draw: (buffer: PixelBuffer) => voi
   { name: 'bies', draw: monsterMark('bies') },
   { name: 'licho', draw: monsterMark('licho') },
   { name: 'wąpierz', draw: monsterMark('wapierz') },
+  { name: 'Zeber', draw: monsterMark('zeber') },
   { name: 'skrzynia', draw: mark(LARGE.chest) },
   { name: 'klucz', draw: mark(LARGE.key) },
   { name: 'broń', draw: mark(LARGE.weapon) },

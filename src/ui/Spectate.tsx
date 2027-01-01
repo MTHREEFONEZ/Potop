@@ -65,6 +65,8 @@ function doing(state: GameState): string {
       return 'czeka na cios'
     case 'foeHit':
       return phase.face > 0 ? `traci ${phase.face} życia` : 'wychodzi bez szwanku'
+    case 'trophy':
+      return 'zabiera skarb Zebera'
     case 'foeDead':
       return 'wygrywa walkę'
     case 'retreat':
