@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState, type CSSProperties } from 'react'
 import { TREASURE } from '../game/config.ts'
 import { HUMAN, winnerOf } from '../game/reducer.ts'
 import type { GameState } from '../game/types.ts'
@@ -12,7 +12,14 @@ import { PixelCanvas } from './PixelCanvas.tsx'
 import { SprayText } from './SprayText.tsx'
 import { HERO_TEXT, pointsText } from './text.ts'
 
-const WINDOW = { width: 260, height: 150 }
+/** Szerokość okna i kolumny gracza, zależnie od tego, ilu ich gra. */
+const LAYOUT = [
+  { width: 260, column: 112 },
+  { width: 260, column: 112 },
+  { width: 306, column: 92 },
+  { width: 350, column: 80 },
+] as const
+const HEIGHT = 150
 const frame = (b: PixelBuffer) => drawFrame(b, C.orange, 97)
 const star = drawIcon(STAR)
 const boss = monsterMark('zeber')
@@ -29,7 +36,15 @@ interface Props {
   onMenu: () => void
 }
 
-/** Koniec gry: punkty obu graczy i zwycięzca. Wszystko ma stałe miejsce od początku, więc przy liczeniu nic nie skacze. */
+/** Kto wygrał. Kto grał bez rywali, pokonał sam loch. */
+function resultOf(state: GameState, winner: number | null): string {
+  if (state.players.length === 1) return 'LOCH POKONANY!'
+  if (winner === null) return 'REMIS!'
+  if (winner === state.bot) return 'WYGRYWA BOT!'
+  return state.bot !== null && winner === HUMAN ? 'WYGRYWASZ!' : `WYGRYWA GRACZ ${winner + 1}!`
+}
+
+/** Koniec gry: punkty wszystkich graczy i zwycięzca. Wszystko ma stałe miejsce od początku, więc przy liczeniu nic nie skacze. */
 export function FinaleWindow({ state, onAgain, onMenu }: Props) {
   const paused = useContext(PausedContext)
   const [passed, setPassed] = useState(0)
@@ -56,11 +71,11 @@ export function FinaleWindow({ state, onAgain, onMenu }: Props) {
   })
 
   const winner = winnerOf(state)
-  const result = winner === null ? 'REMIS!' : winner === HUMAN ? 'WYGRYWASZ!' : 'WYGRYWA BOT!'
+  const { width, column } = LAYOUT[state.players.length - 1]
   return (
     <div className="shade">
-      <div role="dialog" aria-modal="true" aria-labelledby="final-tytul" className="window window--finale" data-testid="okno" data-winner={winner ?? 'remis'} data-done={done}>
-        <PixelCanvas {...WINDOW} draw={frame} className="window__frame" />
+      <div role="dialog" aria-modal="true" aria-labelledby="final-tytul" className="window window--finale" style={{ '--w': width, '--column': column } as CSSProperties} data-testid="okno" data-winner={winner ?? 'remis'} data-done={done}>
+        <PixelCanvas width={width} height={HEIGHT} draw={frame} className="window__frame" />
         <header className="window__header" data-testid="okno-naglowek">
           <h2 id="final-tytul" className="label">
             Zeber pokonany. Koniec gry!
@@ -85,7 +100,7 @@ export function FinaleWindow({ state, onAgain, onMenu }: Props) {
                 </p>
                 <p className="finale__row" data-none={treasure === 0}>
                   <PixelCanvas width={9} height={9} draw={boss} />
-                  <span>skarb Zebera</span>
+                  <span>{state.players.length > 2 ? 'skarb' : 'skarb Zebera'}</span>
                   <b>{treasure > 0 && taken ? pointsText(treasure) : treasure > 0 ? '' : '–'}</b>
                 </p>
                 <p className="finale__total">{pointsText(counted + (taken ? treasure : 0))}</p>
@@ -94,7 +109,7 @@ export function FinaleWindow({ state, onAgain, onMenu }: Props) {
           })}
         </div>
         <div className="finale__result" aria-live="polite">
-          {done && <SprayText text={result} color={winner === null ? '#cbdbfc' : PLAYER_LOOKS[winner].hex} size={2} />}
+          {done && <SprayText text={resultOf(state, winner)} color={winner === null ? '#cbdbfc' : PLAYER_LOOKS[winner].hex} size={2} />}
         </div>
         <footer className="window__footer" data-testid="okno-stopka">
           {(['Menu główne', 'Zagraj jeszcze raz'] as const).map((text, index) => (

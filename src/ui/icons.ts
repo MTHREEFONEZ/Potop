@@ -110,9 +110,10 @@ export function drawFear(buffer: PixelBuffer, fear: number, max: number, time: n
     const x = 14 + i * 5
     const [body, edge] = terror ? [C.rose, C.red] : i / max >= 0.6 ? [C.pink, C.purple] : [C.purple, FEAR_EDGE]
     for (let dy = 0; dy < 7; dy++) {
-      for (let dx = 0; dx < 4; dx++) buffer.set(x + dx, dy, i >= fear ? C.night : dx === 3 || dy === 6 ? edge : body)
+      // Przy świecy strach rośnie po trochu, więc kreska napełnia się od dołu.
+      const full = 7 - dy <= Math.ceil((fear - i) * 7)
+      for (let dx = 0; dx < 4; dx++) buffer.set(x + dx, dy, full ? (dx === 3 || dy === 6 ? edge : body) : dx % 3 === 0 || dy % 6 === 0 ? C.night : C.black)
     }
-    if (i >= fear) for (let dy = 1; dy < 6; dy++) for (let dx = 1; dx < 3; dx++) buffer.set(x + dx, dy, C.black)
   }
 }
 
@@ -287,6 +288,25 @@ export const ITEM_ICONS: Record<ItemKind, Bitmap> = {
   ),
 }
 
+/** Pistolet Papuga: znak na panelu walki, gdy celuje i strzela. */
+const PISTOL = bitmap(
+  '....................',
+  '...........kk.......',
+  '..........kwwk......',
+  'kkkkkkkkkkkSSkkk....',
+  'kwwwwwwwwwwwwSSkbk..',
+  'kSSSSSSSSSSSSSkbBbk.',
+  'kkkkkkkkkkkkkkbbBbbk',
+  '.kbBBBBBBBBBbbbBbbbk',
+  '..kkkkkkkkYkkkbbBbbk',
+  '.........kYk.kkbBbbk',
+  '..........kYYk.kbBbk',
+  '...........kk...kbbk',
+  '................kYYk',
+  '.................kk.',
+)
+export const drawPistol = (buffer: PixelBuffer) => drawCentered(buffer, PISTOL, buffer.width / 2, buffer.height / 2)
+
 export const drawItemIcon = (item: ItemKind) => (buffer: PixelBuffer) =>
   drawCentered(buffer, ITEM_ICONS[item], buffer.width / 2, buffer.height / 2)
 
@@ -296,6 +316,10 @@ export const CURSE_MARK = bitmap('.VVVVV.', 'VVVVVVV', 'VkkVkkV', 'VkkVkkV', '.V
 const GHOST_WEAPON = recolor(ITEM_ICONS.sword, () => dim(C.brown, 0.42))
 /** Puste miejsce na broń: sam zarys miecza. */
 export const drawGhostWeapon = (buffer: PixelBuffer) => drawCentered(buffer, GHOST_WEAPON, buffer.width / 2, buffer.height / 2)
+
+const GHOST_KEY = recolor(ITEM_ICONS.key, () => dim(C.gold, 0.4))
+/** Puste miejsce na klucz: sam jego zarys. */
+export const drawGhostKey = (buffer: PixelBuffer) => drawCentered(buffer, GHOST_KEY, buffer.width / 2, buffer.height / 2)
 
 const EXCLAMATION = [
   '...kkkkkk...',

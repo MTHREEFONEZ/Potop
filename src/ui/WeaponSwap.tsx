@@ -1,5 +1,5 @@
-import { WEAPON_BONUS } from '../game/config.ts'
-import type { WeaponKind } from '../game/types.ts'
+import { bonusOf } from '../game/reducer.ts'
+import type { Player, WeaponKind } from '../game/types.ts'
 import { C } from '../render/palette.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { drawFrame, drawItemIcon } from './icons.ts'
@@ -21,7 +21,7 @@ const WEAPON_PAINT: Record<WeaponKind, Paint> = {
 
 interface Props {
   found: WeaponKind
-  weapons: readonly WeaponKind[]
+  player: Player
   focused: number
   onFocus: (slot: number) => void
   onSwap: (slot: number) => void
@@ -29,7 +29,7 @@ interface Props {
 }
 
 /** Oba miejsca na broń są zajęte: gracz wskazuje, co wyrzuca na ziemię. Okno ma stały rozmiar. */
-export function WeaponSwap({ found, weapons, focused, onFocus, onSwap, onCancel }: Props) {
+export function WeaponSwap({ found, player, focused, onFocus, onSwap, onCancel }: Props) {
   return (
     <div className="shade">
       <div role="dialog" aria-modal="true" aria-labelledby="zamiana-tytul" className="window window--swap" data-testid="okno">
@@ -43,12 +43,12 @@ export function WeaponSwap({ found, weapons, focused, onFocus, onSwap, onCancel 
           <div className="card" data-testid="nowa-bron" data-item={found}>
             <PixelCanvas width={CARD.width} height={CARD.height} draw={newFrame} className="card__frame" />
             <span className="card__note">na ziemi</span>
-            <WeaponFace weapon={found} />
+            <WeaponFace player={player} weapon={found} />
           </div>
           <span className="cards__arrow" aria-hidden="true">
             &gt;
           </span>
-          {weapons.map((weapon, slot) => (
+          {player.weapons.map((weapon, slot) => (
             <button
               key={slot}
               type="button"
@@ -65,7 +65,7 @@ export function WeaponSwap({ found, weapons, focused, onFocus, onSwap, onCancel 
               <span className="card__note">
                 <kbd>{slot + 1}</kbd>
               </span>
-              <WeaponFace weapon={weapon} />
+              <WeaponFace player={player} weapon={weapon} />
             </button>
           ))}
         </div>
@@ -82,12 +82,12 @@ export function WeaponSwap({ found, weapons, focused, onFocus, onSwap, onCancel 
   )
 }
 
-function WeaponFace({ weapon }: { weapon: WeaponKind }) {
+function WeaponFace({ player, weapon }: { player: Player; weapon: WeaponKind }) {
   return (
     <>
       <PixelCanvas width={ICON} height={ICON} draw={WEAPON_PAINT[weapon]} />
       <span className="card__kind">{ITEM_NAMES[weapon].name}</span>
-      <span className="card__bonus">+{WEAPON_BONUS[weapon]}</span>
+      <span className="card__bonus">+{bonusOf(player, weapon)}</span>
     </>
   )
 }

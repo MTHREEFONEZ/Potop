@@ -1,11 +1,12 @@
-import type { ItemKind, WeaponKind } from '../game/types.ts'
+import type { Wielded } from '../game/reducer.ts'
+import type { ItemKind } from '../game/types.ts'
 import { HELD } from './armory.ts'
 import { drawCloseUp } from './closeup.ts'
 import type { Model } from './model.ts'
 import type { BrushOptions, Surface } from './spray.ts'
 
-/** Broń w dłoni: zwykły nóż ma każdy, a resztę trzeba zdobyć. */
-export type Blade = WeaponKind | 'knife' | 'claws'
+/** Broń w dłoni: zwykły nóż ma każdy, Papug pistolet z bagnetem, a resztę trzeba zdobyć. */
+export type Blade = Wielded
 
 /** Skąd dokąd sięga ostrze, licząc od środka pięści – tędy biegnie smuga cięcia. */
 export const BLADE_SPAN: Record<Blade, readonly [root: number, tip: number]> = {
@@ -14,6 +15,10 @@ export const BLADE_SPAN: Record<Blade, readonly [root: number, tip: number]> = {
   daggers: [14, 51],
   sword: [20, 80],
   axe: [40, 72],
+  pistol: [48, 76],
+  'pistol-daggers': [46, 78],
+  'pistol-sword': [48, 98],
+  'pistol-axe': [34, 76],
 }
 
 /** Szerokość leżącego przedmiotu w płytkach lochu i w jednostkach rysunku. */

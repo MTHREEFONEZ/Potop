@@ -43,9 +43,11 @@ Okno pojawia się po wyborze postaci. Ustawienia obowiązują do końca gry; dom
 | `A` `D` / `←` `→` | przytrzymaj, żeby się obrócić |
 | `W` `S` / `↑` `↓` | przytrzymaj, żeby iść w przód lub w tył; `W` prowadzi też przez przejścia na sąsiednie płytki i w teleport |
 | `E` albo kliknięcie rzeczy na środku ekranu | podnieś przedmiot, zamień broń, otwórz skrzynię, zapal świecę, uzdrów się |
-| `F` | światło Szamanki; u Łowcy Bestii przemiana, a po niej łowy |
+| `F` | u Łowcy Bestii przemiana, a po niej łowy; u Papuga zaglądanie do ciemnego przejścia |
+| `R` | Papug leci na ramię innego gracza (cała tura) |
+| `G` | wyrzuć rzecz na ziemię, bez utraty ruchu |
 | `E` po rzucie Łowcy | gwóźdź: cofnij czas i rzuć jeszcze raz (`Spacja` przyjmuje wynik) |
-| `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz |
+| `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz; w wykończeniówce: wciśnij klawisz, gdy przelatuje przez pole na środku |
 | `Spacja` / `Enter` / kliknięcie | rzut kostką |
 | `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony; gdy masz różne zwoje, `A` `D` wskazuje, który rzucisz; `T` rezygnuje |
 | `1`–`4` albo kliknięcie zwoju poza walką | czar śmierci albo zwój ozdrowienia, za 1 ruch |
@@ -67,6 +69,8 @@ W oknach:
 | ustawienia świata | `W` `S` zmienia wiersz, `A` `D` wybór, `Spacja` zaznacza potwora, `Enter` zaczyna grę, `Esc` wraca do wyboru postaci; działa też mysz |
 | nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
 | zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
+| wyrzucanie | `A` `D`, cyfra albo mysz wskazuje rzecz, `Enter` ją wyrzuca, `Esc` zostawia |
+| lot Papuga | `A` `D` wybiera gracza, `Enter` leci, `Esc` zostaje |
 | znak zaklęcia | przytrzymaj przycisk myszy i narysuj znak od S do K; puszczenie go wcześniej kasuje rysunek; `Esc` zwija pergamin |
 | łowy | `A` `D` wybiera pas krwi, `Enter` rusza za nim (1 ruch), `Esc` czeka |
 | rabunek | `A` `D`, cyfra albo mysz wskazuje rzecz, `Enter` ją zabiera |
@@ -87,7 +91,7 @@ W oknach:
 Ten rozdział dotyczy gry z pozycji „Graj”.
 
 
-Grasz jako gracz 1. Gracz 2 to bot: gdy wybierzesz postać, losuje jedną z trzech pozostałych. Gra na tych samych zasadach co Ty. Odkrywa płytki, walczy, zbiera broń, klucze i zaklęcia, otwiera skrzynie i czasem rzuca na Ciebie czar śmierci. Nie wie, co jest na nieodkrytych polach. Czasem myli się przy uniku albo przy rysowaniu znaku.
+Grasz jako gracz 1. Gracz 2 to bot: gdy wybierzesz postać, losuje jedną z czterech pozostałych. Gra na tych samych zasadach co Ty. Odkrywa płytki, walczy, zbiera broń, klucze i zaklęcia, otwiera skrzynie i czasem rzuca na Ciebie czar śmierci. Nie wie, co jest na nieodkrytych polach. Czasem myli się przy uniku albo przy rysowaniu znaku.
 
 W jego turze sam włącza się podgląd:
 
@@ -105,34 +109,47 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 
 **Kmicic**
 
-- *Czołganie.* Gdy padnie, może przeczołgać się po odkrytych płytkach o 3 pola, nawet pod potworem. Musi tylko spod niego wyjść. Na polu uzdrowienia od razu wstaje z pełnym życiem i w następnej turze gra normalnie. Jeśli nie dojdzie, odzyskuje siły jak każdy.
+- *Czołganie.* Gdy padnie, może przeczołgać się po odkrytych płytkach o 4 pola, nawet pod potworem, a w następnej turze znowu o 4. Musi tylko spod niego wyjść. Na polu uzdrowienia od razu wstaje z pełnym życiem i w następnej turze gra normalnie. Jeśli nie dojdzie, odzyskuje siły jak każdy.
 - *Fechmistrz.* Gdy ma miecz, odkłada świecę i w drugiej ręce trzyma drugi miecz. Do każdego ataku dorzuca kostkę czworościenną (1–4). Bez miecza wraca do niego świeca, ale zgaszona.
 
 **Szamanka**
 
 - *Wróżba.* W ciemności losuje dwie płytki i wybiera, którą położy.
-- *Magia światła.* Zgaszoną świecę zapala sama w dowolnym miejscu. Raz na turę (`F`) rozświetla swoje pole i osiem wokół. Strach od razu spada o 3, a do końca tury te pola działają jak miejsca z pochodniami. Nie kosztuje to ruchu.
+- *Magia światła.* Zgaszoną świecę zapala sama w dowolnym miejscu. Po bezbłędnej sekwencji uników, przed zjawą albo w walce, rozświetla swoje pole i osiem wokół: strach spada o 3, a do końca tury te pola działają jak miejsca z pochodniami. W walce światło oślepia też potwora i jego następny cios to na pewno pudło.
 
 **Czarna dama**
 
 - *Widmo.* Jeśli za ścianą albo zawałem leży odkryta płytka, przenika na nią na wprost przez mur. Kosztuje to ruch, jak zwykłe przejście. W takiej ścianie widzi wyrwę, a gdy skończą jej się ruchy, zostają z niej same pęknięcia. Ściana z teleportem działa jak teleport.
-- *Nieskończona udręka.* Nie podniesie żadnej broni, ale do każdego ataku dorzuca własną kostkę czworościenną (✕ ✕ 1 2). Zwoje, którymi rani potwora (zaklęcie bólu i czar śmierci), się nie zużywają: każdy działa raz na walkę. Czar śmierci rzucony na gracza i zwój ozdrowienia znikają jak u innych. Po udanym zaklęciu, jeśli ma jeszcze nieużyty zwój, od razu może go rzucić. Każde udane zaklęcie wydłuża czas na następne o 3 sekundy, do końca walki.
+- *Nieskończona udręka.* Ma cztery miejsca na zaklęcia i jedno na broń, w którym zmieści się wszystko oprócz topora. Do każdego ataku dorzuca też własną kostkę czworościenną (✕ ✕ 1 2). Zwoje, którymi rani potwora (zaklęcie bólu i czar śmierci), się nie zużywają: każdy działa raz na walkę. Czar śmierci rzucony na gracza i zwój ozdrowienia znikają jak u innych. Po udanym zaklęciu, jeśli ma jeszcze nieużyty zwój, od razu może go rzucić. Każde udane zaklęcie wydłuża czas na następne o 3 sekundy, do końca walki.
 
 **Łowca Bestii**
 
+- *Kulawy.* Chodzi o lasce, więc ma tylko 3 ruchy na turę.
 - *Egzorcyzm czasoprzestrzenny.* W walce, po swoim rzucie, może wbić sobie gwóźdź w rękę (`E`): czas się cofa i rzuca jeszcze raz. Pierwszy gwóźdź w walce wchodzi płytko i nic nie kosztuje. Każdy następny w tej samej walce przebija dłoń na wylot: najpierw prawą, potem lewą. Potem nie ma już czego przebić.
 - *Przebita dłoń.* Każda zabiera 1 z rzutu i premię jednej broni. Przy różnych broniach odpada słabsza. Dziury widać w dłoniach i na miejscach na broń. Goi je źródło, płytka startowa albo zwój ozdrowienia.
-- *Łowy.* Gdy inny gracz ma 1 życie albo gdy Łowca pokona 3 przeciwników, może zmienić się w bestię (`F`), także w walce przed swoim rzutem. Bestia dorzuca do ataku kostkę sześciościenną (✕ ✕ 2 2 3 3) i widzi w ciemności, ale nie używa egzorcyzmu.
+- *Łowy.* Gdy inny gracz ma 1 życie albo gdy Łowca pokona 3 przeciwników, może zmienić się w bestię (`F`), także w walce przed swoim rzutem. Bestia dorzuca do ataku kostkę sześciościenną (✕ ✕ 2 2 3 3) i widzi w ciemności, ale nie używa egzorcyzmu ani premii z broni.
 - *Pasy krwi.* Bestia widzi je na podłodze i na mapie: prowadzą do gracza z 1 życiem i do każdego ujawnionego potwora, do którego jest droga. Wybiera jeden i biegnie nim do końca za 1 ruch. Potwory po drodze omija, a gdy się nie da, przeskakuje. Gracza powala bez walki i zabiera mu jedną rzecz; jeśli nie ma na nią miejsca, rzecz zostaje na ziemi. Tego samego gracza nie zaatakuje drugi raz, a jego krew nie budzi bestii, dopóki się nie uzdrowi przy źródle, na płytce startowej albo zwojem ozdrowienia. Samo wstanie z 1 życiem nie wystarcza. Z potworem walczy jak zwykle.
 - *Powrót.* Po powaleniu gracza albo po walce, wygranej lub przegranej, wraca do ludzkiej postaci. Gdy bestię obudziły trzy zwycięstwa, liczą się od nowa od chwili, w której znów jest człowiekiem. Przeciwnicy pokonani jako bestia się nie liczą. Przemiana, którą obudziła krew gracza z 1 życiem, licznika nie zeruje.
-- *Kac bestii.* Po powrocie do ludzkiej postaci nie zmieni się znowu do końca tej tury ani w całej następnej, choćby ktoś ledwie żył. W tym czasie zatacza się na boki, a licznik przy świecy jest zielony.
+- *Kac bestii.* Po powrocie do ludzkiej postaci nie zmieni się znowu do końca tej tury ani w trzech następnych, choćby ktoś ledwie żył. W tym czasie zatacza się na boki, a licznik przy świecy jest zielony.
+
+**Papug**
+
+- *Bagnet.* Zawsze ma w rękach pistolet z bagnetem i jedno miejsce na broń, którą na nim osadza. Jej premia liczy się podwójnie: sztylety dają 2, miecz 4, a topór 6.
+- *Strzał w nogę.* Po bezbłędnej sekwencji uników strzela i zabiera potworowi 1 życie. Potem leci druga, błyskawiczna sekwencja: bezbłędna to drugi strzał za 1 życie, a pomyłka nic nie kosztuje.
+- *Wabienie.* Raz na turę (`F`) odkrywa płytkę bez wchodzenia na nią: macha w progu skrzydłami i ćwierka. Nie traci na to ruchu. Potwór, który tam siedział, wychodzi zdezorientowany i w najbliższej turze potworów stoi w miejscu.
+- *Na ramię.* `R` przenosi go na ramię innego gracza, na jego pole, i leczy tego gracza o 1. Zajmuje to całą turę, więc trzeba mieć wszystkie ruchy.
+
+### Plecak
+
+- Każdy ma 3 miejsca na zaklęcia, 2 na broń i osobne miejsce na 1 klucz. Czarna dama ma 4 na zaklęcia i 1 na broń, a Papug 1 na broń.
+- `G` wyrzuca wybraną rzecz na ziemię. Nie kosztuje to ruchu, a podnieść może ją każdy.
 
 ### Tura i loch
 
-- Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy.
+- Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy (Łowca 3).
 - Na sąsiednią płytkę wychodzi się tylko przodem. Na odkrytą płytkę wchodzisz, schylając się pod łukiem. Przy wejściu w nieznane mrok zamyka się na progu i rozstępuje za nim.
 - Wejście w ciemność losuje płytkę. Ty decydujesz, jak ją obrócić, byle dało się do niej wejść. Podgląd pokazuje, jak łączy się z sąsiednimi.
-- Loch ma 128 płytek i startową: 64 zwykłe komnaty, 56 korytarzy i 8 komnat ze źródłem, które zajmują miejsca korytarzy. Kształt mapy zależy od was. Gdy odkryjecie ostatnią płytkę, wszystkie pozostałe wyjścia okazują się zawalone. Ile już znacie, widać nad dużą mapą (`M`).
+- Loch ma 128 płytek i startową: 64 zwykłe komnaty i 64 miejsca na korytarze. Z tych drugich 8 zajmują komnaty ze źródłem, 8 komnaty z teleportem, a 48 prawdziwe korytarze. Kształt mapy zależy od was. Gdy odkryjecie ostatnią płytkę, wszystkie pozostałe wyjścia okazują się zawalone. Ile już znacie, widać nad dużą mapą (`M`).
 - W każdej zwykłej komnacie czeka potwór albo skrzynia skarbów. Los decyduje tylko o kolejności, bo na cały loch przypada: 12 skrzyń, 12 kluczników, 8 szczurów, 8 wąpierzy oraz po 6 biesów, lich, szkieletów z mieczem, 5 toporników i jeden Zeber. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
 - Wzrok sięga dwóch płytek w przód. Trzecią kryje mroczna aura, chyba że coś tam świeci: pochodnie, czary, czynny teleport albo świeca drugiego gracza.
 - Bez życia uciekasz na najbliższe pole bez potwora i padasz. Następną turę oddajesz, żeby odzyskać 1 punkt życia, a wstajesz w kolejnej. Dopóki leżysz, obraz się rozmywa, a powieki co chwilę ciężko opadają. Omdlenie zeruje strach i zdejmuje udrękę.
@@ -151,8 +168,15 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 - Żądne krwi idą najkrótszą drogą do najbliższego stojącego gracza, najwyżej 8 pól (Zeber 16), także przez światło i komnaty. Gdy obaj leżą, nikogo nie gonią.
 - Gdy wejdzie na pole gracza, który stoi, zaczyna się walka. Przez pole leżącego może przejść, ale się na nim nie zatrzyma.
 
+### Wykończeniówki
+
+Gdy potwór traci ostatnie życie, stoi jeszcze ogłuszony, a dookoła robi się ciemno. Z lewej na prawą lecą klawisze, coraz szybciej. Wciśnij każdy, gdy co najmniej połowa jest w polu na środku. Każde trafienie to kolejny cios i nowe ujęcie kamery, a po ostatnim potwór rozpada się na kawałki. Każdy potwór ma własny układ, od 2 ciosów (szczur) do 6 (Zeber). Pomyłka nic nie kosztuje: potwór po prostu pada.
+
 ### Zeber i koniec gry
 
+- Zanim ktoś go spotka, daje o sobie znać: wrzeszczy i drapie w oddali, korytarzami przelatują wrony, a z ciemnych, odkrytych komnat czasem wystaje jego głowa. Znika, gdy tam wejdziesz.
+- Podłoga wokół niego spływa krwią i zasnuwa ją czarna mgła. Biega po ścianach i suficie.
+- Na początku tury każdego gracza pije krew z ziemi i odzyskuje 3 życia, najwyżej do 15.
 - Zeber to boss: jest jeden na cały loch i może się trafić w każdej komnacie, od pierwszej do ostatniej. Potem chodzi jak inne potwory, tylko dwa razy dalej.
 - Gdy kogoś dopadnie, zamyka piórami wszystkie wyjścia i skacze mu prosto w twarz. Walkę zawsze zaczyna on, a jego cios potrafi powalić od razu z pełnego życia.
 - Ze zwojem ozdrowienia można się stamtąd wymknąć jako nietoperz. Kto padnie, ucieka jak po każdej przegranej walce.
@@ -197,7 +221,7 @@ Każdy zwój zajmuje miejsce w plecaku i działa raz (tylko Czarna dama zachowuj
 ### Broń
 
 - Sztylety dodają do rzutu 1, miecz 2, a topór 3.
-- Są na nią dwa osobne miejsca. Premie z obu się sumują.
+- Są na nią dwa osobne miejsca (Czarna dama i Papug mają jedno). Premie z obu się sumują.
 - Gdy oba są zajęte, `E` nad bronią otwiera okno zamiany. Wyrzucona broń zostaje na ziemi i każdy może ją podnieść.
 
 ### Światło i świeca
@@ -208,7 +232,7 @@ Każdy zwój zajmuje miejsce w plecaku i działa raz (tylko Czarna dama zachowuj
 
 ### Strach, panika i zjawy
 
-- Strach (0–10) rośnie po każdym przejściu na ciemną płytkę o tyle, ile płytek dzieli Cię od najbliższych pochodni. Wejście na płytkę z pochodniami zabiera 3 punkty strachu.
+- Strach (0–10) rośnie po każdym przejściu na ciemną płytkę o tyle, ile płytek dzieli Cię od najbliższych pochodni. Z zapaloną świecą rośnie cztery razy wolniej. Wejście na płytkę z pochodniami zabiera 3 punkty strachu.
 - Im większy strach, tym więcej zwidów. Nic nie robią, tylko straszą.
 - Przy 10 punktach każdy Twój atak jest słabszy o 1, zanim doliczysz premię z broni. Jedynka bez broni w ręce to pudło.
 - Dopiero wtedy ładuje się też drugi pasek, panika: o jedną piątą za każde przejście na ciemną płytkę. Wejście w światło od razu go opróżnia.
@@ -243,6 +267,10 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | `CRAWL_STEPS`, `FENCER_DIE`, `FORESEEN_TILES`, `GLOW_REACH` | umiejętności Kmicica i Szamanki |
 | `BEAST_DIE`, `BEAST_KILLS`, `PREY_HP` | kostka bestii, ilu przeciwników ją budzi i przy ilu życiach czuje krew gracza |
 | `GHOST_DIE`, `SPELL_TIME_BONUS` | kostka Czarnej damy i dodatkowy czas za każde jej udane zaklęcie |
+| `HERO_RULES`, `HANGOVER` | ruchy i miejsca w plecaku każdej postaci oraz długość kaca bestii |
+| `BAYONET`, `SHOT_DAMAGE`, `RAPID`, `PERCH_HEAL` | umiejętności Papuga |
+| `FINISHERS`, `FINISH` | ile ciosów ma wykończeniówka i jak szybko lecą klawisze |
+| `drinks` w `MONSTERS`, `FEAR_CANDLE` | ile życia odzyskuje Zeber i o ile świeca spowalnia strach |
 | `WALK_SPEED`, `TURN_SPEED`, `MOUSE_QUARTER`, `GAZE` | szybkość chodzenia i kamery oraz zasięg spojrzenia |
 | `DURATION` | długość animacji |
 
@@ -257,4 +285,4 @@ Adres z ziarnem, np. `http://localhost:5173/?seed=819`, daje przy tych samych wy
 - `src/ui/` – okna i elementy ekranu
 - `src/audio/` – dźwięk: `sounds.ts` to przepisy na dźwięki i ich głośność, `score.ts` mówi, co i kiedy gra, a `mixer.ts` je tworzy
 
-Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Łowcę i bestię buduje `hunter.ts`, a części wspólne dla wszystkich postaci są w `body.ts`. Przebieg egzorcyzmu i cofający się zegar są w `exorcism.ts`, a okna łowów i rabunku w `src/ui/HuntPanel.tsx` i `src/ui/LootWindow.tsx`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Zamek ze zdjęcia, skarpę i upadek po „Graj” rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Okno ustawień świata jest w `src/ui/WorldChoice.tsx`, a trasy potworów liczą `prowlPaths` i `huntPath` w `src/game/dungeon.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Zeber, jego skok w twarz, zasłony z piór i skarb są w `src/render/zeber.ts`, a okno z wynikiem w `src/ui/FinaleWindow.tsx`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.
+Postacie i potwory to modele 3D zbudowane w kodzie: gracze w `figures.ts`, potwory w `monsters.ts`, broń w `armory.ts`. Łowcę i bestię buduje `hunter.ts`, a części wspólne dla wszystkich postaci są w `body.ts`. Przebieg egzorcyzmu i cofający się zegar są w `exorcism.ts`, a okna łowów i rabunku w `src/ui/HuntPanel.tsx` i `src/ui/LootWindow.tsx`. Dłonie gracza i świeca w widoku z oczu są w `hands.ts`, a płomień świecy zostaje rysunkiem (`drawFlame` w `sprites.ts`). Modele rysuje `model.ts`: dzieli światło na kilka tonów i dodaje obrys, żeby wyglądały jak ruchomy rysunek w pikselach gry. Znaki zaklęć i ocena rysunku są w `src/game/spells.ts`, a pergamin i animacje w `src/render/spells.ts`. Nietoperza rysuje `src/render/bat.ts`, a jego trasę liczy `flightOf` w `walking.ts`. Wyrwę w murze, którą widzi Czarna dama, rysuje `src/render/breach.ts`, a to, jak często krzyczy i ma tiki, ustawia `fitAt` w `figures.ts`. Zamek ze zdjęcia, skarpę i upadek po „Graj” rysuje `src/render/castle.ts`, a przyciski są w `src/ui/TitleScreen.tsx`. Wybór postaci nad workiem i mruganie przy przebudzeniu rysuje `src/render/rite.ts`. Okno ustawień świata jest w `src/ui/WorldChoice.tsx`, a trasy potworów liczą `prowlPaths` i `huntPath` w `src/game/dungeon.ts`. Podgląd cudzej tury ustawia `src/render/spectator.ts`, ruchy oglądanej postaci są w `acting.ts`, a latające oko w `eye.ts`. Upadek, wstawanie, oberwanie, uniki i mruganie leżącego są w `src/render/poses.ts`: każdy ruch ma tam wersję z zewnątrz i z oczu gracza, a `DODGES` mówi, jakie uniki robi która postać. Gdy system ma włączone ograniczanie animacji, obraz nie obraca się przy przewrocie, a leżący nie mruga. Zeber, jego skok w twarz, zasłony z piór i skarb są w `src/render/zeber.ts`, a okno z wynikiem w `src/ui/FinaleWindow.tsx`. To, kiedy wystawia głowę, przelatują wrony i gdzie na ścianach siedzi, ustala `src/render/haunting.ts`. Ciosy, rozrywanie i ujęcia wykończeniówek są w `src/render/finisher.ts`, a pas z klawiszami w `src/ui/FinishLane.tsx`. Papuga buduje `src/render/papug.ts`. Żeby podmienić potwora, zmień jego wpis w `MONSTERS` w `src/render/monsters.ts`.

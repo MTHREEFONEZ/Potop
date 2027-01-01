@@ -78,7 +78,7 @@ export class Spectator {
     const busy = pathOf(state, tile, self)
     // Ani zza pleców tego, kto stoi obok i czeka.
     for (const { pose } of camera.others) if (pose.cell === cellKey(tile)) busy.push(pose)
-    const middle = fighting ? { x: (self.x + tile.x) / 2, y: (self.y + tile.y) / 2, h: 0.2 } : { x: self.x, y: self.y, h: state.phase.name === 'batFlight' ? CHEST + (EYE - CHEST) * clamp01(elapsed / MORPH.grown) : currentPlayer(state).downed ? 0.06 : CHEST }
+    const middle = fighting ? { x: (self.x + tile.x) / 2, y: (self.y + tile.y) / 2, h: 0.2 } : { x: self.x, y: self.y, h: state.phase.name === 'batFlight' || state.phase.name === 'glide' ? CHEST + (EYE - CHEST) * clamp01(elapsed / MORPH.grown) : currentPlayer(state).downed ? 0.06 : CHEST }
     if (chase) {
       this.chasing = true
       this.cell = ''

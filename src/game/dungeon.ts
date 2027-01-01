@@ -1,4 +1,4 @@
-import { GLOW_REACH, PORTAL_CHANCE, SPRINGS, TILE_LIMITS } from './config.ts'
+import { GLOW_REACH, PORTALS, SPRINGS, TILE_LIMITS } from './config.ts'
 import { pickWeighted, type Roll } from './rng.ts'
 import type { Card, Cell, Dir, Exits, Placement, Tile, TileForm, Tiles, TileSpec } from './types.ts'
 
@@ -52,25 +52,24 @@ function isComplete(tiles: Tiles): boolean {
   return known
 }
 
-/** Trzy stosy płytek. Komnata ze źródłem jest spokojna, a w zwykłej zawsze coś czeka. */
-type Pile = 'corridor' | 'spring' | 'chamber'
+/** Cztery stosy płytek. Komnaty ze źródłem i z teleportem są spokojne, a w zwykłej zawsze coś czeka. */
+type Pile = 'corridor' | 'spring' | 'portal' | 'chamber'
 
 /** Ile płytek zostało na każdym stosie. */
 function pilesOf(tiles: Tiles): Record<Pile, number> {
-  const left = { corridor: TILE_LIMITS.corridor - SPRINGS, spring: SPRINGS, chamber: TILE_LIMITS.chamber }
-  for (const tile of Object.values(tiles)) if (tile.x !== 0 || tile.y !== 0) left[tile.healing ? 'spring' : tile.kind]--
+  const left = { corridor: TILE_LIMITS.corridor - SPRINGS - PORTALS, spring: SPRINGS, portal: PORTALS, chamber: TILE_LIMITS.chamber }
+  for (const tile of Object.values(tiles)) if (tile.x !== 0 || tile.y !== 0) left[tile.healing ? 'spring' : tile.portal !== null ? 'portal' : tile.kind]--
   return left
 }
 
 /** Wszystkie płytki, jakie mogą wypaść: z którego stosu i jak często na tle innych z tego samego stosu. */
 const DECK: readonly { spec: TileSpec; pile: Pile; weight: number }[] = (Object.keys(FORMS) as TileForm[]).flatMap((form) => {
   const { weight, blind } = FORMS[form]
-  const portal = blind === null ? 0 : PORTAL_CHANCE
   return [
     { spec: { kind: 'corridor', form, wonder: null }, pile: 'corridor', weight },
     { spec: { kind: 'chamber', form, wonder: 'spring' }, pile: 'spring', weight },
-    { spec: { kind: 'chamber', form, wonder: 'portal' }, pile: 'chamber', weight: weight * portal },
-    { spec: { kind: 'chamber', form, wonder: null }, pile: 'chamber', weight: weight * (1 - portal) },
+    { spec: { kind: 'chamber', form, wonder: 'portal' }, pile: 'portal', weight: blind === null ? 0 : weight },
+    { spec: { kind: 'chamber', form, wonder: null }, pile: 'chamber', weight },
   ]
 })
 
@@ -152,15 +151,19 @@ export function placementsOf(spec: TileSpec, tiles: Tiles, target: Cell, heading
   return out
 }
 
+const CROSSING: TileSpec = { kind: 'corridor', form: 'cross', wonder: null }
+
 /**
  * Losuje `count` różnych płytek, które da się położyć na polu `target`, razem ze wszystkimi ustawieniami.
- * Im więcej płytek zostało na stosie, tym częściej coś z niego wypada. Skrzyżowanie pasuje zawsze, więc losowi nigdy nie zabraknie płytki.
+ * Im więcej płytek zostało na stosie, tym częściej coś z niego wypada. Skrzyżowanie pasuje zawsze,
+ * a gdy na stosach zostały same teleporty, które nie pasują nigdzie, kładzie się zwykłe skrzyżowanie korytarzy.
  */
 export function drawTiles(tiles: Tiles, target: Cell, heading: Dir, count: number, rng: number): Roll<Card[]> {
   const piles = pilesOf(tiles)
   let deck = DECK.map(({ spec, pile, weight }) => ({ spec, weight: weight * piles[pile], options: placementsOf(spec, tiles, target, heading) })).filter(
     ({ weight, options }) => weight > 0 && options.length > 0,
   )
+  if (deck.length === 0) return { value: [{ spec: CROSSING, options: placementsOf(CROSSING, tiles, target, heading) }], rng }
   const cards: Card[] = []
   while (cards.length < count && deck.length > 0) {
     const drawn = pickWeighted(rng, deck, ({ weight }) => weight)
@@ -298,5 +301,8 @@ export function pouncePath(tiles: Tiles, from: Cell, to: Cell, preferred: Dir): 
   return around.length > 1 ? around : pathWhere(tiles, from, preferred, wanted)
 }
 
+/** Najkrótsza droga między polami; skrzydłom potwory nie przeszkadzają. */
+export const pathBetween = (tiles: Tiles, from: Cell, to: Cell): Cell[] => pathWhere(tiles, from, 0, (tile) => sameCell(tile, to))
+
 /** Ile płytek, idąc przejściami, dzieli dwa pola. */
-export const stepsBetween = (tiles: Tiles, from: Cell, to: Cell): number => pathWhere(tiles, from, 0, (tile) => sameCell(tile, to)).length - 1
+export const stepsBetween = (tiles: Tiles, from: Cell, to: Cell): number => pathBetween(tiles, from, to).length - 1

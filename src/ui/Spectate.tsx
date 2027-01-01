@@ -67,6 +67,27 @@ function doing(state: GameState): string {
       return phase.face > 0 ? `traci ${phase.face} życia` : 'wychodzi bez szwanku'
     case 'trophy':
       return 'zabiera skarb Zebera'
+    case 'aim':
+      return 'celuje potworowi w nogę'
+    case 'shot':
+      return 'strzela potworowi w nogę!'
+    case 'finish':
+    case 'blow':
+      return 'wykańcza potwora'
+    case 'gore':
+      return 'rozrywa potwora na strzępy!'
+    case 'drop':
+      return 'wyrzuca coś z plecaka'
+    case 'scout':
+      return 'zagląda w ciemność i skrzeczy'
+    case 'lure':
+      return 'wywabia coś z ciemności'
+    case 'roost':
+      return 'wypatruje ramienia, na którym usiądzie'
+    case 'glide':
+      return 'leci przez loch'
+    case 'perch':
+      return `siada na ramieniu: ${PLAYER_LOOKS[phase.host].name} odzyskuje siły`
     case 'foeDead':
       return 'wygrywa walkę'
     case 'retreat':
@@ -98,7 +119,7 @@ function doing(state: GameState): string {
     case 'gust':
       return 'traci światło: wiatr gasi świecę'
     case 'glow':
-      return 'wzbudza magiczne światło'
+      return phase.fighting ? 'oślepia potwora światłem' : 'wzbudza magiczne światło'
     case 'relight':
       return 'zapala świecę'
     case 'heal':

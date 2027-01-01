@@ -1,6 +1,6 @@
-import { BOT, FEAR_MAX, INVENTORY_SLOTS, MONSTERS, PLAYER_MAX_HP, TREASURE, WEAPON_BONUS, WEAPON_SLOTS } from './config.ts'
+import { BOT, FEAR_MAX, MONSTERS, PLAYER_MAX_HP, TREASURE, WEAPON_BONUS } from './config.ts'
 import { cellKey, DIRS, isBreach, neighbour, passageAt, pathToHealing, sameCell, tileAt, turnDir } from './dungeon.ts'
-import { belongingsOf, chantSpells, currentPlayer, currentTile, interactionOf, isGhost, isHungry, isSpell, isWeapon, nailOf, preyOf, readySpells, victimsOf } from './reducer.ts'
+import { belongingsOf, chantSpells, currentPlayer, currentTile, canWield, hasRoomFor, interactionOf, isGhost, isHungry, isSpell, isWeapon, nailOf, preyOf, readySpells, victimsOf, weaponBonus } from './reducer.ts'
 import { random } from './rng.ts'
 import { SIGIL_LINES, type Point } from './spells.ts'
 import type { Action, Cell, Dir, GameState, ItemKind, Phase, Player, Monster, SpellKind, Tile, WeaponKind } from './types.ts'
@@ -33,6 +33,9 @@ export function botMove(state: GameState): BotMove | null {
       return layTile(state, phase)
     case 'dodge':
       return dodge(state, phase)
+    case 'finish':
+      // Trafia w sam środek albo całkiem gubi rytm i potwór po prostu pada.
+      return luck(state, 8) < BOT.fumble ? null : move(phase.lead + phase.ms / 2, { type: 'finishKey', key: phase.keys[phase.step], overlap: 1 })
     case 'playerRoll':
       return move(750, { type: isHungry(state) ? 'beast' : 'roll' })
     case 'fate':
@@ -71,6 +74,9 @@ function explore(state: GameState): BotMove {
   if (chore) return { ...move(650, chore), walk: errandOf(state, chore) }
   const step = state.movesLeft > 0 ? nextStep(state) : null
   if (step === null) return move(800, { type: 'endTurn' })
+  // Papug najpierw zagląda w ciemność, w którą ma wejść: to nic nie kosztuje, a potwór będzie zbity z tropu.
+  const player = currentPlayer(state)
+  if (player.hero === 'papug' && player.dir === step && !state.scouted && passageAt(state.tiles, player.cell, step) === 'dark') return { ...move(600, { type: 'scout' }), walk: step }
   // Najpierw się obraca, a dopiero potem rusza.
   return currentPlayer(state).dir === step ? { ...move(400, { type: 'forward', dir: step }), walk: step } : move(250, { type: 'face', dir: step })
 }
@@ -78,7 +84,7 @@ function explore(state: GameState): BotMove {
 /** Czary rzuca się z miejsca, a do reszty trzeba podejść. */
 function errandOf(state: GameState, chore: Action): Errand | undefined {
   if (chore.type === 'interact') return interactionOf(state)?.name === 'relight' ? 'fire' : 'middle'
-  return chore.type === 'useItem' && currentPlayer(state).items[chore.slot] === 'key' ? 'middle' : undefined
+  return undefined
 }
 
 /** To, co da się zrobić na miejscu: skrzynia, łup, świeca, źródło i zaklęcia. */
@@ -86,21 +92,19 @@ function choreOf(state: GameState): Action | null {
   const player = currentPlayer(state)
   const tile = currentTile(state)
   if (isHungry(state) || (state.movesLeft > 0 && preyOf(state).length > 0 && !isWounded(player))) return { type: 'beast' }
-  if (tile.chest === 'closed' && player.items.includes('key')) return { type: 'useItem', slot: player.items.indexOf('key') }
   const interaction = interactionOf(state)
   switch (interaction?.name) {
     case 'take':
-      // Gdy rany bolą, bierze cokolwiek leży na wierzchu, byle dostać się do źródła.
-      if (wants(player, interaction.item) || (tile.healing && player.hp < PLAYER_MAX_HP)) return { type: 'interact' }
+      if (wants(player, interaction.item)) return { type: 'interact' }
       break
     case 'swap':
       if (wants(player, interaction.item)) return { type: 'interact' }
       break
+    case 'unlock':
     case 'relight':
     case 'heal':
       return { type: 'interact' }
   }
-  if (player.hero === 'szamanka' && !state.glow && !tile.lit && player.fear >= FEAR_MAX * 0.6) return { type: 'castLight' }
   if (state.movesLeft === 0) return null
   const spells = chantSpells(state)
   const healing = spells.find((slot) => player.items[slot] === 'healing')
@@ -116,20 +120,14 @@ const isWounded = ({ hp, cursed }: Player): boolean => hp <= (cursed ? 3 : 2)
 const weakestSlot = (weapons: readonly WeaponKind[]): number =>
   weapons.reduce((worst, weapon, slot) => (WEAPON_BONUS[weapon] < WEAPON_BONUS[weapons[worst]] ? slot : worst), 0)
 
-/** Czy bot chce mieć ten przedmiot. Ostatnie wolne miejsce w plecaku trzyma na klucz. */
-function wants(player: Player, item: ItemKind): boolean {
-  if (isWeapon(item)) {
-    if (isGhost(player)) return false
-    return player.weapons.length < WEAPON_SLOTS || WEAPON_BONUS[item] > WEAPON_BONUS[player.weapons[weakestSlot(player.weapons)]]
-  }
-  const free = INVENTORY_SLOTS - player.items.length
-  return free > (item === 'key' || player.items.includes('key') ? 0 : 1)
-}
+/** Czy bot chce mieć ten przedmiot: bierze wszystko, na co ma miejsce, a słabszą broń zamienia na lepszą. */
+const wants = (player: Player, item: ItemKind): boolean =>
+  hasRoomFor(player, item) || (isWeapon(item) && canWield(player, item) && WEAPON_BONUS[item] > WEAPON_BONUS[player.weapons[weakestSlot(player.weapons)]])
 
 /** Ile warte jest dojście na tę płytkę; im dalej, tym mniej z tego zostaje. */
 function worthOf(state: GameState, tile: Tile, fresh: boolean): number {
   const player = currentPlayer(state)
-  const hasKey = player.items.includes('key')
+  const { hasKey } = player
   const worth = [0]
   if (tile.chest === 'closed' && hasKey) worth.push(14)
   if (tile.healing && (player.hp < PLAYER_MAX_HP || player.cursed || player.wounds > 0)) worth.push(isWounded(player) ? 16 : player.wounds > 0 ? 8 : player.hp === 3 ? 6 : 2)
@@ -151,8 +149,8 @@ const dangerOf = ({ hp, weapons }: Player, { kind }: Monster): number => 2 + (PL
 /** Śmierć bossa kończy grę, więc bot idzie na niego dopiero, gdy jest zdrowy, dobrze uzbrojony, a skarb da mu zwycięstwo. */
 function daresBoss(state: GameState): boolean {
   const player = currentPlayer(state)
-  const rival = state.players.find((other) => other !== player)!
-  return player.hp === PLAYER_MAX_HP && player.points + TREASURE > rival.points && (weaponBonus(player) >= 4 || player.hero === 'dama' || player.beast)
+  const ahead = state.players.every((other) => other === player || player.points + TREASURE > other.points)
+  return player.hp === PLAYER_MAX_HP && ahead && (weaponBonus(player) >= 4 || player.hero === 'dama' || player.beast)
 }
 
 /** Kierunek następnego kroku: ku miejscu, które najbardziej opłaca się odwiedzić. */

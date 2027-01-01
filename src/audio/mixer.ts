@@ -146,6 +146,61 @@ export class Mixer {
     source.stop(start + long + 0.05)
   }
 
+  /**
+   * Groza Zebera: rozstrojone basy, które ocierają się o siebie, ledwie słyszalny jęk smyczków w kilku
+   * sąsiednich tonach i ciężki oddech za ścianą. Zwraca pokrętło głośności całości.
+   */
+  dirge(): (gain: number) => void {
+    const { ctx } = this
+    const level = ctx.createGain()
+    level.gain.value = 0
+    level.connect(this.dry)
+    const hall = ctx.createGain()
+    hall.gain.value = 0.7
+    level.connect(hall).connect(this.wet)
+    const sway = (target: AudioParam, rate: number, depth: number) => {
+      const wobble = ctx.createOscillator()
+      const amount = ctx.createGain()
+      wobble.frequency.value = rate
+      amount.gain.value = depth
+      wobble.connect(amount).connect(target)
+      wobble.start()
+    }
+    const voice = (wave: OscillatorType, pitch: number, gain: number, dull: number, [rate, bend]: readonly [number, number], [slow, swell]: readonly [number, number]) => {
+      const source = ctx.createOscillator()
+      source.type = wave
+      source.frequency.value = pitch
+      sway(source.frequency, rate, bend)
+      const pass = ctx.createBiquadFilter()
+      pass.type = 'lowpass'
+      pass.frequency.value = dull
+      const own = ctx.createGain()
+      own.gain.value = gain
+      sway(own.gain, slow, gain * swell)
+      source.connect(pass).connect(own).connect(level)
+      source.start()
+    }
+    voice('sawtooth', 41, 0.34, 190, [0.13, 0.8], [0.09, 0.4])
+    voice('sawtooth', 43.6, 0.3, 170, [0.17, 1], [0.07, 0.5])
+    voice('square', 58, 0.13, 150, [0.11, 1.4], [0.05, 0.8])
+    for (const [i, pitch] of [466, 494, 523, 933].entries()) voice('sawtooth', pitch, 0.022, 1500, [4.6 + i * 0.7, 7], [0.043 + i * 0.019, 0.98])
+    // Oddech: wdech i wydech co kilka sekund.
+    const air = ctx.createBufferSource()
+    air.buffer = this.noises
+    air.loop = true
+    const throat = ctx.createBiquadFilter()
+    throat.type = 'bandpass'
+    throat.frequency.value = 480
+    throat.Q.value = 3.5
+    sway(throat.frequency, 0.21, 230)
+    const breath = ctx.createGain()
+    breath.gain.value = 0.32
+    sway(breath.gain, 0.21, 0.3)
+    air.connect(throat).connect(breath).connect(level)
+    air.start()
+    return (gain) => level.gain.setTargetAtTime(gain, ctx.currentTime, 1.1)
+  }
+
   /** Szum, który nie milknie: wiatr nad kanionem albo oddech lochu. Zwraca pokrętło jego głośności. */
   drone(from: number, q: number, sway: readonly [rate: number, depth: number]): (gain: number) => void {
     const source = this.ctx.createBufferSource()

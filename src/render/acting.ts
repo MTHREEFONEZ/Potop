@@ -1,9 +1,12 @@
 import { DURATION } from '../game/config.ts'
-import { bodyOf, currentPlayer, isGhost, wieldedBy } from '../game/reducer.ts'
-import type { BodyKind, GameState, PlayerIndex, WeaponKind } from '../game/types.ts'
-import { bodyAt, forceOf, isDuel, MAUL, MORPH, PICKUP, isHungover, risingAt, SIP, smooth, staggerAt, STRIDE, TURNING } from './camera.ts'
+import { bodyOf, currentPlayer, isGhost, wieldedBy, type Wielded } from '../game/reducer.ts'
+import type { BodyKind, GameState, PlayerIndex } from '../game/types.ts'
+import { bodyAt, CAST, forceOf, GLIDE, isDuel, MAUL, MORPH, PICKUP, isHungover, PERCH, risingAt, SIP, smooth, staggerAt, STRIDE, TURNING } from './camera.ts'
+import { SHOT } from './combat.ts'
 import { nailMove } from './exorcism.ts'
 import type { Figure, Stance } from './figures.ts'
+import { finaleOf, slaughter } from './finisher.ts'
+import { MONSTERS } from './monsters.ts'
 import { dodgeMove, dodgeOf, fallPose, hurtPose, risePose, UPRIGHT, type BodyPose } from './poses.ts'
 
 // Gracz oglądany z zewnątrz: co robi jego ciało, gdy ktoś inny patrzy na jego turę.
@@ -28,7 +31,7 @@ export interface Act {
   /** Wymach nóg: od −1 do 1. */
   stride: number
   /** Broń w ręce i przebieg cięcia: 0 – czeka, 1 – po ciosie. Czarna dama ma same pazury. */
-  blade: { kind: WeaponKind | 'knife' | 'claws'; swing: number } | null
+  blade: { kind: Wielded; swing: number } | null
   hurt: boolean
   /** 0–1: ile ciała widać. */
   solid: number
@@ -37,8 +40,18 @@ export interface Act {
   wild: number
   /** Gwóźdź wbijany w dłoń. */
   rite: Figure['rite']
+  /** Papug: celowanie, odrzut, machanie skrzydłami i wzrost (w locie jest zwykłą, małą papużką). */
+  aim: number
+  kick: number
+  flap: number
+  size: number
 }
 
+/** Tak daleko od siebie, w płytkach, stoją gracz i potwór w walce. */
+const FIGHT_GAP = 0.54
+/** W locie Papug jest o tyle mniejszy. */
+export const TINY = 0.36
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t
 /** Kiedy po lądowaniu ciało wraca z kłębu dymu. */
 const BACK = 560
 
@@ -54,8 +67,14 @@ export function bystanderPose({ phase, players }: GameState, index: PlayerIndex,
 export function actOf(state: GameState, elapsed: number, steps: number): Act {
   const player = currentPlayer(state)
   const { phase } = state
-  const act: Act = { ahead: 0, side: 0, lift: 0, turn: 0, stretch: [1, 1], stance: player.downed ? 'lying' : 'idle', pose: null, twist: 0, stride: 0, blade: null, hurt: false, solid: 1, body: bodyAt(state, elapsed), wild: 0, rite: null }
+  const act: Act = { ahead: 0, side: 0, lift: 0, turn: 0, stretch: [1, 1], stance: player.downed ? 'lying' : 'idle', pose: null, twist: 0, stride: 0, blade: null, hurt: false, solid: 1, body: bodyAt(state, elapsed), wild: 0, rite: null, aim: 0, kick: 0, flap: 0, size: 1 }
   if (isDuel(phase)) act.blade = { kind: wieldedBy(player), swing: 0 }
+  const finale = phase.name === 'foeDead' ? null : finaleOf(phase, elapsed)
+  if (finale) {
+    const { crown, unit } = MONSTERS[finale.kind]
+    slaughter(act, finale, FIGHT_GAP, crown * unit)
+    return act
+  }
   switch (phase.name) {
     case 'explore':
     case 'walk':
@@ -64,6 +83,13 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
       act.stride = Math.sin((steps / STRIDE) * Math.PI * 2)
       act.lift = Math.abs(act.stride) * 0.008
       act.turn = act.stride * 0.05
+      if (act.body === 'lowca') {
+        // Kuleje: na sztywną nogę opada całym ciężarem i podpiera się laską.
+        const lame = Math.max(0, act.stride)
+        act.lift = Math.max(0, -act.stride) * 0.007
+        act.turn = act.stride * 0.05 - lame * 0.09
+        act.pose = { ...UPRIGHT, pitch: 0.1 + lame * 0.07, roll: lame * -0.1, head: 0.08 }
+      }
       if (isHungover(player)) {
         // Kac: zwieszona głowa, a ciało przechyla się i znosi raz w lewo, raz w prawo.
         const tipsy = staggerAt(steps)
@@ -172,11 +198,45 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
         act.side -= 0.07 * arc(elapsed / 700)
       }
       break
+    case 'aim':
+      act.aim = smooth(elapsed / (DURATION.aim * 0.6))
+      break
+    case 'shot': {
+      const since = elapsed - SHOT.fires
+      act.aim = 1 - smooth((since - 500) / 350)
+      act.kick = since < 0 ? 0 : Math.exp(-since / 140)
+      act.ahead = -0.03 * act.kick
+      break
+    }
+    case 'scout':
+      act.flap = smooth(elapsed / 220) * (1 - smooth((elapsed - DURATION.scout + 320) / 300))
+      act.lift = Math.abs(Math.sin(elapsed * 0.012)) * 0.03 * act.flap
+      break
+    case 'glide': {
+      const t = smooth((elapsed - GLIDE.out) / (GLIDE.small - GLIDE.out))
+      act.flap = smooth(elapsed / 200)
+      act.size = mix(1, TINY, t)
+      act.lift = 0.3 * smooth(elapsed / DURATION.glideStart)
+      act.pose = { ...UPRIGHT, pitch: 0.75 * t, head: -0.6 * t }
+      break
+    }
+    case 'perch': {
+      // Siedzi na ramieniu, a potem zeskakuje i w powietrzu rośnie do zwykłych rozmiarów.
+      const t = smooth((elapsed - PERCH.hops) / (PERCH.lands - PERCH.hops))
+      act.size = mix(TINY, 1, t)
+      act.flap = Math.max(1 - smooth(elapsed / 260), arc((elapsed - PERCH.hops + 80) / (PERCH.lands - PERCH.hops + 160)))
+      break
+    }
     case 'spellCast':
     case 'ritualCast':
     case 'glow':
     case 'relight':
       act.stance = 'show'
+      if (phase.name === 'glow' && phase.fighting) {
+        // Oślepia potwora: skok z dłonią wyciągniętą prosto w jego oczy.
+        act.blade = null
+        act.ahead = 0.06 * arc((elapsed - CAST.burst + 200) / 700)
+      }
       act.lift = 0.02 * arc(elapsed / DURATION[phase.name === 'glow' || phase.name === 'relight' ? phase.name : 'spellCast'])
       break
     case 'pickup':

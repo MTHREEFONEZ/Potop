@@ -1,5 +1,6 @@
-import { INVENTORY_SLOTS, WEAPON_SLOTS } from '../game/config.ts'
-import { belongingsOf, currentPlayer, isWeapon } from '../game/reducer.ts'
+import type { ReactNode } from 'react'
+import { HERO_RULES } from '../game/config.ts'
+import { belongingsOf, currentPlayer, hasRoomFor } from '../game/reducer.ts'
 import type { GameState, ItemKind, Phase } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import type { PixelBuffer } from '../render/spray.ts'
@@ -9,10 +10,11 @@ import { ITEM_NAMES } from './text.ts'
 
 const CARD = { width: 52, height: 58 }
 const ICON = 20
-/** Tyle rzeczy może mieć gracz najwięcej: okno od razu ma miejsce na wszystkie. */
-const PLACES = WEAPON_SLOTS + INVENTORY_SLOTS
+/** Tyle rzeczy może mieć gracz najwięcej, razem z kluczem: okno od razu ma miejsce na wszystkie. */
+const PLACES = 1 + Math.max(...Object.values(HERO_RULES).map(({ weapons, spells }) => weapons + spells))
 
-const windowFrame = (b: PixelBuffer) => drawFrame(b, C.red, 61)
+const lootFrame = (b: PixelBuffer) => drawFrame(b, C.red, 61)
+const dropFrame = (b: PixelBuffer) => drawFrame(b, C.brownLight, 62)
 const idleFrame = (b: PixelBuffer) => drawFrame(b, C.brown, 73)
 const focusFrame = (b: PixelBuffer) => drawFrame(b, C.yellow, 73)
 const PAINT: Record<ItemKind, Paint> = {
@@ -26,27 +28,54 @@ const PAINT: Record<ItemKind, Paint> = {
 }
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
 
-interface Props {
+interface Choosing {
   state: GameState
-  phase: Extract<Phase, { name: 'loot' }>
   focused: number
   onFocus: (index: number) => void
-  onTake: (index: number) => void
 }
 
-/** Bestia zabiera ofierze jedną rzecz. Okno ma stały rozmiar, bez względu na to, ile ich jest. */
-export function LootWindow({ state, phase, focused, onFocus, onTake }: Props) {
+/** Bestia zabiera ofierze jedną rzecz. */
+export function LootWindow({ state, phase, focused, onFocus, onTake }: Choosing & { phase: Extract<Phase, { name: 'loot' }>; onTake: (index: number) => void }) {
   const goods = belongingsOf(state.players[phase.victim])
-  const { weapons, items } = currentPlayer(state)
-  const aimed = goods[focused] ?? goods[0]
-  const fits = isWeapon(aimed) ? weapons.length < WEAPON_SLOTS : items.length < INVENTORY_SLOTS
+  const fits = hasRoomFor(currentPlayer(state), goods[focused] ?? goods[0])
+  return (
+    <GoodsWindow goods={goods} focused={focused} frame={lootFrame} verb="zabierz" note={fits ? '' : 'Nie masz miejsca: zostanie na ziemi.'} onFocus={onFocus} onTake={onTake}>
+      Co zabierasz? <span style={{ color: PLAYER_LOOKS[phase.victim].hex }}>{PLAYER_LOOKS[phase.victim].name}</span>
+    </GoodsWindow>
+  )
+}
+
+/** Gracz wyrzuca własną rzecz na ziemię. */
+export function DropWindow({ state, focused, onFocus, onDrop, onCancel }: Choosing & { onDrop: (index: number) => void; onCancel: () => void }) {
+  return (
+    <GoodsWindow goods={belongingsOf(currentPlayer(state))} focused={focused} frame={dropFrame} verb="wyrzuć" note="Nie tracisz ruchu. Rzecz podniesie każdy, kto tu wejdzie." onFocus={onFocus} onTake={onDrop} onCancel={onCancel}>
+      Co wyrzucasz na ziemię?
+    </GoodsWindow>
+  )
+}
+
+interface Props {
+  goods: readonly ItemKind[]
+  focused: number
+  frame: Paint
+  /** Co stanie się z wybraną rzeczą. */
+  verb: string
+  note: string
+  children: ReactNode
+  onFocus: (index: number) => void
+  onTake: (index: number) => void
+  onCancel?: () => void
+}
+
+/** Wybór jednej rzeczy. Okno ma stały rozmiar, bez względu na to, ile ich jest. */
+function GoodsWindow({ goods, focused, frame, verb, note, children, onFocus, onTake, onCancel }: Props) {
   return (
     <div className="shade">
       <div role="dialog" aria-modal="true" aria-labelledby="rabunek-tytul" className="window window--loot" data-testid="okno" data-goods={goods.length}>
-        <PixelCanvas width={346} height={116} draw={windowFrame} className="window__frame" />
+        <PixelCanvas width={346} height={116} draw={frame} className="window__frame" />
         <header className="window__header" data-testid="okno-naglowek">
           <h2 id="rabunek-tytul" className="label label--foe">
-            Co zabierasz? <span style={{ color: PLAYER_LOOKS[phase.victim].hex }}>{PLAYER_LOOKS[phase.victim].name}</span>
+            {children}
           </h2>
         </header>
         <div className="window__body cards">
@@ -85,9 +114,14 @@ export function LootWindow({ state, phase, focused, onFocus, onTake }: Props) {
             <kbd>A</kbd> <kbd>D</kbd> wybierz
           </span>
           <button type="button" tabIndex={-1} className="hint hint--strong hint--button" data-testid="zabierz" onMouseDown={keepFocus} onClick={() => onTake(focused)}>
-            <kbd>Enter</kbd> zabierz
+            <kbd>Enter</kbd> {verb}
           </button>
-          <span className="loot__note">{fits ? '' : 'Nie masz miejsca: zostanie na ziemi.'}</span>
+          {onCancel && (
+            <button type="button" tabIndex={-1} className="hint hint--button" data-testid="zostaw" onMouseDown={keepFocus} onClick={onCancel}>
+              <kbd>Esc</kbd> zostaw
+            </button>
+          )}
+          <span className="loot__note">{note}</span>
         </footer>
       </div>
     </div>

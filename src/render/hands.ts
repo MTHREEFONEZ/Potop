@@ -1,7 +1,7 @@
 import type { BodyKind } from '../game/types.ts'
 import { HELD, stone } from './armory.ts'
 import { drawCloseUp } from './closeup.ts'
-import { BEAST_SKIN, HUNTER_SKIN, ironNail, pierced } from './hunter.ts'
+import { BEAST_SKIN, cane, HUNTER_SKIN, ironNail, pierced } from './hunter.ts'
 import { GOLD, LEATHER, PIT } from './inks.ts'
 import { add, between, dye, dyeOf, flat, jointOf, type Dye, type Model, type Vec } from './model.ts'
 import { C, sheer, tones, type Color, type PlayerLook } from './palette.ts'
@@ -25,6 +25,8 @@ export interface Outfit {
   dusted?: boolean
   /** Czy rękę porasta sierść bestii. */
   furry?: boolean
+  /** Czy ręka jest skrzydłem w piórach, a dłoń ptasią łapą. */
+  feathered?: boolean
   /** Które dłonie są przebite na wylot. */
   holes: { left: boolean; right: boolean }
 }
@@ -52,6 +54,9 @@ const GRAVE = tones(9, '#050409', '#0e0b16', '#1d1929', '#322d44', '#4d4763')
 const misty = (material: Dye, alpha: number): Dye => ({ ...material, tones: material.tones.map((color) => sheer(color, alpha)) })
 const PLASMA = misty(dye('#e6f8fd', '#9dc8da', '#54799a'), 0.8)
 const SHROUD = misty(dye('#454058', '#201c2c', '#0e0b15'), 0.86)
+const SKY = dye('#a6e4ff', '#4fa9e0', '#245a96')
+const AZURE = dye('#5f9cf0', '#2a5cb8', '#152c66')
+const QUILL = dye('#ffffff', '#dfe4ee', '#8f98b4')
 const PLASTER = dye('#e6dfcf', '#b9ae9a', '#7a7064')
 
 export const outfitOf = (hero: BodyKind, { light, main, dark }: PlayerLook, wounds = 0): Outfit => {
@@ -60,6 +65,7 @@ export const outfitOf = (hero: BodyKind, { light, main, dark }: PlayerLook, woun
   if (hero === 'lowca') return { cloth: CHARCOAL, sleeve: HUNTER_SKIN.coat, cuff, skin: HUNTER_SKIN.skin, nail: dye('#f0cfae', '#c99a78', '#85563f'), shining: false, holes }
   if (hero === 'bestia') return { cloth: CHARCOAL, sleeve: BEAST_SKIN.fur, cuff, skin: BEAST_SKIN.hide, nail: BEAST_SKIN.claw, shining: false, furry: true, holes }
   if (hero === 'dama') return { cloth: GRAVE, sleeve: SHROUD, cuff, skin: PLASMA, nail: flat('#17121f'), shining: false, dusted: true, holes }
+  if (hero === 'papug') return { cloth: CRIMSON, sleeve: SKY, cuff, skin: dye('#c2c4ca', '#85878f', '#4a4b55'), nail: dye('#6a6672', '#35323d', '#17151d'), shining: false, feathered: true, holes }
   return hero === 'kmicic'
     ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), shining: false, holes }
     : { cloth: DUSK, sleeve: LINEN, cuff, skin: FAIR, nail: dye('#ffe6d6', '#f0bfa6', '#b5786c'), shining: true, holes }
@@ -73,7 +79,7 @@ const clothOf = (outfit: Outfit, turn: number): Ink => ({
 })
 
 /** Przedramię od nadgarstka do łokcia: rękaw z wywiniętym mankietem, a u Szamanki także bransoleta, kamienie na sznurkach i futro. */
-function forearm(m: Model, { shining, dusted, furry, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
+function forearm(m: Model, { shining, dusted, furry, feathered, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
   const at = (t: number) => between(wrist, elbow, t)
   const ring = (from: number, to: number, radius: number, material: Dye) => m.tube([at(from), at(to)], [radius], material, { sides: 8 })
   if (shining) {
@@ -98,6 +104,24 @@ function forearm(m: Model, { shining, dusted, furry, sleeve, cuff, skin }: Outfi
       const far = 7 + along * 13
       const out = (more: number): Vec => [Math.cos(turn) * more, Math.sin(turn) * more, 0]
       m.tube([add(at(along), out(far * 0.7)), add(at(along + 0.09), out(far * 1.25)), add(at(along + 0.2), out(far * 1.3))], [3.4, 2.8, 0.2], sleeve, { sides: 4 })
+    }
+    return
+  }
+  if (feathered) {
+    // Łuskowaty przegub, stalowy karwasz i pióra zachodzące na siebie jak dachówki.
+    m.tube([wrist, at(0.1), at(0.2)], [5, 5.4, 6.6], skin, { sides: 8 })
+    for (const t of [0.04, 0.1, 0.16]) ring(t, t + 0.02, 6.4, skin)
+    m.tube([at(0.17), at(0.36)], [8.4, 11], SILVER, { sides: 9 })
+    ring(0.16, 0.19, 9.4, BRASS)
+    ring(0.34, 0.37, 11.8, BRASS)
+    ring(0.24, 0.28, 10.4, cuff)
+    m.tube([at(0.36), at(0.6), at(1)], [10, 13, 15], sleeve, { sides: 8 })
+    for (let i = 0; i < 24; i++) {
+      const [turn, along] = [i * 2.4, 0.44 + (i / 24) * 0.46]
+      const out: Vec = [Math.cos(turn), Math.sin(turn), 0]
+      const [root, tip] = [add(at(along + 0.06), out, 9), add(at(along - 0.07), out, 16)]
+      const wide: Vec = [-out[1] * 4.4, out[0] * 4.4, 0]
+      m.ribbon([root, add(between(root, tip, 0.6), wide), tip], [root, add(between(root, tip, 0.6), wide, -1), tip], i % 4 === 3 ? QUILL : i % 2 ? AZURE : sleeve)
     }
     return
   }
@@ -193,17 +217,17 @@ export const drawCandleHand = (buffer: Screen, options: BrushOptions, outfit: Ou
   })
 
 /** O tyle ostrze pochyla się w głąb i obraca wokół siebie, żeby było widać obie płaszczyzny. */
-const LEAN = -0.42
+export const LEAN = -0.42
 const TWIST = 0.4
 
 /** Punkt ostrza odległy o `far` od środka pięści, gdy nadgarstek jest obrócony o `turn`. */
-export const bladePoint = (turn: number, far: number): Vec => [-Math.sin(turn) * Math.cos(LEAN) * far, Math.cos(turn) * Math.cos(LEAN) * far, Math.sin(LEAN) * far]
+export const bladePoint = (turn: number, far: number, lean = LEAN): Vec => [-Math.sin(turn) * Math.cos(lean) * far, Math.cos(turn) * Math.cos(lean) * far, Math.sin(lean) * far]
 
 /**
  * Lewa pięść z bronią; punkt (0, 0) to jej środek. `turn` obraca nadgarstek z ostrzem,
  * a łokieć podąża za nim tylko trochę.
  */
-export function drawWeaponHand(buffer: Screen, options: BrushOptions, outfit: Outfit, blade: Blade): void {
+export function drawWeaponHand(buffer: Screen, options: BrushOptions, outfit: Outfit, blade: Blade, lean = LEAN): void {
   const { turn = 0 } = options
   drawCloseUp(buffer, options, buffer, (m) => {
     let wrist: Vec = [0, 0, 0]
@@ -212,7 +236,7 @@ export function drawWeaponHand(buffer: Screen, options: BrushOptions, outfit: Ou
         wrist = talons(m, outfit)
         return
       }
-      m.within([0, 0, 0], [LEAN, TWIST, 0], () => HELD[blade](m))
+      m.within([0, 0, 0], [lean, TWIST, 0], () => HELD[blade](m))
       wrist = fist(m, outfit, -1, 2.6, 0)
     })
     const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
@@ -221,6 +245,13 @@ export function drawWeaponHand(buffer: Screen, options: BrushOptions, outfit: Ou
     forearm(m, outfit, spun, [-20 * Math.cos(swing) + 68 * Math.sin(swing), -20 * Math.sin(swing) - 68 * Math.cos(swing), 46])
   })
 }
+
+/** Lewa pięść Łowcy na gałce laski; punkt (0, 0) to jej środek. `turn` pochyla laskę. */
+export const drawCaneHand = (buffer: Screen, options: BrushOptions, outfit: Outfit): void =>
+  drawCloseUp(buffer, options, buffer, (m) => {
+    m.within([0, 0, 0], [0.5, 0, options.turn ?? 0], () => cane(m, 150, 2.5))
+    forearm(m, outfit, fist(m, outfit, -1, 2.6, 2), [-58, -46, 52])
+  })
 
 /**
  * Lewa ręka wysunięta z dołu po lewej. Punkt (0, 0) to miejsce, w którym stykają

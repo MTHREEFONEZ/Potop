@@ -5,18 +5,21 @@ import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
 import { DEFAULT_ZOOM, ZOOM_LEVELS } from './render/plan.ts'
+import { FinaleWindow } from './ui/FinaleWindow.tsx'
+import { FinishLane } from './ui/FinishLane.tsx'
 import { HandoverWindow } from './ui/HandoverWindow.tsx'
 import { HeroChoice } from './ui/HeroChoice.tsx'
 import { isKey, turnOf, useBot, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
 import { HuntPanel } from './ui/HuntPanel.tsx'
-import { LootWindow } from './ui/LootWindow.tsx'
+import { DropWindow, LootWindow } from './ui/LootWindow.tsx'
 import { SpellChoice } from './ui/SpellChoice.tsx'
 import { SpellScroll } from './ui/SpellScroll.tsx'
 import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
 import { Banner, DamageNumber, ScareWarning, Unsupported } from './ui/Overlays.tsx'
 import { PausedContext } from './ui/paused.ts'
 import { PauseMenu } from './ui/PauseMenu.tsx'
+import { RoostPanel } from './ui/RoostPanel.tsx'
 import { SceneView } from './ui/SceneView.tsx'
 import { useSettings } from './ui/settings.ts'
 import { useSounds } from './ui/useSounds.ts'
@@ -86,14 +89,10 @@ export default function App() {
   const shaping = phase.name === 'world'
   /** Na ekranie tytułowym, przy wyborze postaci i ustawieniach świata Esc nie otwiera pauzy. */
   const menu = phase.name === 'title' || phase.name === 'plunge' || picking || shaping
-<<<<<<< HEAD
   const handover = phase.name === 'handover'
-  const windowOpen = handover || mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'loot'))
-=======
   /** Okno z wynikiem obsługuje klawisze samo. */
   const finished = phase.name === 'finale'
-  const windowOpen = finished || mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'loot'))
->>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
+  const windowOpen = finished || handover || mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'roost' || phase.name === 'drop' || phase.name === 'loot'))
   // Okna leżą w tym samym miejscu, więc karta na ten czas znika, a potem wraca.
   const help = helpOpen && !windowOpen && !isIntro(phase)
   const pause = () => {
@@ -146,7 +145,7 @@ export default function App() {
       return
     }
     // W tych oknach Esc rezygnuje z wyboru.
-    if (event.key === 'Escape' && !menu && phase.name !== 'portal' && phase.name !== 'swap' && phase.name !== 'hunt' && !drawing) {
+    if (event.key === 'Escape' && !menu && phase.name !== 'portal' && phase.name !== 'swap' && phase.name !== 'hunt' && phase.name !== 'roost' && phase.name !== 'drop' && !drawing) {
       pause()
       return
     }
@@ -168,7 +167,9 @@ export default function App() {
         break
       case 'explore':
         if (isKey(event, 'E')) dispatch({ type: 'interact' })
-        else if (isKey(event, 'F')) dispatch({ type: currentPlayer(state).hero === 'lowca' ? 'beast' : 'castLight' })
+        else if (isKey(event, 'F')) dispatch({ type: currentPlayer(state).hero === 'papug' ? 'scout' : 'beast' })
+        else if (isKey(event, 'R')) dispatch({ type: 'fly' })
+        else if (isKey(event, 'G')) dispatch({ type: 'openPack' })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (isKey(event, 'M')) setMapOpen(true)
         else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
@@ -179,6 +180,7 @@ export default function App() {
         else if (isConfirm(event)) dispatch({ type: 'placeTile' })
         break
       case 'hunt':
+      case 'roost':
       case 'portal': {
         const { choice, options } = phase
         const back = left || isKey(event, 'W') || event.key === 'ArrowUp'
@@ -194,6 +196,14 @@ export default function App() {
         if (left || right) focusCard((focused + (right ? 1 : count - 1)) % count)
         else if (/^[1-6]$/.test(event.key)) dispatch({ type: 'takeLoot', index: Number(event.key) - 1 })
         else if (isConfirm(event)) dispatch({ type: 'takeLoot', index: focused })
+        break
+      }
+      case 'drop': {
+        const count = belongingsOf(currentPlayer(state)).length
+        if (left || right) focusCard((focused + (right ? 1 : count - 1)) % count)
+        else if (/^[1-6]$/.test(event.key)) dispatch({ type: 'dropItem', index: Number(event.key) - 1 })
+        else if (isConfirm(event)) dispatch({ type: 'dropItem', index: focused })
+        else if (event.key === 'Escape' || isKey(event, 'G')) dispatch({ type: 'cancel' })
         break
       }
       case 'swap':
@@ -264,12 +274,8 @@ export default function App() {
           <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
         {shaping && <WorldChoice world={state.world} onChange={(world) => dispatch({ type: 'setWorld', world })} onStart={enterWorld} onCancel={() => dispatch({ type: 'cancel' })} />}
-<<<<<<< HEAD
         {handover && <HandoverWindow state={state} phase={phase} onReady={() => dispatch({ type: 'ready' })} />}
-        {!isIntro(phase) && phase.name !== 'wake' && !handover && (
-=======
-        {!isIntro(phase) && phase.name !== 'wake' && !finished && (
->>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
+        {!isIntro(phase) && phase.name !== 'wake' && !handover && !finished && (
           <Hud
             state={inside ? idleState(state) : state}
             watching={watching}
@@ -277,6 +283,7 @@ export default function App() {
             help={help}
             onHelp={() => setHelpOpen(!helpOpen)}
             onUseItem={(slot) => watching || dispatch({ type: 'useItem', slot })}
+            onUseKey={() => watching || dispatch({ type: 'useKey' })}
             onOpenMap={() => setMapOpen(true)}
             onEndTurn={() => dispatch({ type: 'endTurn' })}
           />
@@ -294,6 +301,11 @@ export default function App() {
           <HuntPanel state={state} phase={phase} onAim={(index) => dispatch({ type: 'aimPortal', index })} onRun={() => dispatch({ type: 'travel' })} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
         {!watching && phase.name === 'loot' && <LootWindow state={state} phase={phase} focused={focused} onFocus={focusCard} onTake={(index) => dispatch({ type: 'takeLoot', index })} />}
+        {!watching && phase.name === 'roost' && (
+          <RoostPanel state={state} phase={phase} onAim={(index) => dispatch({ type: 'aimPortal', index })} onFly={() => dispatch({ type: 'travel' })} onCancel={() => dispatch({ type: 'cancel' })} />
+        )}
+        {!watching && phase.name === 'drop' && <DropWindow state={state} focused={focused} onFocus={focusCard} onDrop={(index) => dispatch({ type: 'dropItem', index })} onCancel={() => dispatch({ type: 'cancel' })} />}
+        {!watching && (phase.name === 'finish' || phase.name === 'blow') && <FinishLane phase={phase} phaseId={phaseId} onPress={(key, overlap) => dispatch({ type: 'finishKey', key, overlap })} />}
         {choosing && (
           <SpellChoice
             items={currentPlayer(state).items}
@@ -326,7 +338,7 @@ export default function App() {
         {!watching && phase.name === 'swap' && (
           <WeaponSwap
             found={phase.item}
-            weapons={currentPlayer(state).weapons}
+            player={currentPlayer(state)}
             focused={focused}
             onFocus={focusCard}
             onSwap={(slot) => dispatch({ type: 'swapWeapon', slot })}

@@ -1,4 +1,4 @@
-import { battleAxe, dagger, sabre } from './armory.ts'
+import { battleAxe, dagger, HELD, sabre } from './armory.ts'
 import type { Figure } from './figures.ts'
 import { add, between, dye, dyeOf, flat, jointOf, type Dye, type Model, type Vec } from './model.ts'
 import type { PlayerLook } from './palette.ts'
@@ -59,6 +59,10 @@ export const cutAt = (swing: number): Vec => between([-17, 62, 2], [-6, 44, 17],
 
 export function blade(m: Model, hand: Vec, { kind, swing }: NonNullable<Figure['blade']>): void {
   if (kind === 'claws') return
+  if (kind.startsWith('pistol')) {
+    m.along(hand, between([-0.35, 1, -0.25], [0.35, -0.15, 1], swing), [0.3, 0.4, 1], () => HELD[kind](m), 0.42)
+    return
+  }
   m.along(hand, between([-0.35, 1, -0.25], [0.35, -0.15, 1], swing), [0.3, 0.4, 1], () => (kind === 'sword' ? sabre(m) : kind === 'axe' ? battleAxe(m) : dagger(m)), kind === 'axe' ? 0.72 : 1)
 }
 

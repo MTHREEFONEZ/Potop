@@ -1,9 +1,11 @@
-import type { BodyKind, WeaponKind } from '../game/types.ts'
+import type { Wielded } from '../game/reducer.ts'
+import type { BodyKind } from '../game/types.ts'
 import { sabre, SHINE, stone } from './armory.ts'
 import { accentOf, arm, band, blade, candleIn, cutAt, eye, FIGURE_FLAME, fist, flameSpot, handOf, INK, SIDES } from './body.ts'
 import { buildBeast, buildHunter } from './hunter.ts'
 import { add, between, dye, flat, FRINGE, glow, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import type { PlayerLook } from './palette.ts'
+import { buildPapug } from './papug.ts'
 import { LYING, UPRIGHT, type BodyPose } from './poses.ts'
 import { hash2, type Surface } from './spray.ts'
 import { drawFlame } from './sprites.ts'
@@ -30,7 +32,14 @@ export interface Figure {
   /** Wymach nóg w marszu, od −1 do 1. */
   stride?: number
   /** Broń w lewej ręce i przebieg cięcia: 0 – uniesiona, 1 – po ciosie. */
-  blade?: { kind: WeaponKind | 'knife' | 'claws'; swing: number } | null
+  blade?: { kind: Wielded; swing: number } | null
+  /** Z czym Papug chodzi na co dzień: pistolet z samym bagnetem albo z bronią osadzoną na lufie. */
+  carried?: Wielded
+  /** Papug celuje (0–1) i szarpnięcie broni po strzale (0–1). */
+  aim?: number
+  kick?: number
+  /** 0–1: Papug macha obydwoma skrzydłami i skrzeczy. */
+  flap?: number
   /** Upadek, wstawanie, unik albo cios; bez tego decyduje `stance`. */
   pose?: BodyPose | null
   /** Ile dłoni Łowca ma przebitych na wylot. */
@@ -730,7 +739,9 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = nu
       // W krzyku i na pokaz unosi szpony, a zwykle ręka wisi bezwładnie.
       const up = Math.max(scream, show ? 0.55 : 0)
       const hand = posed(-1, claws ? add(cutAt(claws.swing), [0, -lift, 0]) : [-13.6 - up * 6 + body * 2, 33.6 + up * 19 + body * 2.4, 3.6 + up * 7])
-      reach(-1, hand, claws ? between([-0.2, 0.9, 0.5], [0.3, -0.4, 1], claws.swing) : [-0.15 - up * 0.2, -1 + up * 1.7, 0.2 + up * 0.5])
+      const armed = claws !== null && claws.kind !== 'claws'
+      if (armed) blade(m, hand, claws)
+      reach(-1, hand, armed ? null : claws ? between([-0.2, 0.9, 0.5], [0.3, -0.4, 1], claws.swing) : [-0.15 - up * 0.2, -1 + up * 1.7, 0.2 + up * 0.5])
       reach(1, held, null)
     }
 
@@ -784,4 +795,4 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = nu
   })
 }
 
-const BUILD: Record<BodyKind, (m: Model, figure: Posed, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady, lowca: buildHunter, bestia: buildBeast }
+const BUILD: Record<BodyKind, (m: Model, figure: Posed, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady, lowca: buildHunter, bestia: buildBeast, papug: buildPapug }

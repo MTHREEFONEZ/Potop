@@ -1,10 +1,10 @@
 import { arc, footLift, leanOf, mix, reeling, SIDES } from './anatomy.ts'
 import { add, between, dye, flat, glow, jointOf, Model, SKETCH_FPS, type Dye, type Lens, type RenderOptions, type Vec } from './model.ts'
-import type { MonsterPose } from './monsters.ts'
+import type { Sculpted } from './monsters.ts'
 import { hash2, type Surface } from './spray.ts'
 
 // Zeber, boss lochu: blade cielsko o sześciu kończynach, głowa wrony i skrzydła, którymi zamyka wyjścia.
-// Są tu też jego skok w twarz gracza, zasłony z piór w przejściach i skarb, który po nim zostaje.
+// Są tu też jego skok w twarz gracza, głowa zza muru, wrony, zasłony z piór w przejściach i skarb, który po nim zostaje.
 
 const HIDE = dye('#f4efe2', '#bdb5ac', '#6c6570')
 const HOLLOWS = dye('#cfc4ba', '#8d8488', '#4c4656')
@@ -14,8 +14,7 @@ const DOWN = dye('#d8d2cb', '#77747e', '#34343f')
 const BEAK = dye('#d3cfc0', '#85827c', '#3f3c42')
 const GAPE = dye('#f0949a', '#b04a5e', '#5c2136')
 const TALON = dye('#a07a5c', '#4b3530', '#1e1618')
-const DEER = dye('#d79a60', '#96623a', '#523420')
-const DEER_PALE = dye('#f3dcb8', '#c49c70', '#73543a')
+const GORE = dye('#ff5a4a', '#a81a24', '#4a0810')
 const LID = dye('#c98a90', '#7c4450', '#3a1e2a')
 const MILK = glow('#b9c6cc')
 const MILK_LIGHT = glow('#ffffff')
@@ -164,33 +163,22 @@ function wing(m: Model, side: 1 | -1, flare: number, droop: number, time: number
   layer(8, 83, 22, 2.6, 3.6, [QUILL, PLUME])
 }
 
-/** Martwa sarna zwisająca z małych rąk. */
-function fawn(m: Model, [x, y, z]: Vec, swing: number): void {
-  m.within([x, y, z], [0, 0, swing * 0.06], () => {
-    m.tube([[-6.4, -3, 0], [-3, -0.4, 0.6], [3, -0.4, 0.4], [6.8, -3.4, -0.4]], [2.6, 3.3, 3.2, 3.1], DEER, { sides: 6 })
-    m.tube([[-3.4, -2.8, 1.4], [3.2, -2.8, 1.2]], [2], DEER_PALE, { sides: 5 })
-    m.tube([[-6.4, -3, 0.2], [-8.2, -8, 1], [-8.2, -11.6, 1.4]], [2, 1.5, 1.6], DEER, { sides: 5 })
-    m.tube([[-8.2, -11, 1.4], [-7.6, -14, 2.4], [-7, -17, 2.8]], [1.9, 1.5, 0.8], DEER, { sides: 6 })
-    for (const side of SIDES) m.tube([[-8.2 + side, -11, 0.8], [-8.4 + side * 3, -9.6, 0]], [[1, 0.5], 0.2], DEER_PALE, { sides: 4 })
-    for (const [from, long, late] of [[-4.6, 13, 0], [-2.6, 15, 1], [4.6, 15, 2], [7, 13, 3]] as const) {
-      const foot: Vec = [from + swing * 0.5 + (late % 2) * 1.2, -3 - long, 1.4]
-      m.tube([[from, -2.6, 0.8], [from + 1.4, -3 - long * 0.5, 2], foot], [1.3, 0.8, 0.6], DEER, { sides: 4 })
-      m.ball(foot, [0.9, 1, 0.9], TALON, 4)
-    }
-  })
-}
-
-export function buildZeber(m: Model, { jaw, swipe, flare, dead, dizzy, time }: Required<MonsterPose>): void {
+export function buildZeber(m: Model, { jaw, swipe, flare, dead, dizzy, run, fit, drink, time }: Sculpted): void {
+  // Drgawki: co klatkę inne szarpnięcie, a co kilka klatek ciało na moment zastyga.
+  const beat = Math.round(time * SKETCH_FPS)
+  const jolt = (salt: number) => (hash2(beat >> 1, 160) < 0.25 ? 0 : (hash2(beat, salt) * 2 - 1) * fit)
+  /** Bieg: łapy idą na przemian, każda w swoim rytmie. */
+  const pace = (late: number) => Math.max(0, Math.sin(time * 19 + late)) * 9 * run
   const breath = dead ? 0 : Math.sin(time * 2.4)
   const droop = dead ? 1 : dizzy * 0.35
   // Tylne nogi: kolano do przodu, pięta do tyłu, jak u psa.
   for (const side of SIDES) {
-    const lift = footLift(side, dizzy, time)
+    const lift = footLift(side, dizzy, time) + pace(side * 1.6)
     limb(m, [[side * 6.4, 43, -29], [side * 11.4, 27 + lift * 0.5, -20], [side * 11, 14 + lift, -34], [side * 11.6, 3 + lift, -28]], [6, 3.6, 2.5, 2])
     paw(m, [side * 11.6, lift, -28], side)
   }
-  const sink = footLift(-1, dizzy, time)
-  m.bent([0, 42, -28], [leanOf(swipe) * 0.34 - breath * 0.008, 0, 0], () => {
+  const sink = footLift(-1, dizzy, time) + pace(3.1)
+  m.bent([0, 42, -28], [leanOf(swipe) * 0.34 - breath * 0.008 + drink * 0.34 + jolt(161) * 0.07, jolt(162) * 0.08, jolt(163) * 0.1], () => {
     // Długi, blady ogon podwija się pod skrzydło.
     m.tube([[0, 45, -32], [-5, 35, -42], [-15, 21, -48], [-27, 12, -46], [-35, 9, -38]], [5, 3.8, 2.8, 1.8, 0.3], HIDE, { sides: 6 })
     wing(m, -1, flare, droop, time)
@@ -221,18 +209,28 @@ export function buildZeber(m: Model, { jaw, swipe, flare, dead, dizzy, time }: R
     const reach = Math.min(1, swipe * 2)
     talons(m, hand, [mix(0.16, -0.1, reach), mix(-0.3, -0.16, reach), 1], [0, 1, 0.3], { size: 1.02, spread: 0.4 + reach * 0.9, curl: mix(0.75, 0.2, reach) })
 
-    // Para małych, niemal ludzkich rąk trzyma zdobycz.
-    fawn(m, [0, 31.4, 15.6], breath)
+    // Para małych, niemal ludzkich rąk zwisa z piersi i bez przerwy przebiera palcami.
     for (const side of SIDES) {
-      const wrist: Vec = [side * 2.6, 36.4, 16.6]
+      const wrist: Vec = [side * (4.6 + jolt(164 + side) * 2), 39 + Math.sin(time * 3.1 + side * 1.4) * 1.6, 16.6 + jolt(166 + side) * 2]
       limb(m, [[side * 6.2, 60, 7.4], jointOf([side * 6.2, 60, 7.4], wrist, 14, 13, [side, -0.2, 0.3]), wrist], [2.7, 1.9, 1.3])
-      m.tube([wrist, [side * 2.4, 33, 18.4]], [[1.7, 1.4], [2.1, 1.3]], HIDE, { sides: 5 })
-      for (const x of [-1.2, -0.1, 1]) m.tube([[side * 2.4 + x, 33.2, 19], [side * 2.2 + x, 30, 20.2], [side * 2.1 + x, 27.4, 19.2]], [0.72, 0.66, 0.5], HIDE, { sides: 4 })
+      const palm = add(wrist, [0, -3.4, 1.4])
+      m.tube([wrist, palm], [[1.7, 1.4], [2.1, 1.3]], HIDE, { sides: 5 })
+      for (const [i, x] of [-1.5, -0.3, 0.9].entries()) {
+        const curl = Math.sin(time * 9 + i * 1.7 + side) * 1.4
+        m.tube([add(palm, [x, 0, 0.4]), add(palm, [x * 1.4, -4, 2 + curl * 0.5]), add(palm, [x * 1.5, -7.6, 0.6 + curl])], [0.72, 0.66, 0.5], HIDE, { sides: 4 })
+        m.tube([add(palm, [x * 1.5, -7.6, 0.6 + curl]), add(palm, [x * 1.5, -10, -0.8 + curl])], [0.5, 0.1], i % 2 ? TALON : GORE, { sides: 4 })
+      }
     }
 
-    neck(m, add(HEAD, [0, -3, -1]), [0, 61, 4.6], time)
+    const at = add(between(HEAD, [0, 33, 33], drink), [jolt(168) * 2.4, jolt(169) * 1.6, 0])
+    neck(m, add(at, [0, -3, -1]), [0, 61, 4.6], time)
     const glance = dead ? 0.2 : mix(ASKANCE + Math.sin(time * 0.9) * 0.12, 0.06, Math.min(1, swipe * 2 + flare * 0.4))
-    m.within(HEAD, reeling([dead ? 0.5 : mix(-0.06, 0.16, Math.min(1, swipe * 2)), glance, dead ? 0.5 : 0], dizzy, time), () => head(m, jaw, dead))
+    const nods = drink * (0.95 + Math.sin(time * 7) * 0.16)
+    m.within(at, reeling([dead ? 0.5 : mix(-0.06, 0.16, Math.min(1, swipe * 2)) + nods + jolt(170) * 0.3, glance * (1 - drink) + jolt(171) * 0.6, (dead ? 0.5 : 0) + jolt(172) * 0.8], dizzy, time), () => {
+      head(m, jaw, dead)
+      // Dziób ocieka krwią, którą pił z podłogi.
+      if (!dead && drink > 0.3) m.tube([[0, -2, 18], [0, -3.6, 21], [0, -7, 22]], [[1.2, 0.7], [0.9, 0.7], 0.2], GORE, { sides: 5 })
+    })
   })
 }
 
@@ -267,6 +265,45 @@ export function drawLunge(target: Surface, lens: Lens, height: number, near: num
     for (let i = 0; i < 14; i++) feather(bust, [side * (i * 1.6), -6 + (i % 3) * 2, -24 - (i % 2) * 3], [side * (4 + i * 5.4), 52 - i * 7.4 - (i % 2) * 9, -30 - (i % 2) * 4], 6.4, [0, 3, 0], i % 3 ? QUILL : PLUME, [0.5, side * 0.5, 0])
   }
   bust.paint(target, lens, { x: lens.x + lens.fx * away, y: lens.y + lens.fy * away, h: up, facing: Math.atan2(lens.fx, -lens.fy) + Math.PI, unit: BUST_UNIT }, options)
+}
+
+// ---------- Głowa zza muru i wrony ----------
+
+/** Głowa wychylona zza muru po stronie `side` (1 – szyja ginie po prawej ręce patrzącego na nią). Nic nie robi, tylko patrzy. */
+export function drawPeek(target: Surface, lens: Lens, place: { x: number; y: number; h: number; facing: number }, side: 1 | -1, time: number, options: RenderOptions): void {
+  const unit = 0.0056
+  const depth = Math.max(0.05, (place.x - lens.x) * lens.fx + (place.y - lens.y) * lens.fy)
+  bust.begin(time, (lens.focal / depth) * unit)
+  const twitch = hash2(Math.floor(time * 2.2), 191) > 0.72 ? (hash2(Math.floor(time * SKETCH_FPS), 192) - 0.5) * 0.7 : 0
+  bust.within([0, 0, 0], [0.06, twitch * 0.4, side * 0.55 + twitch], () => {
+    neck(bust, [side * 3, -3, -2], [side * 24, -16, -10], time)
+    head(bust, 0.08 + Math.abs(twitch) * 0.5, false, 0.85)
+  })
+  // Kilka palców oplata krawędź przejścia.
+  for (const y of [-20, -23.4, -26.8]) bust.tube([[side * 14, y, 2], [side * 6, y + 0.8, 5], [side * 2, y - 1.6, 3.6]], [1.2, 1, 0.2], HIDE, { sides: 5 })
+  bust.paint(target, lens, { ...place, unit }, options)
+}
+
+/** Wrony są jaśniejsze od Zebera, inaczej zginęłyby w mroku. */
+const CROW = dye('#7d8fae', '#47546e', '#222a3c')
+const crow = new Model()
+
+/** Wrona w locie: `flap` od −1 (skrzydła w dole) do 1. */
+export function drawCrow(target: Surface, lens: Lens, place: { x: number; y: number; h: number; facing: number; turn: number; size: number }, flap: number, jaw: number, options: RenderOptions): void {
+  const unit = 0.0042 * place.size
+  const depth = Math.max(0.05, (place.x - lens.x) * lens.fx + (place.y - lens.y) * lens.fy)
+  crow.begin(0, (lens.focal / depth) * unit)
+  crow.tube([[0, 0, -11], [0, 0.6, -4], [0, 0.4, 4], [0, 1.4, 9]], [[3.4, 0.6], 3, 3.4, 2.4], CROW, { sides: 6 })
+  crow.ball([0, 2.2, 10], [2.6, 2.6, 3], CROW, 6)
+  crow.tube([[0, 2.4 + jaw, 12], [0, 2 + jaw * 1.6, 17.4]], [[1.3, 0.9], 0.2], BEAK, { sides: 5 })
+  crow.tube([[0, 1.2, 12], [0, 0.4 - jaw * 2, 16.4]], [[1.1, 0.6], 0.2], BEAK, { sides: 5 })
+  for (const side of SIDES) {
+    crow.ball([side * 2, 3, 11.4], [0.7, 0.8, 0.8], MILK, 5)
+    const wrist: Vec = [side * 11, 2 + flap * 8, 2]
+    crow.ribbon([[side * 2, 1.6, 5], wrist, [side * 23, 1 + flap * 15, -2]], [[side * 2, 0.6, -5], [side * 11, 1 + flap * 7, -9], [side * 21, flap * 14, -9]], CROW)
+    for (const t of [0.5, 0.75, 1]) feather(crow, between(wrist, [side * 23, 1 + flap * 15, -2], t - 0.4), [side * (12 + t * 13), flap * (8 + t * 8), -12 - t * 2], 1.9, [0, 0, 0], PLUME)
+  }
+  crow.paint(target, lens, { x: place.x, y: place.y, h: place.h, facing: place.facing, turn: place.turn, unit }, options)
 }
 
 // ---------- Zasłona z piór ----------

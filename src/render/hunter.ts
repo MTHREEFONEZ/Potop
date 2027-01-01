@@ -52,6 +52,17 @@ export function ironNail(m: Model, long: number, thick: number): void {
   m.loft([{ y: long - thick * 0.2, rx: thick * 2.3, rz: thick * 2.3 }, { y: long + thick, rx: thick * 1.9, rz: thick * 1.9 }], 6, IRON)
 }
 
+/** Laska z sękatego kija: gałka siedzi w dłoni, w punkcie (0, 0), a okuty koniec jest o `long` niżej. */
+export function cane(m: Model, long: number, size = 1): void {
+  m.tube([[0, size * 1.5, 0], [size * 0.3, -long * 0.3, 0], [-size * 0.3, -long * 0.62, 0], [0, -long * 0.93, 0]], [size * 1.25, size * 1.05, size * 1.15, size * 0.85], BOOT, { sides: 6 })
+  for (const [y, x] of [[0.24, 1], [0.5, -1], [0.74, 0.8]]) m.ball([x * size * 0.7, -long * y, size * 0.5], [size * 0.9, size * 1.1, size * 0.8], STRAP, 5)
+  m.tube([[0, -long * 0.92, 0], [0, -long, 0]], [size * 1.05, size * 0.5], IRON, { sides: 6 })
+  // Srebrna gałka w kształcie wilczego łba.
+  m.ball([0, size * 3, 0], [size * 2, size * 1.9, size * 2], IRON, 7)
+  m.tube([[0, size * 3, size], [0, size * 2.7, size * 4]], [size * 1.3, size * 0.7], IRON, { sides: 5 })
+  for (const side of SIDES) m.tube([[side * size, size * 4, -size * 0.2], [side * size * 1.3, size * 6, -size * 0.6]], [size * 0.7, 0.05], IRON, { sides: 4 })
+}
+
 // ---------- Człowiek ----------
 
 const HEAD: readonly Ring[] = [
@@ -130,8 +141,9 @@ export function buildHunter(m: Model, { look, stance, candle, gaze = 0, stride =
 
   // Ciężkie, znoszone buty.
   for (const side of SIDES) {
-    const step = stride * side
-    const foot = Math.max(0, step) * 3
+    // Prawa noga jest sztywna: nie zgina się i powłóczy za ciałem.
+    const step = stride * side * (side > 0 ? 0.45 : 1)
+    const foot = Math.max(0, step) * (side > 0 ? 0.6 : 3)
     m.tube([[side * 5, 41 - sunk, 0], [side * (6.6 + pose.crouch * 3), 28 + foot * 0.6 - sunk * 0.3, 1.4 + step * 4.6 + sunk * 0.75], [side * 7, 15 + foot - pose.kneel * 8, step * 7.4 + pose.kneel * 6]], [4.8, 5.6, 4.6], LINING, { sides: 6 })
     m.within([side * 7.2, foot + pose.kneel * 5, step * 7.4 - pose.kneel * 7], [step * -0.2 + pose.kneel * 1.2, side * 0.2, 0], () => {
       m.loft([{ y: 0, rx: 4.9, rz: 9.4, z: 3.4 }, { y: 3.8, rx: 5, rz: 8.8, z: 3 }, { y: 8.4, rx: 4.5, rz: 5.6, z: 0.4 }, { y: 18, rx: 5.1, rz: 5.5 }], 8, BOOT)
@@ -233,7 +245,11 @@ export function buildHunter(m: Model, { look, stance, candle, gaze = 0, stride =
     const free = add(posed(-1, show && !held ? [-15, 56 + Math.sin(t * 1.8) * 1.4, 13] : calm), flail)
     reach(-1, free)
     if (held) blade(m, free, held)
-    else if (show) m.along(add(free, [0.4, -4, 2.6]), [0.2, 1, 0.2], [0, 0, 1], () => ironNail(m, 15, 1.2))
+    else if (!show && wild === 0 && pose.arms < 0.3 && pose.brace < 0.3) {
+      // W wolnej ręce laska: stawia ją razem ze sztywną nogą.
+      const foot: Vec = [free[0] - 1.6, sunk + 0.4 + Math.max(0, -stride) * 2, free[2] + 3.4 + stride * 4]
+      m.along(free, [free[0] - foot[0], free[1] - foot[1], free[2] - foot[2]], [0, 0, 1], () => cane(m, Math.hypot(free[0] - foot[0], free[1] - foot[1], free[2] - foot[2])))
+    } else if (show) m.along(add(free, [0.4, -4, 2.6]), [0.2, 1, 0.2], [0, 0, 1], () => ironNail(m, 15, 1.2))
     const lit = candle || show
     const hand = add(posed(1, lit ? [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]] : [17.6 + spread, 41.6 + up * 0.5 + spread * 1.2, 4 + stride * 5]), wild > 0 ? flail : [0, 0, 0])
     if (lit) candleIn(m, hand)

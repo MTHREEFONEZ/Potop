@@ -36,6 +36,32 @@ const scrape = (m: Mixer, at: number, long: number, gain: number): void => {
   m.noise({ at, long: long * 0.8, from: 1900, to: 1200, q: 3, gain: gain * 0.35, attack: long * 0.3 })
 }
 
+/** Wrzask Zebera: kilka rozstrojonych głosów, które załamują się w chrypę. `far` – słychać tylko echo. */
+const shriek = (m: Mixer, at: number, gain: number, far: boolean): void => {
+  const pitch = vary(far ? 690 : 820, 0.14)
+  const [dull, echo] = far ? [1300, 1] : [4200, 0.7]
+  for (const [ratio, rate] of [[1, 31], [1.06, 37], [1.49, 23]]) {
+    m.tone({ at, long: 0.5, from: pitch * ratio * 0.6, to: pitch * ratio * 1.5, wave: 'sawtooth', dull, shake: [rate, pitch * 0.2], gain: gain * 0.3, attack: 0.12, echo })
+    m.tone({ at: at + 0.38, long: 1.1, from: pitch * ratio * 1.45, to: pitch * ratio * 0.55, wave: 'sawtooth', dull, shake: [rate * 1.4, pitch * 0.34], gain: gain * 0.34, attack: 0.05, echo })
+  }
+  m.noise({ at: at + 0.1, long: 1.3, from: far ? 1200 : 3000, to: 700, q: 1.1, gain: gain * 0.5, attack: 0.25, echo })
+}
+/** Pazury ciągnięte po kamieniu. */
+const scratch = (m: Mixer, at: number, gain: number, far: boolean): void => {
+  const echo = far ? 1 : 0.4
+  for (let i = 0; i < 5; i++) {
+    const when = at + i * vary(0.36, 0.2)
+    for (const pitch of far ? [1100, 1500] : [1900, 2700, 3900]) m.noise({ at: when + Math.random() * 0.03, long: vary(0.28, 0.2), from: vary(pitch, 0.1), to: pitch * 0.72, q: 9, gain: gain * 0.5, attack: 0.07, echo })
+    m.noise({ at: when, long: 0.25, from: 520, to: 300, q: 1.5, gain: gain * 0.5, attack: 0.05, echo })
+  }
+}
+/** Mokre ciało: chlupnięcie i kapanie. */
+const wet = (m: Mixer, at: number, gain: number): void => {
+  m.noise({ at, long: 0.24, from: 900, to: 190, filter: 'lowpass', gain: gain * 0.9, attack: 0.01 })
+  for (let i = 0; i < 6; i++) m.tone({ at: at + 0.03 + i * vary(0.045, 0.5), long: 0.07, from: vary(300, 0.4), to: vary(120, 0.3), gain: gain * 0.4, attack: 0.006, echo: 0.3 })
+}
+const chirp = (m: Mixer, at: number, from: number, to: number, long: number, gain: number): void => m.tone({ at, long, from: vary(from, 0.06), to: vary(to, 0.06), wave: 'triangle', shake: [70, 190], gain, attack: 0.006, echo: 0.3 })
+
 export const SOUNDS = {
   // ---------- Okna ----------
   tick: (m, at) => {
@@ -262,6 +288,88 @@ export const SOUNDS = {
   },
   vanish: (m, at) => m.noise({ at, long: 1.2, from: 2400, to: 260, q: 2, gain: 0.3, attack: 0.05, echo: 0.9 }),
 
+  // ---------- Papug ----------
+  /** Papużka falista: szybkie terkotanie, a między nim ostre ćwierknięcia. */
+  chirp: (m, at) => {
+    for (let i = 0; i < 9; i++) chirp(m, at + i * 0.062, i % 3 ? 2900 : 3700, i % 2 ? 3900 : 2500, 0.055, 0.15)
+    chirp(m, at + 0.62, 2400, 4300, 0.13, 0.17)
+    chirp(m, at + 0.8, 4200, 2700, 0.11, 0.14)
+  },
+  /** Skałka trzaska, a potem huk toczy się korytarzami. */
+  shot: (m, at) => {
+    m.noise({ at, long: 0.05, from: 4200, q: 2, gain: 0.4, attack: 0.001 })
+    m.noise({ at, long: 0.13, from: 5200, to: 900, q: 0.4, gain: 1.1, attack: 0.001, echo: 0.9 })
+    m.noise({ at: at + 0.01, long: 0.7, from: 900, to: 90, filter: 'lowpass', gain: 1, attack: 0.002, echo: 0.9 })
+    m.tone({ at, long: 0.35, from: 170, to: 34, gain: 1, attack: 0.001 })
+  },
+
+  // ---------- Wykończeniówki ----------
+  /** Świat gaśnie: uderzenie w głębi i cisza, w której coś brzęczy. */
+  doom: (m, at) => {
+    m.tone({ at, long: 2, from: 74, to: 24, gain: 1, attack: 0.01, echo: 0.6 })
+    m.noise({ at, long: 1.6, from: 800, to: 60, filter: 'lowpass', gain: 0.5, attack: 0.02, echo: 0.9 })
+    m.tone({ at: at + 0.15, long: 1.7, from: 2950, to: 2800, gain: 0.05, attack: 0.3, echo: 0.9 })
+  },
+  crunch: (m, at) => {
+    blow(m, at, 1.5)
+    rattle(m, at + 0.02, 5, 0.03, 0.55)
+    m.noise({ at, long: 0.3, from: 2200, to: 200, q: 0.5, gain: 0.5, attack: 0.002, echo: 0.6 })
+    wet(m, at + 0.05, 0.5)
+  },
+  tear: (m, at) => {
+    for (let i = 0; i < 6; i++) m.noise({ at: at + i * 0.03, long: 0.05, from: vary(1500, 0.4), q: 1, gain: 0.4, attack: 0.003 })
+    rattle(m, at + 0.1, 4, 0.03, 0.6)
+    wet(m, at + 0.14, 1)
+    blow(m, at + 0.14, 1)
+  },
+  burst: (m, at) => {
+    m.tone({ at, long: 0.9, from: 120, to: 26, gain: 1, attack: 0.002, echo: 0.5 })
+    m.noise({ at, long: 0.9, from: 2600, to: 120, q: 0.5, gain: 0.9, attack: 0.002, echo: 0.8 })
+    for (const late of [0, 0.09, 0.2, 0.36, 0.55]) wet(m, at + late, vary(0.9 - late, 0.2))
+    rattle(m, at + 0.15, 12, 0.07, 0.45)
+  },
+  splat: (m, at) => wet(m, at, vary(0.55, 0.3)),
+
+  // ---------- Zeber ----------
+  shriek: (m, at) => shriek(m, at, 0.6, false),
+  farShriek: (m, at) => shriek(m, at, 0.2, true),
+  scratch: (m, at) => scratch(m, at, 0.34, false),
+  farScratch: (m, at) => scratch(m, at, 0.15, true),
+  /** Drgawki: stukot kości i urywany charkot. */
+  twitch: (m, at) => {
+    rattle(m, at, 14, 0.07, 0.34)
+    for (const late of [0, 0.34, 0.5, 0.86]) growl(m, at + late, vary(74, 0.2), 0.2, 0.3)
+  },
+  gurgle: (m, at) => {
+    for (let i = 0; i < 9; i++) {
+      wet(m, at + i * 0.17, vary(0.4, 0.3))
+      m.tone({ at: at + i * 0.17, long: 0.13, from: vary(95, 0.2), to: vary(210, 0.2), wave: 'triangle', gain: 0.3, attack: 0.03, echo: 0.5 })
+    }
+    growl(m, at + 1.5, 58, 0.9, 0.3)
+  },
+  /** Coś oddycha tuż za progiem. */
+  whisper: (m, at) => {
+    m.noise({ at, long: 1.5, from: 1500, to: 2600, q: 4, gain: 0.13, attack: 0.9, echo: 0.9 })
+    m.noise({ at: at + 1.5, long: 1.7, from: 2100, to: 800, q: 4, gain: 0.15, attack: 0.3, echo: 0.9 })
+    m.tone({ at: at + 0.2, long: 2.6, from: 622, to: 587, shake: [5, 9], gain: 0.045, attack: 1.6, echo: 1 })
+  },
+  /** Stado wron nadlatuje, mija gracza i cichnie. */
+  crows: (m, at) => {
+    for (let i = 0; i < 16; i++) {
+      const loud = Math.sin(((i + 1) / 17) * Math.PI)
+      m.noise({ at: at + i * 0.11, long: 0.1, from: vary(700, 0.3), to: 380, q: 0.9, gain: 0.34 * loud, attack: 0.03, echo: 0.5 })
+      if (i % 2) continue
+      const pitch = vary(620, 0.2)
+      m.tone({ at: at + i * 0.11, long: 0.19, from: pitch, to: pitch * 0.72, wave: 'sawtooth', dull: 2600, shake: [66, 150], gain: 0.16 * loud, attack: 0.015, echo: 0.7 })
+      m.noise({ at: at + i * 0.11, long: 0.17, from: 2100, to: 1200, q: 1.8, gain: 0.2 * loud, attack: 0.015, echo: 0.7 })
+    }
+  },
+  /** Okuta laska Łowcy. */
+  cane: (m, at) => {
+    m.noise({ at, long: 0.03, from: 2500, q: 4, gain: 0.3, attack: 0.001, echo: 0.5 })
+    m.tone({ at, long: 0.08, from: vary(520, 0.05), to: 300, wave: 'triangle', gain: 0.22, attack: 0.001, echo: 0.5 })
+  },
+
   // ---------- Przed grą ----------
   quake: (m, at) => {
     m.noise({ at, long: 1.5, from: 60, to: 130, filter: 'lowpass', gain: 1.1, attack: 0.9, echo: 0.2 })
@@ -298,6 +406,7 @@ export type SoundName = keyof typeof SOUNDS
 const LEVELS: Partial<Record<SoundName, number>> = {
   tick: 3, key: 2.6, scribble: 1.8, parchment: 1.8, step: 1.8, stone: 1.4, crawl: 1.2, metal: 1.8, rat: 1.9, drip: 2, stow: 1.4,
   slash: 1.6, hurt: 1.4, slain: 1.4, strike: 1.2, claw: 1.2, nail: 1.3, refuse: 0.7, turn: 0.8, slab: 0.6, chest: 0.7, roar: 0.85, rip: 0.7, collapse: 0.65,
+  cane: 3, farScratch: 2, farShriek: 1.3, splat: 1.6, tear: 0.65, burst: 0.85,
 }
 
 export function perform(m: Mixer, name: SoundName): void {

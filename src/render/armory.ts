@@ -1,4 +1,5 @@
-import type { SpellKind, WeaponKind } from '../game/types.ts'
+import type { Wielded } from '../game/reducer.ts'
+import type { SpellKind } from '../game/types.ts'
 import { between, dye, flat, type Dye, type Model, type Vec } from './model.ts'
 import { pack, type Color } from './palette.ts'
 
@@ -102,6 +103,25 @@ function taper(m: Model, cuts: readonly Vec[], material: Dye): void {
   })
 }
 
+/** Żeleźce topora: grube przy drzewcu, a na końcu ostre – skosy łapią światło inaczej niż środek. */
+function axeHead(m: Model): void {
+  m.box([0, 56, 0], [8, 18, 8], IRON)
+  m.tube([[3, 57, 0], [13, 59, 0]], [3.8, 0.3], IRON, { sides: 4 })
+  const back: Vec[] = [[-3, 47.5, 3], [-3, 53, 3.6], [-3, 59, 3.6], [-3, 64.5, 3]]
+  const bevel: Vec[] = [[-14, 39, 1.8], [-17, 50, 2.2], [-17, 62, 2.2], [-14, 73, 1.8]]
+  const edge: Vec[] = [[-17.5, 34.5, 0], [-23, 48, 0], [-23, 64, 0], [-17.5, 77.5, 0]]
+  const behind = (line: readonly Vec[]) => line.map(([x, y, z]): Vec => [x, y, -z])
+  m.merged(() => {
+    m.ribbon(bevel, back, IRON)
+    m.ribbon(behind(bevel), behind(back), IRON)
+    for (const end of [0, 3]) m.patch([back[end], bevel[end], behind(bevel)[end], behind(back)[end]], IRON)
+  })
+  m.merged(() => {
+    m.ribbon(edge, bevel, EDGE)
+    m.ribbon(edge, behind(bevel), EDGE)
+  })
+}
+
 /** Rękojeść owinięta rzemieniem. */
 function handle(m: Model, from: number, to: number, radius: number, material: Dye): void {
   const turns = 6
@@ -109,8 +129,63 @@ function handle(m: Model, from: number, to: number, radius: number, material: Dy
   m.tube(points, points.map((_, i) => radius * (i % 2 ? 1.12 : 0.94)), material, { sides: 6 })
 }
 
+const BARREL = dye('#e6edf4', '#8a95a6', '#3f4757')
+const STOCK = dye('#c98a50', '#87502c', '#472616')
+const FLINT = flat('#3b3a46')
+
+/** Pistolet skałkowy: lufa idzie w górę osi y, a złota głowica kolby jest u dołu. */
+function pistol(m: Model): void {
+  m.tube([[0, 12, 0], [1, 2, -0.4], [2.6, -8, -1], [4.6, -15, -1.6]], [3.2, 2.9, 2.9, 3.6], STOCK, { sides: 7 })
+  m.ball([5, -17, -1.8], [4.4, 3.4, 4.2], GOLD, 8)
+  m.tube([[0.4, 10, 0], [0, 44, 0]], [[3, 3.2], [2.3, 2.5]], STOCK, { sides: 6 })
+  m.tube([[-1.4, 10, 1.4], [-1.2, 51, 1.2]], [2.7, 2.2], BARREL, { sides: 8 })
+  for (const y of [20, 34]) m.tube([[-0.6, y, 0.6], [-0.6, y + 2.4, 0.6]], [3.7], GOLD, { sides: 8 })
+  m.tube([[-1.2, 49.4, 1.2], [-1.2, 51.6, 1.2]], [2.9], BARREL, { sides: 8 })
+  m.tube([[-1.2, 51.4, 1.2], [-1.2, 51.8, 1.2]], [1.5], FLINT, { sides: 6 })
+  // Zamek z kurkiem trzymającym krzemień, a pod nim kabłąk spustu.
+  m.box([-1, 13, 3.6], [3.6, 9, 1.4], EDGE)
+  m.tube([[-1, 10, 4.4], [-3.4, 13, 5.4], [-2.6, 17.4, 5]], [1.3, 1.1, 1.3], EDGE, { sides: 5 })
+  m.ball([-2.4, 18.6, 5], [1.3, 1.1, 1.3], FLINT, 5)
+  m.tube([[2.6, 14, 0], [7, 11, 0], [6.4, 5.4, 0], [2.4, 4, 0]], [0.8], GOLD, { sides: 4 })
+}
+
+/** Obejma, która trzyma ostrze na lufie. */
+function collar(m: Model, y: number): void {
+  m.tube([[-1, y, 1], [-1, y + 5, 1]], [4], IRON, { sides: 8 })
+}
+
 /** Rzeczy w skali dłoni; punkt (0, 0, 0) to miejsce, w którym trzyma je pięść. */
-export const HELD: Record<WeaponKind | SpellKind | 'knife' | 'key', (m: Model) => void> = {
+export const HELD: Record<Exclude<Wielded, 'claws'> | SpellKind | 'key', (m: Model) => void> = {
+  pistol(m) {
+    pistol(m)
+    collar(m, 44)
+    m.within([2.6, 0, 1], [0, 0.5, 0], () => taper(m, [[47, 2.6, 1.9], [68, 2, 1.5], [77, 0.2, 0.2]], EDGE))
+  },
+  // Dwa sztylety po bokach bagnetu: z lufy wyrastają trzy ostrza.
+  'pistol-daggers'(m) {
+    HELD.pistol(m)
+    for (const side of [-1, 1]) {
+      m.within([side * 5.4, 36, 1], [0, 0.4, side * -0.2], () => {
+        m.tube([[-4, 9, 0], [4, 9, 0]], [1.4], GOLD, { sides: 5 })
+        taper(m, [[9, 3, 2.2], [32, 2.4, 1.8], [42, 0.2, 0.2]], EDGE)
+      })
+    }
+  },
+  // Miecz zamiast bagnetu.
+  'pistol-sword'(m) {
+    pistol(m)
+    collar(m, 38)
+    collar(m, 46)
+    m.within([3, 0, 1], [0, 0.4, 0], () => {
+      m.tube([[-9, 47, 0], [9, 47, 0]], [1.8], GOLD, { sides: 6 })
+      taper(m, [[47, 4.6, 3.3], [86, 3.8, 2.7], [99, 0.2, 0.2]], EDGE)
+    })
+  },
+  // Żeleźce topora na lufie, a przed nim bagnet.
+  'pistol-axe'(m) {
+    HELD.pistol(m)
+    m.within([-1, -14, 1], [0, 0.2, 0], () => axeHead(m))
+  },
   knife(m) {
     taper(m, [[8, 2.9, 2], [28, 2.5, 1.7], [37, 0.2, 0.2]], WORN)
     m.box([0, 7.6, 0], [9, 2.4, 4.6], IRON)
@@ -132,22 +207,7 @@ export const HELD: Record<WeaponKind | SpellKind | 'knife' | 'key', (m: Model) =
   axe(m) {
     m.tube([[0, 71, 0], [0, 20, 0], [0, -24, 0]], [2.5, 2.7, 3], WOOD, { sides: 6 })
     for (const y of [-7, 0, 7]) m.tube([[0, y - 2.4, 0], [0, y + 2.4, 0]], [3.3], HIDE, { sides: 6 })
-    m.box([0, 56, 0], [8, 18, 8], IRON)
-    m.tube([[3, 57, 0], [13, 59, 0]], [3.8, 0.3], IRON, { sides: 4 })
-    // Żeleźce grube przy drzewcu, a na końcu ostre: skosy łapią światło inaczej niż środek.
-    const back: Vec[] = [[-3, 47.5, 3], [-3, 53, 3.6], [-3, 59, 3.6], [-3, 64.5, 3]]
-    const bevel: Vec[] = [[-14, 39, 1.8], [-17, 50, 2.2], [-17, 62, 2.2], [-14, 73, 1.8]]
-    const edge: Vec[] = [[-17.5, 34.5, 0], [-23, 48, 0], [-23, 64, 0], [-17.5, 77.5, 0]]
-    const behind = (line: readonly Vec[]) => line.map(([x, y, z]): Vec => [x, y, -z])
-    m.merged(() => {
-      m.ribbon(bevel, back, IRON)
-      m.ribbon(behind(bevel), behind(back), IRON)
-      for (const end of [0, 3]) m.patch([back[end], bevel[end], behind(bevel)[end], behind(back)[end]], IRON)
-    })
-    m.merged(() => {
-      m.ribbon(edge, bevel, EDGE)
-      m.ribbon(edge, behind(bevel), EDGE)
-    })
+    axeHead(m)
   },
   key(m) {
     const bow = Array.from({ length: 10 }, (_, i): Vec => [-6 + Math.cos(i * 0.628) * 3.6, Math.sin(i * 0.628) * 3.6, 0])

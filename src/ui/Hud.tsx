@@ -5,23 +5,19 @@ import {
   CURSE,
   FEAR_MAX,
   FEAR_PENALTY,
-  INVENTORY_SLOTS,
-  MOVES_PER_TURN,
   PANIC_MAX,
   PLAYER_MAX_HP,
   SCARE_DAMAGE,
   SPELL_ACCURACY,
-  WEAPON_BONUS,
-  WEAPON_SLOTS,
 } from '../game/config.ts'
 import { isBreach, passageAt, portalsAwake } from '../game/dungeon.ts'
-import { canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHotseat, isHungry, lenderOf, readySpells, weaponBonus } from '../game/reducer.ts'
+import { bonusOf, canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHotseat, isHungry, lenderOf, movesOf, readySpells, spellRoom, weaponBonus, weaponRoom } from '../game/reducer.ts'
 import type { GameState, ItemKind, Phase } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap, ZOOM_LEVELS } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { BOOT, CANDLE_SIZE, CURSE_MARK, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
+import { BOOT, CANDLE_SIZE, CURSE_MARK, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostKey, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
 import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
 import { fearText, HERO_TEXT, ITEM_NAMES, itemUse, NOTICES, pointsText } from './text.ts'
 
@@ -35,6 +31,8 @@ const slotFrame = (b: PixelBuffer) => drawFrame(b, C.greenDark, 12)
 const filledSlotFrame = (b: PixelBuffer) => drawFrame(b, C.green, 12)
 const weaponFrame = (b: PixelBuffer) => drawFrame(b, C.brown, 14)
 const filledWeaponFrame = (b: PixelBuffer) => drawFrame(b, C.orange, 14)
+const keyFrame = (b: PixelBuffer) => drawFrame(b, C.gold, 16)
+const filledKeyFrame = (b: PixelBuffer) => drawFrame(b, C.yellow, 16)
 const mapFrame = (b: PixelBuffer) => drawFrame(b, C.greenDark, 30)
 
 const ITEM_PAINT: Record<ItemKind, Paint> = {
@@ -53,7 +51,7 @@ const MAP_SIZE = 50
 
 /** Walka, zjawa albo napis: środek góry ekranu ma być wolny, a licznik ruchów i tak wtedy nie jest potrzebny. */
 function isBusy(phase: Phase): boolean {
-  return isCombat(phase) || ['event', 'foeDead', 'trophy', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand', 'morph', 'hunt', 'pounce', 'maul', 'loot'].includes(phase.name)
+  return isCombat(phase) || ['event', 'foeDead', 'trophy', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand', 'morph', 'hunt', 'pounce', 'maul', 'loot', 'finish', 'blow', 'gore', 'scout', 'lure', 'roost', 'glide', 'perch', 'drop', 'glow'].includes(phase.name)
 }
 
 /** Gracz właśnie zużywa ruch: but wyskakuje z licznika. */
@@ -93,15 +91,22 @@ interface Props {
   help: boolean
   onHelp: () => void
   onUseItem: (slot: number) => void
+  onUseKey: () => void
   onOpenMap: () => void
   onEndTurn: () => void
+}
+
+/** Pasek strachu; przy pełnym drży. */
+function FearBar({ fear }: { fear: number }) {
+  const paint = useCallback((buffer: PixelBuffer, time: number) => drawFear(buffer, fear, FEAR_MAX, time), [fear])
+  return <PixelCanvas width={FEAR_SIZE[0]} height={FEAR_SIZE[1]} draw={paint} fps={fear >= FEAR_MAX ? 11 : 0} label={`Strach: ${Math.round(fear * 10) / 10} z ${FEAR_MAX}, ${fearText(fear)}`} />
 }
 
 /**
  * Stałe elementy ekranu, po jednym w każdym rogu: życie, plecak z bronią, ruchy i mapa.
  * Klawisz H rozwija z lewej kartę z nazwami i opisami; życie zostaje wtedy na swoim miejscu.
  */
-export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap, onEndTurn }: Props) {
+export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, onOpenMap, onEndTurn }: Props) {
   const player = currentPlayer(state)
   const look = PLAYER_LOOKS[state.current]
   const { fear, panic, candle, weapons } = player
@@ -110,23 +115,23 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
   const lost = phase.name === 'foeHit' ? phase.face : phase.name === 'scareHit' ? SCARE_DAMAGE : phase.name === 'curseBite' ? CURSE.bite : 0
   const bonus = weaponBonus(player)
   const idle = idleSlots(player)
-  const holes = Array.from({ length: WEAPON_SLOTS }, (_, slot) => idle.includes(slot))
+  const holes = Array.from({ length: weaponRoom(player) }, (_, slot) => idle.includes(slot))
   const fencing = isFencing(player)
   const ghost = isGhost(player)
   const exploring = !watching && phase.name === 'explore'
   // Panel walki zajmuje środek dołu, więc plecak i broń stają wtedy po jego bokach.
-  const fighting = !watching && (isCombat(phase) || phase.name === 'hunt')
+  const fighting = !watching && (isCombat(phase) || phase.name === 'hunt' || phase.name === 'roost')
+  const parrot = player.hero === 'papug'
   const hunter = player.hero === 'lowca'
   const { beast, kills, hangover } = player
   const wakes = !watching && (exploring || phase.name === 'playerRoll') && isHungry(state)
   // Zwoje, które można teraz rzucić klawiszem z ich numerem.
   const castable = watching ? [] : exploring && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' && !phase.spell ? readySpells(state) : []
   const unlocking = exploring && interactionOf(state)?.name === 'unlock'
-  const paintFear = useCallback((buffer: PixelBuffer, time: number) => drawFear(buffer, fear, FEAR_MAX, time), [fear])
   // Powalony Kmicic zamiast ruchów liczy pola, o które może się jeszcze przeczołgać.
   const crawling = player.downed && player.hero === 'kmicic'
   const left = crawling ? player.crawl : state.movesLeft
-  const most = crawling ? CRAWL_STEPS : MOVES_PER_TURN
+  const most = crawling ? CRAWL_STEPS : movesOf(player)
   const lying = phase.name === 'downed' || phase.name === 'rest'
   const canEnd = !watching && (exploring || lying)
   const mustEnd = canEnd && (lying ? !canCrawl(state) : state.movesLeft === 0)
@@ -144,14 +149,15 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
     [state, zoom],
   )
 
-  const weaponSlots = Array.from({ length: WEAPON_SLOTS }, (_, slot) => {
+  const weaponSlots = Array.from({ length: weaponRoom(player) }, (_, slot) => {
     const weapon = weapons[slot]
+    const gain = weapon && !beast ? `+${bonusOf(player, weapon)}` : ''
     return (
       <div
         key={slot}
         className={help ? 'entry' : 'slot'}
-        title={holes[slot] ? 'Przebita dłoń niczego nie utrzyma. Zagoi ją uzdrowienie' : weapon ? `${ITEM_NAMES[weapon].name}: +${WEAPON_BONUS[weapon]} do obrażeń` : ghost ? 'Duch nie utrzyma broni' : 'Puste miejsce na broń'}
-        data-off={ghost}
+        title={holes[slot] ? 'Przebita dłoń niczego nie utrzyma. Zagoi ją uzdrowienie' : weapon ? `${ITEM_NAMES[weapon].name}: ${gain ? `${gain} do obrażeń` : 'bestia bije pazurami'}` : ghost ? 'Puste miejsce na broń. Topora duch nie utrzyma' : 'Puste miejsce na broń'}
+        data-off={beast}
         data-pierced={holes[slot]}
         data-empty={!weapon}
         data-testid={`bron-${slot}`}
@@ -167,15 +173,15 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
           </span>
         )}
         {help ? (
-          <Description name={weapon ? ITEM_NAMES[weapon].name : 'Bez broni'} use={holes[slot] ? 'przebita dłoń: −1 do rzutu' : weapon ? `+${WEAPON_BONUS[weapon]} do ciosu` : ghost ? 'duch jej nie utrzyma' : 'wolne miejsce'} />
+          <Description name={weapon ? ITEM_NAMES[weapon].name : 'Bez broni'} use={holes[slot] ? 'przebita dłoń: −1 do rzutu' : weapon ? (gain ? `${gain} do ciosu${parrot ? ' (bagnet ×2)' : ''}` : 'bestia jej nie używa') : ghost ? 'byle nie topór' : parrot ? 'osadzisz na bagnecie' : 'wolne miejsce'} />
         ) : (
-          weapon && !holes[slot] && <span className="slot__bonus">+{WEAPON_BONUS[weapon]}</span>
+          gain && !holes[slot] && <span className="slot__bonus">{gain}</span>
         )}
       </div>
     )
   })
 
-  const itemSlots = Array.from({ length: INVENTORY_SLOTS }, (_, slot) => {
+  const itemSlots = Array.from({ length: spellRoom(player) }, (_, slot) => {
     const item = player.items[slot]
     const spent = state.spent.includes(slot)
     return (
@@ -196,10 +202,32 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
         {!help && <PixelCanvas width={SLOT} height={SLOT} draw={item ? filledSlotFrame : slotFrame} />}
         <span className="slot__item">{item && <PixelCanvas width={SLOT} height={SLOT} draw={ITEM_PAINT[item]} label={ITEM_NAMES[item].name} />}</span>
         {help && <Description name={item ? ITEM_NAMES[item].name : 'Puste miejsce'} use={!item ? '' : spent ? 'już rzucone' : itemUse(item, isCombat(phase))} />}
-        {item && <Key name={item === 'key' ? 'E' : String(slot + 1)} on={item === 'key' ? unlocking : castable.includes(slot)} />}
+        {item && <Key name={String(slot + 1)} on={castable.includes(slot)} />}
       </button>
     )
   })
+
+  const keySlot = (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={help ? 'entry' : 'slot'}
+      disabled={!player.hasKey || watching}
+      title={player.hasKey ? ITEM_TITLES.key : 'Puste miejsce na klucz'}
+      data-empty={!player.hasKey}
+      data-testid="miejsce-klucz"
+      data-item={player.hasKey ? 'key' : undefined}
+      onMouseDown={keepFocus}
+      onClick={onUseKey}
+    >
+      {!help && <PixelCanvas width={SLOT} height={SLOT} draw={player.hasKey ? filledKeyFrame : keyFrame} />}
+      <span className="slot__item">
+        <PixelCanvas width={SLOT} height={SLOT} draw={player.hasKey ? ITEM_PAINT.key : drawGhostKey} label={player.hasKey ? ITEM_NAMES.key.name : undefined} />
+      </span>
+      {help && <Description name={player.hasKey ? ITEM_NAMES.key.name : 'Bez klucza'} use={player.hasKey ? itemUse('key', false) : 'miejsce na klucz'} />}
+      {player.hasKey && <Key name="E" on={unlocking} />}
+    </button>
+  )
 
   return (
     <>
@@ -218,13 +246,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
               Strach{terror && ` −${FEAR_PENALTY} do ciosu`}
             </span>
           )}
-          <PixelCanvas
-            width={FEAR_SIZE[0]}
-            height={FEAR_SIZE[1]}
-            draw={paintFear}
-            fps={terror ? 11 : 0}
-            label={`Strach: ${fear} z ${FEAR_MAX}, ${fearText(fear)}`}
-          />
+          <FearBar fear={fear} />
           {help && (
             <span className="label label--panic" data-loaded={panic > 0}>
               Panika
@@ -251,10 +273,9 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
             fps={fencing ? 0 : 9}
             label={candleText}
           />
-          {player.hero === 'szamanka' && !help && <Key name="F" on={exploring && !state.glow} />}
           {hunter && !help && <Key name="F" on={wakes || (exploring && beast)} />}
           {hunter && (
-            <span className="hunger" data-testid="glod" data-kills={kills} data-sick={hangover > 0} role="img" aria-label={`${hangover > 0 ? 'Kac bestii. ' : ''}Pokonani przeciwnicy: ${Math.min(kills, BEAST_KILLS)} z ${BEAST_KILLS}`} title={hangover > 0 ? 'Kac bestii: w tej turze się nie zmienisz' : `${BEAST_KILLS} pokonanych przeciwników budzi bestię. Budzi ją też gracz z 1 życiem`}>
+            <span className="hunger" data-testid="glod" data-kills={kills} data-sick={hangover > 0} role="img" aria-label={`${hangover > 0 ? 'Kac bestii. ' : ''}Pokonani przeciwnicy: ${Math.min(kills, BEAST_KILLS)} z ${BEAST_KILLS}`} title={hangover > 0 ? `Kac bestii: zmienisz się najwcześniej za ${hangover} ${hangover === 1 ? 'turę' : 'tury'}` : `${BEAST_KILLS} pokonanych przeciwników budzi bestię. Budzi ją też gracz z 1 życiem`}>
               {Array.from({ length: BEAST_KILLS }, (_, i) => (
                 <i key={i} data-full={i < kills} />
               ))}
@@ -267,7 +288,10 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
         <div className="slots slots--weapons" data-testid="premia" data-bonus={bonus}>
           {weaponSlots}
         </div>
-        <div className="slots slots--pack">{itemSlots}</div>
+        <div className="slots slots--pack">
+          {itemSlots}
+          {keySlot}
+        </div>
       </section>
 
       <section className="hud hud--turn" data-fight={fighting}>
@@ -296,8 +320,10 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
           <Control name="W / S">idź</Control>
           <Control name="A / D">obrót</Control>
           <Control name="Mysz">patrz</Control>
-          {player.hero === 'szamanka' && <Control name="F">światło</Control>}
           {hunter && <Control name="F">{beast ? 'łowy' : 'bestia'}</Control>}
+          {parrot && <Control name="F">zajrzyj w mrok</Control>}
+          {parrot && <Control name="R">leć na ramię</Control>}
+          <Control name="G">wyrzuć rzecz</Control>
           <Control name="M">mapa</Control>
           <Control name="+ / −">skala mapy</Control>
           <Control name="Esc">pauza</Control>
@@ -453,6 +479,7 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   const spent = state.movesLeft === 0
   const hungry = exploring && isHungry(state)
   const beast = exploring && player.beast
+  const parrot = exploring && player.hero === 'papug'
 
   let message = notice ? NOTICES[notice.code] : ''
   if (!message && crawling) message = `Doczołgaj się do źródła albo na start, a wstaniesz zdrowy. Zostało sił na pola: ${player.crawl}.`
@@ -461,7 +488,7 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   if (!message && spent && !action?.strong) message = 'Koniec ruchów w tej turze.'
   if (!message && facingPortal && !awake) message = NOTICES.portalAsleep
   if (!message && hungry) message = 'Czujesz krew. Bestia chce się wydostać.'
-  if (!message && exploring && player.hangover > 0 && (player.hangover === 1 || player.kills >= BEAST_KILLS)) message = 'Kac bestii: w tej turze się nie zmienisz.'
+  if (!message && exploring && player.hangover > 0 && player.kills >= BEAST_KILLS) message = `Kac bestii: zmienisz się najwcześniej za ${player.hangover} ${player.hangover === 1 ? 'turę' : 'tury'}.`
   if (!message && beast) message = 'Pasy krwi prowadzą do ofiar. Wybierz, za kim pobiegniesz.'
   if (!message && exploring && !player.candle && !beast && !isFencing(player)) {
     const fire = fireNearby(state)
@@ -494,6 +521,12 @@ export function HintBar({ state, grabbed }: HintBarProps) {
             {beast ? 'zacznij łowy' : 'zmień się w bestię'}
           </Hint>
         )}
+        {parrot && !state.scouted && ahead === 'dark' && (
+          <Hint keyName="F" strong>
+            zajrzyj, nie wchodząc
+          </Hint>
+        )}
+        {parrot && state.players.length > 1 && state.movesLeft === movesOf(player) && <Hint keyName="R">leć na czyjeś ramię</Hint>}
       </div>
       <footer className="hints">
         <p className="hints__message" key={notice?.id} role="status">

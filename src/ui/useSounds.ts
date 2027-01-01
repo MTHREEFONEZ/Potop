@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { isIntro } from '../game/reducer.ts'
+import { isCombat, isFinisher, isIntro } from '../game/reducer.ts'
 import type { GameState } from '../game/types.ts'
 import { Mixer } from '../audio/mixer.ts'
-import { changeCues, footOf, phaseCues, type Cue } from '../audio/score.ts'
+import { changeCues, footOf, isLame, phaseCues, PRANK_SOUNDS, type Cue } from '../audio/score.ts'
 import { perform, type SoundName } from '../audio/sounds.ts'
 import { STRIDE, type Camera } from '../render/camera.ts'
+import { flockNow, hauntOf, peekNow, pranksNow, PULSE, type Haunt } from '../render/haunting.ts'
+import { hash2 } from '../render/spray.ts'
 
 /** Ten sam dźwięk nie powtarza się szybciej niż co tyle sekund: dwa naraz byłyby tylko głośniejsze. */
 const GAP = 0.03
@@ -14,7 +16,13 @@ interface Stage {
   mixer: Mixer
   wind: (gain: number) => void
   cave: (gain: number) => void
+  dirge: (gain: number) => void
 }
+
+/** Jak głośno gra groza Zebera: już wtedy, gdy krąży w murach, a na całego, gdy stoi obok. */
+const DIRGE: Record<Haunt, number> = { none: 0, lurks: 0.07, roams: 0.18, near: 0.36 }
+/** Jak często słychać go z daleka. */
+const FAR_ODDS: Record<Haunt, number> = { none: 0, lurks: 0.3, roams: 0.55, near: 1 }
 
 /** Scena dźwiękowa jest jedna na całą kartę. Przeglądarka pozwala ją otworzyć dopiero po pierwszym kliknięciu albo klawiszu. */
 let stage: Stage | null = null
@@ -22,7 +30,7 @@ function openStage(): Stage {
   if (stage) return stage
   const ctx = new AudioContext()
   const mixer = new Mixer(ctx)
-  stage = { ctx, mixer, wind: mixer.drone(420, 1.6, [0.11, 170]), cave: mixer.drone(95, 0.9, [0.07, 25]) }
+  stage = { ctx, mixer, wind: mixer.drone(420, 1.6, [0.11, 170]), cave: mixer.drone(95, 0.9, [0.07, 25]), dirge: mixer.dirge() }
   return stage
 }
 
@@ -147,6 +155,30 @@ export function useSounds(state: GameState, camera: Camera, paused: boolean, vol
   useEffect(() => {
     let feet = Math.floor((camera.steps / STRIDE) * 2 + 0.5)
     let drips = 0
+    const heard = { flock: -1, peek: -1, prank: -1, pulse: -1, dirge: -1 }
+    /** Krzyki, drapanie, wrony i oddech zza progu: to samo, co akurat widać, a czasem tylko słychać. */
+    const haunt = (seen: GameState) => {
+      const time = camera.clock
+      const level = isIntro(seen.phase) ? 'none' : hauntOf(seen)
+      if (stage && heard.dirge !== DIRGE[level]) stage.dirge((heard.dirge = DIRGE[level]))
+      if (level === 'none') return
+      const flock = flockNow(seen, time)?.seed ?? -1
+      if (flock !== heard.flock && (heard.flock = flock) >= 0) play('crows')
+      const peek = peekNow(seen, time)?.seed ?? -1
+      if (peek !== heard.peek && (heard.peek = peek) >= 0) play('whisper')
+      const pulse = Math.floor(time / PULSE)
+      if (pulse !== heard.pulse) {
+        heard.pulse = pulse
+        if (level === 'near') play('beat')
+      }
+      const { turn, mischief } = pranksNow(time)
+      // W walce rytm wrzaskom nadają jej etapy.
+      if (turn === heard.prank || isCombat(seen.phase) || isFinisher(seen.phase)) return
+      heard.prank = turn
+      if (hash2(turn, 443) >= FAR_ODDS[level]) return
+      if (level !== 'near') play(mischief === 'claw' || mischief === 'still' ? 'farScratch' : 'farShriek')
+      else if (PRANK_SOUNDS[mischief]) play(PRANK_SOUNDS[mischief])
+    }
     let frame = requestAnimationFrame(function loop(time) {
       frame = requestAnimationFrame(loop)
       const { state: seen, paused: still } = now.current
@@ -157,7 +189,10 @@ export function useSounds(state: GameState, camera: Camera, paused: boolean, vol
         const { name } = seen.phase
         const foot = name === 'explore' || name === 'walk' ? footOf(seen) : null
         if (foot) play(foot)
+        // Laska stuka razem ze sztywną nogą, czyli na co drugi krok.
+        if (foot && feet % 2 === 0 && isLame(seen)) play('cane')
       }
+      if (!still) haunt(seen)
       if (!still && time > drips) {
         if (drips > 0 && !isIntro(seen.phase)) play('drip')
         drips = time + 3500 + Math.random() * 9000

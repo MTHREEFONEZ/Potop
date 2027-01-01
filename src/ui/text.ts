@@ -1,5 +1,6 @@
-import { BEAST_KILLS, CRAWL_STEPS, CURSE, FEAR_MAX, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
-import type { Cell, HeroKind, ItemKind, Lighting, MonsterKind, NoticeCode, Prowling, SpellKind, TileForm, TileKind, WeaponKind, Wonder } from '../game/types.ts'
+import { BAYONET, BEAST_KILLS, CRAWL_STEPS, CURSE, FEAR_MAX, HANGOVER, MONSTERS, PERCH_HEAL, SHOT_DAMAGE, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
+import type { Wielded } from '../game/reducer.ts'
+import type { Cell, HeroKind, ItemKind, Lighting, MonsterKind, NoticeCode, Prowling, SpellKind, TileForm, TileKind, Wonder } from '../game/types.ts'
 
 export const KIND_NAMES: Record<TileKind, string> = {
   corridor: 'Korytarz',
@@ -23,7 +24,7 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
   kmicic: {
     name: 'Kmicic',
     skills: [
-      { name: 'Czołganie', text: `Powalony czołga się do ${CRAWL_STEPS} pól, nawet pod potworem. Na polu uzdrowienia wstaje zdrowy.` },
+      { name: 'Czołganie', text: `Powalony czołga się po ${CRAWL_STEPS} pola na turę, nawet pod potworem. Na polu uzdrowienia wstaje zdrowy.` },
       { name: 'Fechmistrz', text: 'Z mieczem zamiast świecy trzyma drugi. Do każdego ataku dorzuca kostkę k4.' },
     ],
   },
@@ -31,21 +32,28 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
     name: 'Szamanka',
     skills: [
       { name: 'Wróżba', text: 'W ciemności widzi dwie płytki naraz i sama wybiera, którą położy przed sobą.' },
-      { name: 'Magia światła', text: 'Sama zapala świecę (E). Raz na turę rozświetla swoje pole i 8 wokół (F).' },
+      { name: 'Magia światła', text: 'Sama zapala świecę (E). Bezbłędne uniki rozświetlają korytarze wokół i oślepiają potwora: jego następny cios to pudło.' },
     ],
   },
   dama: {
     name: 'Czarna dama',
     skills: [
       { name: 'Widmo', text: 'Przenika przez mur i zawał, jeśli zaraz za nimi leży odkryta płytka.' },
-      { name: 'Nieskończona udręka', text: `Bez broni, ale z kostką ✕✕12. Zwoje raniące potwora nie znikają: każdy działa raz na walkę, a czas rośnie o ${SPELL_TIME_BONUS / 1000} s.` },
+      { name: 'Nieskończona udręka', text: `Cztery zwoje i jedna broń, byle nie topór. Ma kostkę ✕✕12, a zwoje raniące nie znikają: każdy działa raz na walkę i dodaje ${SPELL_TIME_BONUS / 1000} s.` },
     ],
   },
   lowca: {
     name: 'Łowca Bestii',
     skills: [
       { name: 'Egzorcyzm czasoprzestrzenny', text: 'Gwóźdź w dłoni (E) cofa czas i rzut. Drugi w tej samej walce przebija ją: −1 do rzutu i jedna broń mniej.' },
-      { name: 'Łowy', text: `Gdy ktoś ma 1 życie albo po ${BEAST_KILLS} zwycięstwach zmienia się w bestię (F). Biegnie po krwi i dorzuca kostkę ✕✕2233.` },
+      { name: 'Łowy', text: `Przy rannym z 1 życiem albo po ${BEAST_KILLS} zwycięstwach zmienia się w bestię (F): kostka ✕✕2233 zamiast broni. Potem ma kaca przez ${HANGOVER} tury.` },
+    ],
+  },
+  papug: {
+    name: 'Papug',
+    skills: [
+      { name: 'Pistolet z bagnetem', text: `Po bezbłędnych unikach strzela w nogę (−${SHOT_DAMAGE}), a po szybszej sekwencji drugi raz. Broń osadzona na bagnecie liczy się ×${BAYONET}.` },
+      { name: 'Ptasie sztuczki', text: `Raz na turę zagląda w ciemność i mąci potworowi w głowie (F). Za całą turę leci na ramię gracza: +${PERCH_HEAL} życia (R).` },
     ],
   },
 }
@@ -88,17 +96,21 @@ export function itemUse(item: ItemKind, fighting: boolean): string {
 }
 
 /** Napis przy ciosie gracza, zależnie od broni w ręce. */
-export const STRIKE_NAMES: Record<WeaponKind | 'knife', string> = {
+export const STRIKE_NAMES: Record<Exclude<Wielded, 'claws'>, string> = {
   knife: 'Dźgasz nożem!',
   daggers: 'Tniesz sztyletem!',
   sword: 'Tniesz mieczem!',
   axe: 'Rąbiesz toporem!',
+  pistol: 'Kłujesz bagnetem!',
+  'pistol-daggers': 'Dźgasz potrójnym bagnetem!',
+  'pistol-sword': 'Tniesz mieczem na bagnecie!',
+  'pistol-axe': 'Rąbiesz toporem na bagnecie!',
 }
 
-/** Bestia bije łapami, choć siłę noszonych broni zachowuje. */
+/** Bestia bije łapami, a broń nic jej wtedy nie daje. */
 export const BEAST_STRIKE = 'Rozszarpujesz pazurami!'
 
-/** Czarna dama nie ma broni: drapie. */
+/** Czarna dama bez broni drapie. */
 export const GHOST_STRIKE = 'Rozdzierasz pazurami!'
 
 /** Ustawienia świata; `turn` to dopisek w turze potworów. */
@@ -274,7 +286,7 @@ export const NOTICES: Record<NoticeCode, string> = {
   mapEnd: 'Dalej nie ma już nic. Cały loch jest odkryty.',
   noMoves: 'Nie masz już ruchów. Oddaj turę klawiszem T.',
   confirmEnd: 'Masz jeszcze ruchy! Naciśnij T drugi raz, żeby oddać turę.',
-  inventoryFull: 'Plecak jest pełny.',
+  inventoryFull: 'Nie masz na to miejsca. Klawiszem G wyrzucisz coś na ziemię bez straty ruchu.',
   needKey: 'Skrzynia jest zamknięta. Klucz nosi szkielet klucznik.',
   keyNeedsChest: 'Klucz pasuje do skrzyni skarbów. Szukaj jej w komnatach.',
   pickedKey: 'Klucz ląduje w kieszeni.',
@@ -292,9 +304,18 @@ export const NOTICES: Record<NoticeCode, string> = {
   portalAsleep: 'Teleport śpi. Obudzi go drugi teleport, gdy go odkryjecie.',
   terror: 'Totalny lęk! Rzuty słabną o 1, a panika rośnie. Szukaj światła i wypatruj wykrzyknika.',
   fencing: 'Dwa miecze w dłoniach, a świeca odłożona. Dorzucasz teraz kostkę k4.',
-  noGrip: 'Broń przelatuje ci przez palce. Duch nie utrzyma stali.',
+  noGrip: 'Topór przelatuje ci przez palce. Jest za ciężki dla ducha.',
   glowing: 'Ogniki rozświetlają to pole i osiem wokół do końca twojej tury.',
-  glowSpent: 'Światło już płonie. Następne wzbudzisz w kolejnej turze.',
+  bossDrank: `Zeber chłepcze krew z ziemi i odzyskuje siły: +${MONSTERS.zeber.drinks} życia.`,
+  dropped: 'Rzecz leży na ziemi. Może ją podnieść każdy.',
+  nothingToDrop: 'Nie masz czego wyrzucić.',
+  scoutSpent: 'Gardło wysiadło. Następny raz zaskrzeczysz w kolejnej turze.',
+  scoutWhere: 'Stań przodem do ciemnego przejścia, a zajrzysz tam bez wchodzenia.',
+  scouted: 'Nowe pole odkryte, a ty nawet tam nie wchodzisz.',
+  lured: 'Potwór zgłupiał od skrzeczenia: w najbliższej turze potworów się nie ruszy.',
+  flyTired: 'Lot na czyjeś ramię zajmuje całą turę. Musisz mieć wszystkie ruchy.',
+  flyAlone: 'Nie ma na czyim ramieniu usiąść.',
+  perched: `Siedzisz wygodnie na ramieniu, a gospodarz odzyskuje ${PERCH_HEAL} życia.`,
   crawlSpent: 'Brak sił na dalsze czołganie. Oddaj turę klawiszem T.',
   crawlBlocked: 'Tam się nie doczołgasz. Wybierz odkryte przejście.',
   crawlUnder: 'Za mało sił, żeby wyczołgać się spod potwora.',
@@ -302,7 +323,7 @@ export const NOTICES: Record<NoticeCode, string> = {
   notHungry: `Bestia śpi. Obudzi ją gracz, któremu zostało 1 życie, albo ${BEAST_KILLS} pokonanych przeciwników.`,
   noPrey: 'Bestia nie czuje niczyjej krwi. Odkryj potwora albo poczekaj na rannego gracza.',
   spared: 'Tego gracza bestia już rozszarpała. Zapoluje na niego znowu, gdy się uzdrowi.',
-  hungover: 'Kac bestii: zmienisz się znowu najwcześniej po następnej turze.',
+  hungover: `Kac bestii trzyma przez ${HANGOVER} tury. Dopiero potem zmienisz się znowu.`,
   looted: 'Łup zabrany. Bestia nasycona, znów masz ludzkie ciało.',
   calmed: 'Bestia się uspokoiła. Znów masz ludzkie ciało i kaca.',
   crawlHealed: 'Rany zasklepione! Stoisz na nogach i w następnej turze ruszasz do boju.',

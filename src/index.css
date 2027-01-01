@@ -959,15 +959,18 @@ button.slot:enabled:hover {
 
 .window--loot .window__footer {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: auto;
+  grid-auto-columns: auto;
   grid-template-rows: calc(var(--px) * 11) calc(var(--px) * 11);
+  grid-auto-flow: column;
   align-content: start;
   justify-content: center;
   column-gap: calc(var(--px) * 12);
 }
 
 .loot__note {
-  grid-column: 1 / 3;
+  grid-row: 2;
+  grid-column: 1 / -1;
   color: #df7126;
   text-align: center;
 }
@@ -1703,7 +1706,6 @@ button.slot:enabled:hover {
 /* ---------- Koniec gry ---------- */
 
 .window--finale {
-  --w: 260;
   --h: 150;
   grid-template-rows: calc(var(--px) * 18) calc(var(--px) * 74) calc(var(--px) * 36) minmax(0, 1fr);
 }
@@ -1720,9 +1722,10 @@ button.slot:enabled:hover {
 
 .finale {
   display: grid;
-  grid-template-columns: repeat(2, calc(var(--px) * 112));
+  grid-auto-columns: calc(var(--px) * var(--column));
+  grid-auto-flow: column;
   justify-content: center;
-  gap: calc(var(--px) * 8);
+  gap: calc(var(--px) * 5);
 }
 
 .finale__player {
@@ -1784,6 +1787,74 @@ button.slot:enabled:hover {
 .finale__button[data-focused='true'] {
   border-color: #fbf236;
   color: #fbf236;
+}
+
+/* ---------- Wykończeniówka ---------- */
+
+/* Pas, po którym leci klawisz. Stoi na stałe nisko, pod samym ciosem. */
+.lane {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--px) * 16);
+  left: 0;
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--px) * 3);
+  pointer-events: none;
+}
+
+.lane__track {
+  position: relative;
+  width: 100%;
+  height: calc(var(--px) * 32);
+  overflow: hidden;
+  border-block: var(--px) solid #5a0b14;
+  background: rgb(0 0 0 / 0.55);
+}
+
+.lane__zone {
+  position: absolute;
+  top: var(--px);
+  left: calc(50% - var(--px) * 14);
+  width: calc(var(--px) * 28);
+  height: calc(var(--px) * 28);
+  border: var(--px) solid #ac3232;
+  background: rgb(172 50 50 / 0.22);
+}
+
+.lane[data-armed='true'] .lane__zone {
+  border-color: #fbf236;
+}
+
+.lane__key {
+  position: absolute;
+  top: calc(var(--px) * 2);
+  left: 0;
+  animation: cross linear both;
+}
+
+@keyframes cross {
+  from {
+    transform: translateX(calc(var(--px) * -26));
+  }
+  to {
+    transform: translateX(100vw);
+  }
+}
+
+.lane__steps {
+  display: flex;
+  gap: calc(var(--px) * 3);
+}
+
+.lane__steps i {
+  width: calc(var(--px) * 6);
+  height: calc(var(--px) * 4);
+  background: #2c060c;
+}
+
+.lane__steps i[data-done='true'] {
+  background: #d95763;
 }
 
 /* ---------- Ostrzeżenie przed zjawą ---------- */

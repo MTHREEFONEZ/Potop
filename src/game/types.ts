@@ -50,6 +50,8 @@ export type Attacker = MonsterKind | ScareKind
 export interface Monster {
   kind: MonsterKind
   hp: number
+  /** Papug zbił go z tropu: swoją najbliższą turę przestoi. */
+  dazed?: boolean
 }
 
 export interface Tile extends Cell {
@@ -88,7 +90,7 @@ export interface World {
 }
 
 /** Postacie do wyboru przed grą. */
-export type HeroKind = 'kmicic' | 'szamanka' | 'dama' | 'lowca'
+export type HeroKind = 'kmicic' | 'szamanka' | 'dama' | 'lowca' | 'papug'
 /** Ciało, które widać: postać albo bestia, w którą zmienia się Łowca. */
 export type BodyKind = HeroKind | 'bestia'
 
@@ -100,10 +102,11 @@ export interface Player {
   /** W którą stronę szedł, gdy tu stanął: za plecami ma wejście, przez które wszedł. */
   heading: Dir
   hp: number
-  /** Plecak: tu trafiają klucze i zaklęcia. */
-  items: readonly ItemKind[]
-  /** Osobne miejsca na broń (najwyżej WEAPON_SLOTS). */
+  /** Zaklęcia; ile ich zmieści, mówi HERO_RULES, tak samo jak przy broni. */
+  items: readonly SpellKind[]
   weapons: readonly WeaponKind[]
+  /** Klucz ma własne, jedno miejsce. */
+  hasKey: boolean
   points: number
   /** Od 0 do FEAR_MAX. Rośnie w ciemności, spada w świetle pochodni. */
   fear: number
@@ -167,19 +170,22 @@ export type Phase =
   /** Postacie budzą się na płytce startowej. */
   | { name: 'wake' }
   /** `awake` – gracz dopiero co otworzył oczy, więc obraz nie wyłania się drugi raz z mroku. */
-  | { name: 'turnIntro'; awake?: boolean }
+  | { name: 'turnIntro'; awake?: boolean; /** Ranny boss napił się krwi i odzyskał trochę życia. */ drank?: boolean }
   /** Kilka osób przy jednym komputerze: gra czeka, aż usiądzie przy nim następna, i dopiero wtedy zaczyna się etap `then`. */
   | { name: 'handover'; then: Phase }
   | { name: 'explore' }
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
-  | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number }
+  | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number; /** Papug tylko zagląda: nie wejdzie tam i nie straci ruchu. */ scout?: boolean }
   /** `placed` – na płytkę odkrytą w tym ruchu, `breach` – przez wyrwę w murze, a nie przejściem. */
   | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean }
   /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów, czy bestia jego. */
   | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' | 'hunt'; /** Boss rzuca się graczowi prosto w twarz. */ boss?: boolean }
   /** Trzeba przytrzymać naraz wszystkie klawisze z `keys`; `held` to te, które już są wciśnięte. */
-  | { name: 'dodge'; by: Attacker; attack: number; total: number; keys: readonly string[]; held: readonly string[]; ms: number }
-  | { name: 'dodgeResult'; by: Attacker; attack: number; total: number; keys: readonly string[]; outcome: DodgeOutcome }
+  | { name: 'dodge'; by: Attacker; attack: number; total: number; keys: readonly string[]; held: readonly string[]; ms: number; /** Błyskawiczna sekwencja Papuga: stawką jest drugi strzał, a pomyłka nic nie kosztuje. */ rapid?: boolean }
+  | { name: 'dodgeResult'; by: Attacker; attack: number; total: number; keys: readonly string[]; outcome: DodgeOutcome; rapid?: boolean }
+  /** Papug celuje w nogę potwora, a potem strzela; obrażenia są wtedy już wpisane. `second` – to drugi strzał. */
+  | { name: 'aim'; second: boolean }
+  | { name: 'shot'; second: boolean }
   | { name: 'playerRoll' }
   /** `extra` to druga, czworościenna kostka: Kmicica z dwiema szablami albo Czarnej damy (0 to pudło). */
   | { name: 'playerRolling'; face: number; extra: number | null }
@@ -220,11 +226,21 @@ export type Phase =
   | { name: 'batFlight'; path: readonly Cell[] }
   /** Nietoperz zmienia się z powrotem w gracza, już zdrowego. */
   | { name: 'batLand' }
-  | { name: 'foeRolling'; face: number }
+  /** `blind` – Szamanka oślepiła potwora, więc na pewno spudłuje. */
+  | { name: 'foeRolling'; face: number; blind?: boolean }
   /** Potwór rzuca się na gracza. */
-  | { name: 'foeStrike'; face: number }
-  | { name: 'foeHit'; face: number }
-  | { name: 'foeDead'; kind: MonsterKind }
+  | { name: 'foeStrike'; face: number; blind?: boolean }
+  | { name: 'foeHit'; face: number; blind?: boolean }
+  /**
+   * Wykończeniówka: potwór bez życia ledwie stoi, robi się ciemno, a z lewej na prawą leci klawisz `keys[step]`.
+   * Przed startem czeka `lead` ms, a przez ekran leci `ms`.
+   */
+  | { name: 'finish'; kind: MonsterKind; keys: readonly string[]; step: number; lead: number; ms: number }
+  /** Cios wykończeniówki; po ostatnim potwór rozpada się na kawałki. */
+  | { name: 'blow'; kind: MonsterKind; keys: readonly string[]; step: number }
+  | { name: 'gore'; kind: MonsterKind }
+  /** `torn` – po wykończeniówce nie ma już czego kłaść na ziemi. */
+  | { name: 'foeDead'; kind: MonsterKind; torn?: boolean }
   /** Pogromca bossa bierze jego skarb; punkty są już wpisane. */
   | { name: 'trophy' }
   /** Koniec gry: liczenie punktów. Pogromca bossa to gracz, który ma turę. */
@@ -237,6 +253,8 @@ export type Phase =
   | { name: 'crawl'; from: Cell; to: Cell; dir: Dir; resting: boolean }
   /** Gracz podnosi przedmiot wolną ręką i go chowa; `slot` to miejsce, w które trafi broń. */
   | { name: 'pickup'; item: ItemKind; slot: number; dropped: WeaponKind | null }
+  /** Gracz wybiera, co wyrzucić na ziemię. */
+  | { name: 'drop' }
   /** Oba miejsca na broń są zajęte: gracz wybiera, którą wyrzuca. */
   | { name: 'swap'; item: WeaponKind }
   /** Klucz przekręca się w zamku skrzyni. */
@@ -250,8 +268,15 @@ export type Phase =
   | { name: 'scareGone'; scare: ScareKind }
   /** Podmuch wiatru zdmuchuje świecę. */
   | { name: 'gust' }
-  /** Szamanka wzbudza światło na swoim polu i ośmiu wokół. */
-  | { name: 'glow' }
+  /** Po bezbłędnych unikach Szamanka rozświetla swoje pole i osiem wokół, a w walce (`fighting`) także oślepia potwora. */
+  | { name: 'glow'; fighting: boolean }
+  /** Papug trzepocze i skrzeczy w ciemnym przejściu, a potem wychodzi stamtąd zbity z tropu potwór (`lure`). */
+  | { name: 'scout'; target: Cell; dir: Dir }
+  | { name: 'lure'; target: Cell; dir: Dir }
+  /** Papug wybiera gracza, na którego ramię poleci, leci tam po polach `path` i siada; życie jest już wtedy dodane. */
+  | { name: 'roost'; options: readonly PlayerIndex[]; choice: number }
+  | { name: 'glide'; path: readonly Cell[]; host: PlayerIndex }
+  | { name: 'perch'; host: PlayerIndex }
   /** Gracz zapala świecę od kręgu na starcie, od pochodni, od świecy innego gracza albo czarami. */
   | { name: 'relight' }
   /** Gracz odzyskuje życie przy źródle albo na starcie; kto się tam doczołgał, wstaje. */
@@ -295,7 +320,16 @@ export type NoticeCode =
   | 'healed'
   | 'portalAsleep'
   | 'glowing'
-  | 'glowSpent'
+  | 'bossDrank'
+  | 'dropped'
+  | 'nothingToDrop'
+  | 'scoutSpent'
+  | 'scoutWhere'
+  | 'scouted'
+  | 'lured'
+  | 'flyTired'
+  | 'flyAlone'
+  | 'perched'
   | 'crawlSpent'
   | 'crawlBlocked'
   | 'crawlUnder'
@@ -322,12 +356,16 @@ export interface GameState {
   prowling: boolean
   /** Ile skrzyń i których potworów gracze już odkryli. */
   met: Readonly<Partial<Record<Encounter, number>>>
-  /** Pole, na którym Szamanka wzbudziła światło w tej turze. Świeci ono i osiem pól wokół. */
+  /** Pole, na którym Szamanka ostatnio wzbudziła światło; gaśnie z końcem jej tury. Świeci ono i osiem pól wokół. */
   glow: Cell | null
   /** Miejsca w plecaku ze zwojami, których Czarna dama użyła już w tej walce. */
   spent: readonly number[]
   /** Czy w tej walce Łowca wbił już sobie gwóźdź. Następny przebija dłoń na wylot. */
   nailed: boolean
+  /** Potwór, z którym trwa walka, jest oślepiony: w następnym ciosie spudłuje. */
+  blinded: boolean
+  /** Czy Papug zaglądał już w tej turze w ciemność. */
+  scouted: boolean
   phase: Phase
   /** Rośnie przy każdej zmianie etapu – po nim poznajemy spóźnione odliczania. */
   phaseId: number
@@ -335,16 +373,12 @@ export interface GameState {
 }
 
 export type Action =
-<<<<<<< HEAD
   /** `players` – ilu ludzi zagra na zmianę przy tym komputerze; bez tej liczby gra się z botem. */
   | { type: 'start'; players?: number }
   /** Następny gracz siedzi już przy komputerze. */
   | { type: 'ready' }
-=======
-  | { type: 'start' }
   /** Po finale: nowa gra w tym samym świecie (`again`) albo powrót na ekran tytułowy. */
   | { type: 'restart'; seed: number; again: boolean }
->>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
   | { type: 'aimHero'; hero: HeroKind }
   | { type: 'pickHero' }
   | { type: 'setWorld'; world: World }
@@ -364,7 +398,15 @@ export type Action =
   | { type: 'dodgeRelease'; key: string }
   | { type: 'roll' }
   | { type: 'interact' }
-  | { type: 'castLight' }
+  /** Otwiera wybór rzeczy do wyrzucenia, a potem wyrzuca tę o podanym numerze (patrz `belongingsOf`). */
+  | { type: 'openPack' }
+  | { type: 'dropItem'; index: number }
+  | { type: 'useKey' }
+  /** Papug zagląda w ciemność, na którą patrzy, i leci na ramię innego gracza. */
+  | { type: 'scout' }
+  | { type: 'fly' }
+  /** Klawisz wykończeniówki; `overlap` (0–1) – jaka jego część była w polu na środku. */
+  | { type: 'finishKey'; key: string; overlap: number }
   /** Łowca zmienia się w bestię, a jako bestia – wybiera ofiarę. */
   | { type: 'beast' }
   /** Łowca wbija gwóźdź w dłoń. */

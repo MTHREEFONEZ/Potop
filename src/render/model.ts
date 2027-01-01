@@ -383,6 +383,33 @@ export class Model {
     this.shines.push({ at: place(this.frame, p), radius, color })
   }
 
+  /**
+   * Rozrywa gotowy model: `rip` dostaje środek każdej bryły i jej numer, a oddaje jej nowy kształt
+   * i miejsce (w układzie całego modelu) albo null, gdy bryła zostaje cała.
+   */
+  tear(rip: (middle: Vec, part: number) => ((p: Vec) => Vec) | null): void {
+    const { corners, faces } = this
+    const owned = new Map<number, Set<number>>()
+    for (let at = 0; at < faces.length; at += FACE) {
+      const part = Math.abs(faces[at + 5])
+      let own = owned.get(part)
+      if (!own) owned.set(part, (own = new Set()))
+      for (let n = 0; n < 4; n++) own.add(faces[at + n])
+    }
+    for (const [part, own] of owned) {
+      let middle: Vec = [0, 0, 0]
+      for (const i of own) middle = add(middle, [corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2]], 1 / own.size)
+      const move = rip(middle, part)
+      if (!move) continue
+      for (const i of own) {
+        const [x, y, z] = move([corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2]])
+        corners[i * 3] = x
+        corners[i * 3 + 1] = y
+        corners[i * 3 + 2] = z
+      }
+    }
+  }
+
   // ---------- Malowanie ----------
 
   /** Miejsce na ekranie punktu zapisanego w układzie całego modelu, po ostatnim `paint`. */

@@ -1,8 +1,10 @@
 import { DURATION } from '../game/config.ts'
 import { phaseDuration } from '../game/reducer.ts'
 import type { MonsterKind, Phase } from '../game/types.ts'
-import { BOSS, smooth } from './camera.ts'
+import { BOSS, CAST, smooth } from './camera.ts'
+import { battered, finaleOf } from './finisher.ts'
 import { seenAt } from './closeup.ts'
+import { drawBurst, drawSparkle } from './effects.ts'
 import { bladePoint, drawWeaponHand, type Outfit } from './hands.ts'
 import { C, tones } from './palette.ts'
 import { Brush, hash2, type Ink, type PixelBuffer, type Surface } from './spray.ts'
@@ -65,8 +67,13 @@ type Lying = { turn: number; side: number; lift: number; stretch: readonly [numb
 const lyingOf = (kind: MonsterKind): Lying => (kind === 'rat' ? LYING_RAT : kind === 'bies' ? LYING_BIES : kind === 'zeber' ? LYING_ZEBER : LYING_SKELETON)
 
 /** Poza potwora w każdej chwili walki. Szczur skacze, a szkielety twardo stąpają. */
-export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time: number, hp: number, damage: number): FoeStance {
-  const pose = poseIn(phase, elapsed, time, hp, damage, lyingOf(kind))
+export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time: number, damage: number, tall: number): FoeStance {
+  const pose = poseIn(phase, elapsed, time, damage, lyingOf(kind))
+  const finale = finaleOf(phase, elapsed)
+  if (finale) {
+    battered(pose, finale, time, tall)
+    return pose
+  }
   // Wąpierz wisi nad ziemią, dopóki nie padnie.
   const hover = kind === 'wapierz' ? (0.055 + Math.sin(time * 2.1) * 0.008) * Math.max(0, 1 - Math.abs(pose.turn) / 1.2) : 0
   if (kind !== 'rat') {
@@ -117,7 +124,7 @@ function zeberStance(pose: FoeStance, phase: Phase, elapsed: number, time: numbe
   }
 }
 
-function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage: number, LYING: Lying): FoeStance {
+function poseIn(phase: Phase, elapsed: number, time: number, damage: number, LYING: Lying): FoeStance {
   const pose: FoeStance = {
     ahead: 0.1,
     side: 0,
@@ -215,10 +222,38 @@ function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage:
       pose.turn = -kick * 0.32
       pose.stretch = [1 + kick * 0.05, 1 - kick * 0.09]
       pose.jaw = 0.3 + arc(elapsed / 700) * 0.7
-      if (hp === 0) topple(pose, elapsed, LYING)
-      else pose.dizzy = smooth((elapsed - 380) / 350)
+      // Także po śmiertelnym ciosie stoi i się chwieje: dobija go dopiero wykończeniówka.
+      pose.dizzy = smooth((elapsed - 380) / 350)
       break
     }
+    case 'shot': {
+      // Kula trafia w nogę: kolano ucieka, a całe ciało leci na bok.
+      const since = elapsed - SHOT.fires
+      const kick = since < 0 ? 0 : arc(since / 520)
+      pose.hurt = since > 0 && since < 110
+      pose.side = kick * 0.05
+      pose.turn = kick * 0.34
+      pose.stretch = [1 + kick * 0.05, 1 - kick * 0.12]
+      pose.jaw = since > 0 ? 0.3 + arc(since / 700) * 0.7 : 0.4
+      pose.dizzy = since > 0 ? 0.5 * smooth(since / 300) : 0
+      break
+    }
+    case 'glow': {
+      // Blask wypala oczy: potwór odskakuje i rzuca łbem na boki.
+      const since = elapsed - CAST.burst
+      if (since < 0) break
+      const pain = 1 - smooth((since - 500) / 500)
+      pose.hurt = since < 200
+      pose.ahead = 0.1 + 0.08 * smooth(since / 150)
+      pose.turn = Math.sin(since * 0.03) * 0.24 * pain
+      pose.side = Math.sin(since * 0.041) * 0.03 * pain
+      pose.jaw = 1
+      pose.dizzy = smooth(since / 400)
+      break
+    }
+    case 'foeRolling':
+      if (phase.blind) pose.dizzy = 0.8
+      break
     case 'stunned':
       // Pod koniec potwór dochodzi do siebie.
       pose.dizzy = 1 - smooth((elapsed - phase.ms + 700) / 700)
@@ -235,7 +270,7 @@ function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage:
       pose.ahead = 0.1 + arc(elapsed / 900) * 0.05
       pose.stretch = [1 - pain * 0.05, 1 + Math.sin(elapsed * 0.026) * 0.07 * pain]
       pose.jaw = 0.25 + pain * 0.75
-      if (hp === 0) topple(pose, elapsed - 420, LYING)
+      pose.dizzy = smooth((elapsed - 700) / 400)
       break
     }
     case 'foeDead':
@@ -252,23 +287,16 @@ function poseIn(phase: Phase, elapsed: number, time: number, hp: number, damage:
   return pose
 }
 
-/** Ostatni cios: potwór zatacza się i pada na bok. */
-function topple(pose: FoeStance, elapsed: number, lying: Lying): void {
-  const fall = clamp01((elapsed - 330) / 480)
-  const drop = fall * fall
-  pose.turn = mix(pose.turn, lying.turn, drop) + arc((elapsed - 810) / 180) * 0.07
-  pose.side = mix(pose.side, lying.side, drop)
-  pose.lift = drop * lying.lift
-  pose.stretch = [mix(pose.stretch[0], lying.stretch[0], drop), mix(pose.stretch[1], lying.stretch[1], drop)]
-  pose.jaw = mix(pose.jaw, 0.5, drop)
-  pose.dead = elapsed > 270
-}
+/** Strzał Papuga: w tej chwili etapu krzemień krzesze ogień. */
+export const SHOT = { fires: 130 } as const
 
 /** Położenie pięści od środka dolnej krawędzi ekranu (w jednostkach rysunku) i pochylenie ostrza. */
 export interface BladePose {
   x: number
   y: number
   turn: number
+  /** Pochylenie w głąb ekranu, gdy Papug celuje; bez tego broń stoi prawie pionowo. */
+  lean?: number
 }
 
 /** Tak wysoko pięść czeka na cios: nad panelem walki, żeby było ją widać. */
@@ -313,6 +341,18 @@ export function bladeTarget(phase: Phase, elapsed: number, time: number, reach: 
       return calm(phase.outcome === 'dodged' ? {} : { x: -reach - 4, y: 26, turn: 0 })
     case 'playerRolling':
       return calm({ y: 52, turn: -0.12 + Math.sin(time * 26) * 0.03 })
+    case 'aim':
+      // Lufa kładzie się w głąb ekranu, na nogę potwora.
+      return calm({ x: -reach * 0.42, y: 38, turn: -0.2, lean: -1.12 })
+    case 'shot': {
+      const since = elapsed - SHOT.fires
+      const kick = since < 0 ? 0 : Math.exp(-since / 130)
+      if (since > 620) return calm()
+      return { x: -reach * 0.42 - kick * 9, y: 38 + kick * 16, turn: -0.2 + kick * 0.3, lean: -1.12 + kick * 0.5, quick: since >= 0 && since < 160 }
+    }
+    case 'glow':
+      // Broń opada, żeby zrobić miejsce dłoni z blaskiem.
+      return calm({ x: -reach - 6, y: -72, turn: 0.2 })
     case 'foeRolling':
     case 'foeStrike':
       return calm({ x: -reach + 12, y: 50, turn: -0.85 })
@@ -345,7 +385,17 @@ export function drawBlade(buffer: Screen, outfit: Outfit, blade: Blade, pose: Bl
   const { height } = buffer
   const [rootAt, tipAt] = BLADE_SPAN[blade]
   const sun = [second ? -0.74 : 0.74, 0.5, 0.42] as const
-  drawWeaponHand(buffer, { x: midX + pose.x * scale, y: height - pose.y * scale, scale, seed: 37, turn: pose.turn, light, sun }, outfit, blade)
+  drawWeaponHand(buffer, { x: midX + pose.x * scale, y: height - pose.y * scale, scale, seed: 37, turn: pose.turn, light, sun }, outfit, blade, pose.lean)
+  if (phase.name === 'shot' && !second) {
+    // Z lufy bucha ogień, a za nim wali siwy dym.
+    const since = elapsed - SHOT.fires
+    const [x, y, z] = bladePoint(pose.turn, rootAt, pose.lean)
+    const [mx, my] = seenAt([pose.x + x, pose.y + y, z])
+    const at = [midX + mx * scale, height - my * scale] as const
+    if (since > 0 && since < 110) drawSparkle(buffer, at[0], at[1], scale * 9 * (1 - since / 150))
+    drawBurst(buffer, at[0], at[1], since / 300, 231, { count: 90, reach: 46 * scale, fall: 0, colors: [C.white, C.yellow, C.orange, C.red], size: scale * 2 })
+    drawBurst(buffer, at[0], at[1] - 6 * scale, since / 900, 232, { count: 120, reach: 52 * scale, fall: -26 * scale, colors: DUST, size: scale * 2.6 })
+  }
   const now = slashClock(phase, elapsed, second ? SECOND_CUT : 0)
   if (now <= 0.44 || now >= 1.6) return
 

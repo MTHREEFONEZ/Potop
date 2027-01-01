@@ -1,19 +1,31 @@
 // Wszystkie liczby, którymi stroi się grę. Zmień i zapisz – Vite od razu odświeży grę.
-import type { ItemKind, Lighting, MonsterKind, Prowling, SpellKind, TileKind, WeaponKind, World } from './types.ts'
+import type { HeroKind, ItemKind, Lighting, MonsterKind, Prowling, SpellKind, TileKind, WeaponKind, World } from './types.ts'
 
-export const MOVES_PER_TURN = 4
 export const PLAYER_MAX_HP = 5
-export const INVENTORY_SLOTS = 4
-/** Osobne miejsca na broń. Premie z obu się sumują. */
-export const WEAPON_SLOTS = 2
+/** Najwięcej graczy w jednej partii. */
+export const MOST_PLAYERS = 4
+/**
+ * Ile ruchów w turze ma każda postać oraz ile uniesie zaklęć i broni (premie z broni się sumują).
+ * Klucz ma u każdego jedno osobne miejsce. Łowca kuleje, więc robi o jeden ruch mniej.
+ */
+export const HERO_RULES: Record<HeroKind, { moves: number; spells: number; weapons: number }> = {
+  kmicic: { moves: 4, spells: 3, weapons: 2 },
+  szamanka: { moves: 4, spells: 3, weapons: 2 },
+  dama: { moves: 4, spells: 4, weapons: 1 },
+  lowca: { moves: 3, spells: 3, weapons: 2 },
+  papug: { moves: 4, spells: 3, weapons: 1 },
+}
 
 /**
  * Ile płytek ma cały loch, nie licząc startowej. Gdy się skończą, wszystkie nieodkryte wyjścia są zawalone.
  * W każdej ze zwykłych komnat (`chamber`) coś czeka, więc ma ich być tyle, ile razem skrzyń (`CHESTS`) i potworów (`count`).
+ * Komnaty ze źródłem i z teleportem są spokojne, więc liczą się jako korytarze i zajmują ich miejsca.
  */
 export const TILE_LIMITS = { corridor: 64, chamber: 64 } as const
 /** Tyle z miejsc na korytarze zajmują spokojne komnaty ze źródłem uzdrowienia. */
 export const SPRINGS = 8
+/** A tyle – spokojne komnaty z teleportem. */
+export const PORTALS = 8
 /** Skrzynie skarbów w całym lochu: tyle samo co kluczników, bo jeden klucz otwiera jedną. */
 export const CHESTS = 12
 /** Szansa, że odkryta płytka ma już zapalone pochodnie, i czy zawsze palą się przy źródle uzdrowienia. */
@@ -25,9 +37,6 @@ export const LIGHTS: Record<Lighting, Record<TileKind, number> & { spring: boole
 }
 /** Szansa, że w ciemnej komnacie hula wiatr, który zdmuchuje świecę. */
 export const WIND_CHANCE = 0.25
-
-/** Szansa, że zwykła komnata, o ile ma ślepą ścianę, ma w niej teleport. */
-export const PORTAL_CHANCE = 0.25
 
 /** Kostka gracza: zadaje tyle obrażeń, ile wypadnie, plus premia z broni. */
 export const PLAYER_DIE = [1, 2, 3, 4, 5, 6] as const
@@ -71,6 +80,8 @@ interface MonsterRules extends Fighter {
   count: number
   /** Ile razy dłuższe ma ruchy od innych potworów. */
   pace?: number
+  /** Tyle życia wraca mu na początku każdej tury gracza: chłepcze krew z ziemi. */
+  drinks?: number
   /** Boss: jest jeden na cały loch, a jego śmierć kończy grę. */
   boss?: boolean
 }
@@ -83,7 +94,7 @@ export const MONSTERS: Record<MonsterKind, MonsterRules> = {
   bies: { hp: 8, die: [0, 0, 1, 1, 2, 2], attacks: [2, 4], chords: [55, 40, 5], drop: 'pain', count: 6 },
   licho: { hp: 7, die: [0, 0, 1, 1, 2, 3], attacks: [3, 6], chords: [65, 30, 5], drop: 'death', count: 6 },
   wapierz: { hp: 9, die: [0, 1, 1, 1, 2, 3], attacks: [3, 5], chords: [45, 40, 15], drop: 'healing', count: 8 },
-  zeber: { hp: 15, die: [2, 2, 3, 3, 4, 5], attacks: [3, 5], chords: [20, 50, 30], drop: null, count: 1, pace: 2, boss: true },
+  zeber: { hp: 15, die: [2, 2, 3, 3, 4, 5], attacks: [3, 5], chords: [20, 50, 30], drop: null, count: 1, pace: 2, drinks: 3, boss: true },
 }
 
 /** Tyle punktów daje skarb bossa. Skrzynia daje 1. */
@@ -98,8 +109,8 @@ export const DEFAULT_WORLD: World = { prowling: 'restless', monsters: Object.key
  */
 export const REACTION = { hp: 6, ms: 2000, perHp: 175, least: 1150 } as const
 
-/** O tyle pól powalony Kmicic może się przeczołgać (raz na każde powalenie). */
-export const CRAWL_STEPS = 3
+/** O tyle pól powalony Kmicic może się przeczołgać w każdej turze, w której leży. */
+export const CRAWL_STEPS = 4
 /** Druga kostka Kmicica, gdy walczy dwiema szablami. */
 export const FENCER_DIE = [1, 2, 3, 4] as const
 /** Druga kostka Czarnej damy, w każdej walce; 0 to pudło. */
@@ -108,26 +119,55 @@ export const GHOST_DIE = [0, 0, 1, 2] as const
 export const BEAST_DIE = [0, 0, 2, 2, 3, 3] as const
 /** Po tylu pokonanych przeciwnikach Łowca może się zmienić w bestię, choćby nikt nie był ranny. */
 export const BEAST_KILLS = 3
+/** Kac bestii: przez tyle następnych tur Łowca nie może się znów zmienić. */
+export const HANGOVER = 3
+/** Bagnet Papuga tyle razy mnoży premię z broni, którą się na nim osadzi. */
+export const BAYONET = 2
+/** Strzał Papuga w nogę potwora, po bezbłędnej sekwencji uników i po drugiej, błyskawicznej. */
+export const SHOT_DAMAGE = 1
+/** Błyskawiczna sekwencja przed drugim strzałem: ile klawiszy po kolei i ile milisekund na każdy. */
+export const RAPID = { attacks: 4, ms: 800 } as const
+/** Tyle życia Papug oddaje temu, komu siada na ramieniu. */
+export const PERCH_HEAL = 1
+/**
+ * Wykończeniówki: z ilu ciosów składa się każda (po jednym klawiszu na cios, najwyżej sześć)
+ * i przez ile milisekund leci przez ekran pierwszy klawisz; każdy następny jest o `faster` szybszy.
+ */
+export const FINISHERS: Record<MonsterKind, { blows: number; ms: number }> = {
+  rat: { blows: 2, ms: 1700 },
+  licho: { blows: 3, ms: 1650 },
+  keeper: { blows: 3, ms: 1600 },
+  bies: { blows: 4, ms: 1600 },
+  wapierz: { blows: 4, ms: 1550 },
+  swordsman: { blows: 5, ms: 1550 },
+  axeman: { blows: 5, ms: 1500 },
+  zeber: { blows: 6, ms: 1500 },
+}
+/** `stun` – potwór chwieje się w ciemności, zanim ruszy pierwszy klawisz, `gap` – przerwa przed każdym następnym, a `overlap` – jaka część klawisza musi być w polu. */
+export const FINISH = { stun: 1500, gap: 260, faster: 90, overlap: 0.5 } as const
 /** Gracz, któremu zostało tyle życia, budzi w Łowcy bestię i może paść jej ofiarą. */
 export const PREY_HP = 1
 /** Tyle dłoni może przebić sobie Łowca. Każda zabiera 1 z rzutu i premię z jednej broni. */
 export const HANDS = 2
 /** Tyle płytek do wyboru wróży sobie Szamanka. */
 export const FORESEEN_TILES = 2
-/** Światło Szamanki sięga o tyle pól w każdą stronę, także na ukos. */
+/** Światło Szamanki, które rozbłyska po bezbłędnej sekwencji uników, sięga o tyle pól w każdą stronę, także na ukos. */
 export const GLOW_REACH = 1
 
 /**
  * Gracz komputerowy: jak często myli się przy każdym uniku (`slip`), odrywa rękę przy pierwszym rysowaniu
- * znaku (`botch`), dostrzega zjawę (`alert`) i rzuca na ciebie czar śmierci, gdy go ma (`spite`). Od 0 do 1.
+ * znaku (`botch`), dostrzega zjawę (`alert`), rzuca na ciebie czar śmierci, gdy go ma (`spite`), i gubi rytm
+ * wykończeniówki (`fumble`). Od 0 do 1.
  */
-export const BOT = { slip: 0.12, botch: 0.2, alert: 0.75, spite: 0.5 } as const
+export const BOT = { slip: 0.12, botch: 0.2, alert: 0.75, spite: 0.5, fumble: 0.1 } as const
 
 /** O ile pól najwyżej przechodzi potwór w swojej turze (boss `pace` razy dalej). Niespokojny losuje, ile z nich zrobi, a żądny krwi goni, póki może. */
 export const PROWL_STEPS: Record<Prowling, number> = { still: 0, restless: 4, bloodthirsty: 8 }
 
 /** Przy tylu punktach strachu zaczyna się totalny lęk: z ciemności wyskakują zjawy. */
 export const FEAR_MAX = 10
+/** Z płonącą świecą strach rośnie o tyle wolniej: to mnożnik każdego przyrostu. */
+export const FEAR_CANDLE = 0.25
 /** Tyle zabiera pełny strach z każdego rzutu gracza kostką. */
 export const FEAR_PENALTY = 1
 /**
@@ -230,7 +270,26 @@ export const DURATION = {
   chestOpen: 2100,
   gust: 2400,
   relight: 1900,
-  glow: 1300,
+  glow: 1700,
+  /** Papug celuje i strzela w nogę. W błyskawicznej sekwencji wszystko trwa krócej. */
+  aim: 620,
+  shot: 1150,
+  rapidNext: 170,
+  rapidWon: 420,
+  rapidFailed: 900,
+  /** Papug trzepocze skrzydłami w ciemnym przejściu, a potem to, co tam siedziało, wyłazi oszołomione. */
+  scout: 2100,
+  lure: 2300,
+  /** Lot na ramię innego gracza: start, jedna płytka, najdłuższy cały lot i lądowanie. */
+  glideStart: 700,
+  glideStep: 620,
+  glideLongest: 6000,
+  perch: 2300,
+  /** Cios wykończeniówki, ostatni cios i rozpad potwora na kawałki. */
+  blow: 900,
+  lastBlow: 1050,
+  gore: 2600,
+  foeTorn: 900,
   crawl: 1300,
   heal: 2000,
   /** Wejście w teleport i wyjście z drugiego. */

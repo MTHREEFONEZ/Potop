@@ -1,7 +1,7 @@
 import { DURATION, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
 import { cellKey, sameCell, tileAt } from '../game/dungeon.ts'
 import type { Errand } from '../game/bot.ts'
-import { bodyOf, breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, flightTime, isBotTurn, isCombat, isGhost, isIntro, isScare, lenderOf, otherIndexes, walkTime } from '../game/reducer.ts'
+import { bodyOf, breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, flightTime, glideTime, isBotTurn, isCombat, isGhost, isIntro, isScare, lenderOf, otherIndexes, walkTime } from '../game/reducer.ts'
 import type { BodyKind, Cell, Dir, GameState, HeroKind, Phase, PhaseName, Player, PlayerIndex, Tile } from '../game/types.ts'
 import { aimAt, bearingOf, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
 import { clearance, geometryOf, type Torch } from './geometry.ts'
@@ -25,6 +25,10 @@ export const SIP = { dip: 520, mouth: 1150, done: 1500 } as const
 export const CAST = { raised: 420, burst: 640, spread: 1080 } as const
 /** Przemiana w nietoperza: kamera wychodzi z ciała, wybucha dym, znika ciało i rozkładają się skrzydła. */
 export const MORPH = { out: 480, burst: 1080, gone: 1330, spread: 1250, grown: 1900 } as const
+/** Papug wzbija się w powietrze: kiedy kamera wychodzi z ciała i kiedy jest już małą papużką. */
+export const GLIDE = { out: 240, small: 620 } as const
+/** Na cudzym ramieniu: kiedy Papug zeskakuje i znowu rośnie i kiedy wracają jego własne oczy. */
+export const PERCH = { hops: 1350, lands: 1800, back: 1750, home: 2250 } as const
 /** Przemiana Łowcy w bestię i z powrotem: kamera wychodzi z ciała, ciało pęka, a na końcu patrzymy już nowymi oczami. */
 export const TURNING = {
   beast: { out: 480, swap: 2300, back: 3450, home: 4150 },
@@ -69,18 +73,14 @@ const WAITING: readonly Cell[] = [{ x: 0, y: 0.34 }, { x: -0.24, y: -0.22 }, { x
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
-<<<<<<< HEAD
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'handover', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'morph', 'loot'])
-=======
 /** Wejście bossa, w ms: oczy w mroku, skrzydła zamykają wyjścia, skok w twarz, powrót na miejsce. */
 export const BOSS = { lurks: 250, shuts: 900, leaps: 2150, lands: 2290, lets: 3050, back: 3450 } as const
 /** Po tylu ms od śmierci bossa wynurza się z niego skarb. */
 export const HOARD_RISES = 950
 
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'morph', 'loot'])
->>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'handover', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'glide', 'perch', 'roost', 'drop', 'morph', 'loot'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
-const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead', 'trophy', 'finale'])
+const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead', 'trophy', 'finale', 'finish', 'blow', 'gore'])
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 export const smooth = (t: number): number => {
@@ -110,10 +110,16 @@ export function crawlProgress(elapsed: number): number {
   return Math.min(1, (Math.floor(t) + smooth((t % 1) * 1.35)) / PULLS)
 }
 
+/** Lot nietoperza albo Papuga. */
+export type Air = Extract<Phase, { name: 'batFlight' | 'glide' }>
+const isAir = (phase: Phase): phase is Air => phase.name === 'batFlight' || phase.name === 'glide'
+
 /** Ile płytek ma już za sobą nietoperz: na początku chwila na przemianę, potem lot, coraz szybszy i na końcu znów wolniejszy. */
-export function flown({ path }: Extract<Phase, { name: 'batFlight' }>, elapsed: number): number {
+export function flown(phase: Air, elapsed: number): number {
+  const { path } = phase
   const steps = path.length - 1
-  const t = clamp01((elapsed - DURATION.batMorph) / Math.max(1, flightTime(path)))
+  const [start, whole] = phase.name === 'glide' ? [DURATION.glideStart, glideTime(path)] : [DURATION.batMorph, flightTime(path)]
+  const t = clamp01((elapsed - start) / Math.max(1, whole))
   return (t * 0.6 + smooth(t) * 0.4) * (steps + FINAL_LEG)
 }
 
@@ -121,10 +127,10 @@ export function flown({ path }: Extract<Phase, { name: 'batFlight' }>, elapsed: 
  * Czyimi oczami patrzy ten, kto sam jest nietoperzem: 0 – kamera widzi go z zewnątrz, 1 – leci już w jego oczach.
  * Przemianę i pierwszą płytkę ogląda z tyłu, a potem kamera dogania nietoperza i w niego wlatuje.
  */
-export function ridden(phase: Extract<Phase, { name: 'batFlight' }>, elapsed: number): number {
-  if (elapsed < MORPH.out) return 1
+export function ridden(phase: Air, elapsed: number): number {
+  if (elapsed < (phase.name === 'glide' ? GLIDE.out : MORPH.out)) return 1
   // Bez lotu (przemiana na samym źródle) kamera wraca pod koniec przemiany.
-  if (phase.path.length < 2) return smooth((elapsed - DURATION.batMorph + 480) / 450)
+  if (phase.path.length < 2) return phase.name === 'glide' ? 0 : smooth((elapsed - DURATION.batMorph + 480) / 450)
   const whole = phase.path.length - 1 + FINAL_LEG
   const from = Math.min(1.3, whole * 0.4)
   const to = Math.min(2.4, whole * 0.8)
@@ -133,7 +139,8 @@ export function ridden(phase: Extract<Phase, { name: 'batFlight' }>, elapsed: nu
 
 /** To samo dla każdego etapu, w którym gracz na chwilę ogląda się z zewnątrz: 1 – patrzy własnymi oczami. */
 export function insight(phase: Phase, elapsed: number): number {
-  if (phase.name === 'batFlight') return ridden(phase, elapsed)
+  if (isAir(phase)) return ridden(phase, elapsed)
+  if (phase.name === 'perch') return smooth((elapsed - PERCH.back) / (PERCH.home - PERCH.back))
   if (phase.name !== 'morph') return 1
   const { out, back, home } = TURNING[phase.into]
   return elapsed < out ? 1 : smooth((elapsed - back) / (home - back))
@@ -161,7 +168,7 @@ export const forceOf = (face: number): number => Math.min(1.2, 0.6 + face * 0.15
 /** Skąd i dokąd gracz właśnie idzie albo leci; gdy stoi, oba pola są takie same. */
 export function journeyOf(state: GameState, elapsed: number): { from: Cell; to: Cell; heading: Dir } {
   const { phase } = state
-  if (phase.name === 'batFlight') {
+  if (isAir(phase)) {
     const last = phase.path.length - 1
     const at = Math.floor(flown(phase, elapsed))
     return { from: phase.path[Math.min(at, last)], to: phase.path[Math.min(at + 1, last)], heading: currentPlayer(state).heading }
@@ -209,6 +216,10 @@ export class Camera {
   struck: number | null = null
   /** Czy system prosi o mniej ruchu: bez kręcenia obrazem i bez mrugania. */
   calm = false
+  /** Zegar gry w sekundach, zatrzymywany w pauzie: dźwięki nawiedzonego lochu idą równo z obrazem. */
+  clock = 0
+  /** 0–1: jak wysoko trzeba zadrzeć głowę, żeby widzieć Zebera na ścianie albo suficie. */
+  awe = 0
   /** Pochylenie głowy w dół, w ułamku wysokości obrazu. */
   tilt = 0
   /** Ta część pochylenia, o której nie decyduje gracz: zerknięcie na przedmiot, kieszeń albo potwora. */
@@ -341,7 +352,7 @@ export class Camera {
   /** Miejsce o tyle płytek za lecącym nietoperzem; null, gdy nikt nie leci albo dopiero się wzbił. */
   trail(state: GameState, elapsed: number, behind: number): Cell | null {
     const { phase } = state
-    if (!this.flight || phase.name !== 'batFlight') return null
+    if (!this.flight || !isAir(phase)) return null
     const at = flown(phase, elapsed) - behind
     return at > 0 ? this.flight(at) : null
   }
@@ -386,7 +397,7 @@ export class Camera {
       this.haunt = null
       this.flight = null
       this.passed = false
-      if (phase.name === 'batFlight') {
+      if (isAir(phase)) {
         if (phase.path.length > 1) {
           const [before, last] = phase.path.slice(-2)
           const end = { x: last.x - (last.x - before.x) * STAND, y: last.y - (last.y - before.y) * STAND }
@@ -415,7 +426,7 @@ export class Camera {
     if (!STILL.has(phase.name)) this.goal = this.goalOf(state, elapsed, place)
     // Bot nie ma myszy: sam obraca się tam, dokąd zaraz pójdzie.
     else if (this.free && isBotTurn(state)) this.goal = course ?? bearingOf(tile, pose, player.dir)
-    if (this.flight && phase.name === 'batFlight') this.steerFlight(phase, elapsed, place, dt)
+    if (this.flight && isAir(phase)) this.steerFlight(phase, elapsed, place, dt)
     else this.bank *= Math.exp(-dt * 6)
     if (this.goal !== null) {
       const left = turnBetween(this.yaw, this.goal)
@@ -441,6 +452,9 @@ export class Camera {
     if (phase.name === 'heal' && !player.downed) look = elapsed < SIP.mouth ? (start ? 0.27 : 0.1) : -0.02
     if (phase.name === 'maul') look = 0.05 + 0.2 * smooth((elapsed - MAUL.falls) / 700)
     if (phase.name === 'loot') look = 0.2
+    look -= this.awe * 0.3
+    // Papug celuje w nogę, a strzelając, wciąż na nią patrzy.
+    if (phase.name === 'aim' || phase.name === 'shot') look += 0.07
     if (phase.name === 'pickup') {
       if (elapsed < PICKUP.grab) look = 0.24
       else if (elapsed < PICKUP.lifted) look = 0.08
@@ -473,6 +487,13 @@ export class Camera {
       bob = -Math.abs(this.stride) * 0.014 * stagger
       sway = this.stride * 0.008 * stagger
       roll = this.stride * 0.012 * stagger
+      if (player.hero === 'lowca' && bodyAt(state, elapsed) !== 'bestia') {
+        // Kuleje: na sztywnej nodze całe ciało opada i kładzie się na laskę.
+        const lame = Math.max(0, this.stride) ** 0.7
+        bob -= lame * 0.017
+        roll -= lame * 0.034
+        sway -= lame * 0.012
+      }
     }
 
     if (isIntro(phase)) this.yaw = heading * QUARTER + Math.sin(time * 0.35) * 0.1
@@ -577,6 +598,24 @@ export class Camera {
         roll = Math.sin(elapsed * 0.045) * 0.016 * shake
         break
       }
+      case 'shot': {
+        // Odrzut szarpie głową w górę.
+        const since = elapsed - 130
+        const kick = since < 0 ? 0 : Math.exp(-since / 150)
+        lunge = -0.03 * kick
+        roll = 0.03 * kick
+        this.tilt -= 0.035 * kick
+        break
+      }
+      case 'scout':
+        // Podskakuje w progu, machając skrzydłami.
+        bob = Math.abs(Math.sin(elapsed * 0.012)) * 0.02 * smooth(elapsed / 250) * (1 - smooth((elapsed - DURATION.scout + 350) / 300))
+        roll = Math.sin(elapsed * 0.012) * 0.02
+        break
+      case 'glide':
+        eye = EYE + 0.06 * smooth(elapsed / DURATION.glideStart) + Math.sin(time * 9) * 0.008
+        roll = this.bank * 0.4
+        break
       case 'foeStrike':
         // Odruchowe cofnięcie się przed ciosem.
         lunge = -0.035 * smooth((elapsed / DURATION.foeStrike - 0.35) / 0.65)
@@ -727,7 +766,7 @@ export class Camera {
   }
 
   /** Nietoperz patrzy tam, gdzie zaraz będzie, więc w zakręt wchodzi przed progiem. */
-  private steerFlight(phase: Extract<Phase, { name: 'batFlight' }>, elapsed: number, place: Cell, dt: number): void {
+  private steerFlight(phase: Air, elapsed: number, place: Cell, dt: number): void {
     const t = flown(phase, elapsed)
     const ahead = this.flight!(Math.min(t + 0.55, phase.path.length - 1 + FINAL_LEG))
     if (distance(place, ahead) < 0.05) return
@@ -757,7 +796,7 @@ export class Camera {
       const [a, b, part] = this.passed ? [haunt.out, haunt.end, after * (2 - after)] : [start, haunt.into, smooth(before)]
       put({ x: mix(a.x, b.x, part), y: mix(a.y, b.y, part) })
       this.passage = !this.passed ? before : after < EMERGE ? 1 + Math.max(0.001, after / EMERGE) : 0
-    } else if (this.flight && phase.name === 'batFlight') {
+    } else if (this.flight && isAir(phase)) {
       put(this.flight(flown(phase, elapsed)))
     } else if (route) {
       const t =
@@ -853,6 +892,10 @@ export class Camera {
       const near = isBotTurn(state) ? 0.36 : 0.23
       return away < near + 0.01 ? null : { x: x + ((pose.x - x) / away) * near, y: y + ((pose.y - y) / away) * near }
     }
+    if (phase.name === 'scout') {
+      const { x, y } = vectorOf(phase.dir)
+      return { x: tile.x + x * 0.3, y: tile.y + y * 0.3 }
+    }
     if (isDuel(phase) || BUSY.has(phase.name)) return postOf(tiles, tile, pose, heading)
     if (phase.name !== 'relight') return null
     const fire = fireNearby(state)
@@ -920,6 +963,9 @@ export class Camera {
         return bearingTo(place, this.companion)
       case 'crawl':
         return beyond(phase.dir, 0.3 + 0.8 * clamp01(crawlProgress(elapsed) * 1.3))
+      case 'scout':
+      case 'lure':
+        return beyond(phase.dir, 0.4)
       case 'choose':
       case 'portal':
       case 'portalIn':
@@ -950,6 +996,7 @@ function partnerOf(state: GameState): PlayerIndex | null {
   const { phase } = state
   if (phase.name === 'hunt') return phase.options[phase.choice].victim
   if (phase.name === 'maul' || phase.name === 'loot' || phase.name === 'pounce' || phase.name === 'curseStrike') return phase.victim
+  if (phase.name === 'glide' || phase.name === 'perch') return phase.host
   return phase.name === 'relight' ? lenderOf(state) : null
 }
 
@@ -968,4 +1015,5 @@ const LYING: Record<HeroKind, { eye: number; roll: number }> = {
   szamanka: { eye: 0.075, roll: 1.18 },
   dama: { eye: 0.13, roll: -0.8 },
   lowca: { eye: 0.09, roll: -0.35 },
+  papug: { eye: 0.085, roll: 0.5 },
 }

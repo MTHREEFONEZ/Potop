@@ -1,11 +1,11 @@
 import { useCallback, type ReactNode } from 'react'
-import { BEAST_DIE, DODGE_KEYS, MONSTERS, SPELL_ACCURACY, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
-import { bestWeapon, currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isHungry, isScare, nailOf, readySpells, usableWeapons, weaponBonus } from '../game/reducer.ts'
+import { BEAST_DIE, DODGE_KEYS, MONSTERS, SPELL_ACCURACY, SHOT_DAMAGE, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
+import { currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isHungry, isScare, nailOf, readySpells, weaponBonus, wieldedBy } from '../game/reducer.ts'
 import type { GameState, MonsterKind, SpellKind } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { drawDie, drawFrame, drawItemIcon, drawKeycap, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
+import { drawDie, drawFrame, drawItemIcon, drawKeycap, drawPistol, drawSmallDie, SMALL_DIE, type DieOwner } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
 import { BEAST_STRIKE, damageText, GHOST_STRIKE, ITEM_NAMES, MONSTER_TEXT, spellEffect, STRIKE_NAMES } from './text.ts'
 
@@ -31,12 +31,12 @@ const CHORD_TEXT = ['Wciśnij klawisz!', 'Wciśnij dwa naraz!', 'Wciśnij trzy n
 
 /** Sekwencja uników: przed potworem i przed zjawą wygląda tak samo, zmienia się tylko stawka. */
 function describeDodge(phase: Extract<GameState['phase'], { name: 'dodge' | 'dodgeResult' }>): View {
-  const { by, keys, attack, total } = phase
+  const { by, keys, attack, total, rapid } = phase
   if (phase.name === 'dodge') {
     return {
       keys: (key) => (phase.held.includes(key) ? 'held' : keys.includes(key) ? 'wanted' : 'idle'),
-      title: `Unik ${attack} z ${total}`,
-      detail: CHORD_TEXT[keys.length - 1],
+      title: rapid ? `Szybko! ${attack} z ${total}` : `Unik ${attack} z ${total}`,
+      detail: rapid ? 'Stawką jest drugi strzał!' : CHORD_TEXT[keys.length - 1],
       tone: 'plain',
     }
   }
@@ -46,15 +46,15 @@ function describeDodge(phase: Extract<GameState['phase'], { name: 'dodge' | 'dod
     return {
       keys: (key) => (keys.includes(key) ? 'failed' : 'idle'),
       title: outcome === 'tooSlow' ? 'Za wolno!' : 'Zły klawisz!',
-      detail: foe ? `Pierwszy cios należy do ${foe.of}.` : 'Zjawa cię dosięga.',
+      detail: rapid ? 'Drugi strzał przepada, ale atak nadal jest twój.' : foe ? `Pierwszy cios należy do ${foe.of}.` : 'Zjawa cię dosięga.',
       tone: 'bad',
     }
   }
   const last = attack === total
   return {
     keys: (key) => (keys.includes(key) ? 'held' : 'idle'),
-    title: last ? 'Uniki udane!' : 'Unik!',
-    detail: !last ? 'Kolejny atak już leci…' : foe ? 'To ty zaczynasz walkę.' : 'Zjawa trafia w pustkę i znika.',
+    title: rapid ? (last ? 'Przeładowane!' : 'Dobrze!') : last ? 'Uniki udane!' : 'Unik!',
+    detail: rapid ? (last ? 'Drugi strzał gotowy.' : 'Dalej, dalej!') : !last ? 'Kolejny atak już leci…' : foe ? 'To ty zaczynasz walkę.' : 'Zjawa trafia w pustkę i znika.',
     tone: 'good',
   }
 }
@@ -86,6 +86,7 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
   const bonus = weaponBonus(player)
   const fencing = isFencing(player)
   const ghost = isGhost(player)
+  const held = wieldedBy(player)
   const paired = extraDieOf(player) !== null
   // Pełny strach osłabia każdy rzut.
   const penalty = fearPenalty(player)
@@ -145,7 +146,7 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
     case 'morph':
       return { symbol: <Die owner="bestia" face={3} />, title: 'Budzi się bestia!', detail: 'Od teraz dorzucasz drugą kostkę: ✕ ✕ 2 2 3 3.', tone: 'good' }
     case 'playerStrike':
-      return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : ghost ? GHOST_STRIKE : player.beast ? BEAST_STRIKE : STRIKE_NAMES[bestWeapon(usableWeapons(player)) ?? 'knife'], detail: promise, tone: 'plain' }
+      return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : player.beast ? BEAST_STRIKE : held === 'claws' ? GHOST_STRIKE : STRIKE_NAMES[held], detail: promise, tone: 'plain' }
     case 'playerHit': {
       const { face, extra } = phase
       const damage = damageOf(player, phase)
@@ -193,13 +194,26 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
         tone: 'good',
       }
     }
+    case 'aim':
+      return { symbol: <Pistol />, title: 'Celujesz w nogę…', detail: 'Bezbłędne uniki dały ci czas na strzał.', tone: 'good' }
+    case 'shot':
+      return {
+        symbol: <Pistol />,
+        title: `Trafiasz w nogę: ${damageText(SHOT_DAMAGE)}!`,
+        detail: currentTile(state).monster?.hp === 0 ? foe.dead : phase.second ? 'Dwa strzały! Teraz twój atak.' : 'Szykuj palce: szybka sekwencja da ci drugi strzał!',
+        tone: 'good',
+      }
+    case 'glow':
+      return { symbol: <Die owner={kind} face={0} />, title: 'Światło oślepia potwora!', detail: 'Ogniki rozświetlają korytarze, a jego następny cios chybi.', tone: 'good' }
     case 'foeRolling':
+      if (phase.blind) return { symbol: <Die owner={kind} face={0} rolling />, title: `Atak ${foe.of}`, detail: 'Oślepiony potwór macha na oślep…', tone: 'good' }
       return { symbol: <Die owner={kind} face={phase.face} rolling />, title: `Atak ${foe.of}`, detail: foe.rolls, tone: 'plain' }
     case 'foeStrike':
+      if (phase.blind) return { symbol: <Die owner={kind} face={0} />, title: 'Bije na oślep!', detail: 'Światło Szamanki wciąż pali go w oczy.', tone: 'good' }
       return { symbol: <Die owner={kind} face={phase.face} />, title: foe.strikes, detail: foe.strikeDetail, tone: 'bad' }
     case 'foeHit':
       return phase.face === 0
-        ? { symbol: <Die owner={kind} face={0} />, title: 'Pudło!', detail: foe.missDetail, tone: 'good' }
+        ? { symbol: <Die owner={kind} face={0} />, title: 'Pudło!', detail: phase.blind ? 'Oślepiony potwór nie trafia. Wzrok mu wraca.' : foe.missDetail, tone: 'good' }
         : { symbol: <Die owner={kind} face={phase.face} />, title: `Tracisz ${phase.face} HP!`, detail: `${foe.hitDetail} Dostajesz ${damageText(phase.face)}.`, tone: 'bad' }
     default:
       return { title: '', detail: '', tone: 'plain' }
@@ -232,7 +246,7 @@ export function CombatPanel({ state, aimed, onRoll, onCast, onNail, onBeast }: P
   const view = dodging ? describeDodge(phase) : describe(state, kind, aimed, { onNail, onBeast })
   const waiting = phase.name === 'playerRoll'
   const click = waiting || phase.name === 'fate' ? onRoll : phase.name === 'stunned' && !phase.spell ? onCast : undefined
-  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : 0
+  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : phase.name === 'shot' ? SHOT_DAMAGE : 0
   // Miejsce na drugą kostkę czeka przez całą walkę, więc tekst nigdy się nie przesuwa.
   const player = currentPlayer(state)
   const extraDie = haunted || phase.name === 'morph' ? null : extraDieOf(player)
@@ -293,6 +307,8 @@ const SPELL_PAINT: Record<SpellKind, (buffer: PixelBuffer) => void> = {
   healing: drawItemIcon('healing'),
 }
 const SpellIcon = ({ spell }: { spell: SpellKind }) => <PixelCanvas width={DIE} height={DIE} draw={SPELL_PAINT[spell]} label={ITEM_NAMES[spell].name} />
+
+const Pistol = () => <PixelCanvas width={DIE} height={DIE} draw={drawPistol} label="Pistolet" />
 
 const KEY_COLORS: Record<KeyState, Color> = { idle: C.greyDark, wanted: C.yellow, held: C.greenLight, failed: C.red }
 

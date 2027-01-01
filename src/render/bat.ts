@@ -1,7 +1,8 @@
 import { drawCloseUp } from './closeup.ts'
 import { drawBurst } from './effects.ts'
 import { add, between, dye, dyeOf, glow, type Dye, type Model, type Vec } from './model.ts'
-import { sheer, tones, type PlayerLook } from './palette.ts'
+import { sheer, tones, type Color, type PlayerLook } from './palette.ts'
+import { flightWing } from './papug.ts'
 import { hash2, type PixelBuffer } from './spray.ts'
 
 // Gracz zamieniony w nietoperza: lecimy tuż za nim, więc widać go od tyłu.
@@ -67,13 +68,13 @@ export function drawBat(front: PixelBuffer, x: number, y: number, scale: number,
   )
 }
 
-/** Własne skrzydła widziane oczami nietoperza: po bokach ekranu, bez ciała; `shown` od 0 do 1 wsuwa je z dołu. */
-export function drawOwnWings(front: PixelBuffer, { flap, bank }: BatPose, shown: number): void {
+/** Własne skrzydła widziane oczami nietoperza albo Papuga (`feathered`): po bokach ekranu, bez ciała; `shown` od 0 do 1 wsuwa je z dołu. */
+export function drawOwnWings(front: PixelBuffer, { flap, bank }: BatPose, shown: number, feathered = false): void {
   const { width, height } = front
   const scale = width / 54
   drawCloseUp(front, { x: width / 2, y: height * (0.96 + 0.5 * (1 - shown)), scale, seed: 5, light: 1 }, null, (m) =>
     m.within([0, 0, 0], [PITCH, 0, -bank], () => {
-      for (const side of [-1, 1]) wing(m, side, flap)
+      for (const side of [-1, 1] as const) (feathered ? flightWing : wing)(m, side, flap)
     }),
   )
 }
@@ -86,7 +87,7 @@ export function drawMorph(front: PixelBuffer, x: number, y: number, t: number, s
 }
 
 /** Smugi pędu rozbiegające się od środka ekranu; `power` od 0 do 1. */
-export function drawRush(front: PixelBuffer, time: number, power: number, scale: number): void {
+export function drawRush(front: PixelBuffer, time: number, power: number, scale: number, colors: readonly Color[] = SMOKE): void {
   const { width, height } = front
   const far = Math.hypot(width, height) / 2
   for (let i = 0; i < 44; i++) {
@@ -95,7 +96,7 @@ export function drawRush(front: PixelBuffer, time: number, power: number, scale:
     const angle = (hash2(i, 143 + Math.floor(cycle)) + i) * 2.4
     const from = mix(0.42, 1.1, age) * far
     const long = (10 + age * 46) * scale
-    const color = sheer(SMOKE[2 + (i % 3)], power * (0.2 + age * 0.45))
+    const color = sheer(colors[2 + (i % 3)], power * (0.2 + age * 0.45))
     for (let step = 0; step < long; step++) {
       const reach = from + step
       front.set(Math.round(width / 2 + Math.cos(angle) * reach), Math.round(height / 2 + Math.sin(angle) * reach), color)

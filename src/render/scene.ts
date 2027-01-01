@@ -35,7 +35,9 @@ import {
   TURNING,
   crawlProgress,
   flown,
+  GLIDE,
   MORPH,
+  PERCH,
   risingAt,
   FOCAL,
   GUST,
@@ -56,18 +58,20 @@ import {
 import { drawBat, drawMorph, drawOwnWings, drawRush, SMOKE } from './bat.ts'
 import { drawBreach, DUST_MOTES } from './breach.ts'
 import { HAND_UNITS } from './closeup.ts'
-import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, gateOf, lungeOf, mirrorOf, SECOND_CUT, SPLINTERS, type BladePose } from './combat.ts'
+import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, gateOf, lungeOf, mirrorOf, SECOND_CUT, SHOT, SPLINTERS, type BladePose, type FoeStance } from './combat.ts'
 import { drawRewind, nailMove } from './exorcism.ts'
 import { drawBurst, drawTag, drawEmber, drawGale, drawSparkle, drawWick } from './effects.ts'
 import { drawFlyingEye, EYE_UNIT } from './eye.ts'
 import { candleOf, drawFigure, FIGURE_UNIT } from './figures.ts'
-import { ARCH_TOP, DOOR, geometryOf, type Door, type Panel, type Prop } from './geometry.ts'
+import { BURST, CUT, filmOf, finaleOf, gloomOf, HIT, isBloody, isFilmed, poolsOf, ripOf, type Film, type Finale } from './finisher.ts'
+import { ARCH_TOP, CEILING, DOOR, geometryOf, ROOM, type Door, type Panel, type Prop } from './geometry.ts'
 import { Gpu, type Halo, type Mood, type Puff } from './gpu.ts'
-import { drawCandleHand, drawCoat, drawFreeHand, drawNailing, drawPocket, mirrored, outfitOf, POCKET, type Outfit } from './hands.ts'
+import { denOf, FLOCK_SIZE, flockNow, floodOf, onRing, peekNow, PEEK_ASIDE, PULSE, saltOf, zeberTile, type Den } from './haunting.ts'
+import { drawCandleHand, drawCaneHand, drawCoat, drawFreeHand, drawNailing, drawPocket, LEAN, mirrored, outfitOf, POCKET, type Outfit } from './hands.ts'
 import { bearingTo, distance, QUARTER, turnBetween, vectorOf } from './gaze.ts'
 import { flameOf, shadowsFrom, type Light } from './lights.ts'
 import { drawMonster, MONSTERS } from './monsters.ts'
-import { drawFeatherGate, drawHoard, drawLunge, HOARD_UNIT } from './zeber.ts'
+import { drawCrow, drawFeatherGate, drawHoard, drawLunge, drawPeek, HOARD_UNIT } from './zeber.ts'
 import { drawDizzyStars, drawSpellCast, drawSpellFlight, drawSpellHit } from './spells.ts'
 import { drawPhantom, phantomStance } from './phantoms.ts'
 import type { BodyPose } from './poses.ts'
@@ -118,9 +122,9 @@ const BOSS_SIZE = { corridor: 0.9, chamber: 1 } as const
 
 /**
  * Skąd patrzymy: `eyes` – oczami gracza, który ma turę; `watch` – spod sklepienia na cudzą turę;
- * `body` – oczami własnej postaci, która w cudzej turze stoi i czeka; `ride` – z zewnątrz na siebie samego, gdy zmienia się w nietoperza.
+ * `film` – z boku na wykończeniówkę; `body` – oczami własnej postaci, która w cudzej turze stoi i czeka; `ride` – z zewnątrz na siebie samego, gdy zmienia się w nietoperza.
  */
-type Mode = 'eyes' | 'ride' | 'watch' | 'body'
+type Mode = 'eyes' | 'ride' | 'watch' | 'body' | 'film'
 
 /** Gracz, którego widać z zewnątrz. */
 interface Actor {
@@ -212,6 +216,20 @@ const TRAIL_INK = {
     fresh: { ramp: tones(3, '#7c1620', '#c22630'), glows: true, grain: 0.5 },
   },
 } satisfies Record<string, Record<string, Ink>>
+/** Kałuża: żywa czerwień w świetle, prawie czarna w mroku. Każda plama ma jeden odcień, więc sąsiednie zlewają się w jedną taflę. */
+const POOL_TONES = tones(12, '#0e0308', '#2c0810', '#520d16', '#7c141d', '#98202a')
+const POOL_INKS: readonly Ink[] = POOL_TONES.map((_, i) => ({ ramp: [POOL_TONES[i], POOL_TONES[Math.min(POOL_TONES.length - 1, i + 1)]], glows: true, grain: 0.9 }))
+const LENS_INK: Ink = { ramp: tones(4, '#4a0c14', '#8f141f', '#c8303a'), glows: true, grain: 0.7 }
+interface Pool {
+  x: number
+  y: number
+  size: number
+  seed: number
+}
+/** Powietrze, które pędzi obok lecącego Papuga, i jego pogubione pióra. */
+const AIR = tones(6, '#16304e', '#2a6aa8', '#8fc4ec', '#ffffff')
+/** Zeber biegnie po ścianach z taką prędkością, a do ataku rzuca się z dużo większą (w radianach na sekundę). */
+const PROWL = { calm: 3, rush: 12 } as const
 /** Strzępy płaszcza, które lecą na boki, gdy ciało pęka. */
 const TATTERS = [C.greyDark, C.night, C.brownDark, C.greyMid] as const
 
@@ -254,8 +272,17 @@ export class SceneRenderer {
   private blade: BladePose | null = null
   /** Druga szabla Kmicica, w ręce, która zwykle trzyma świecę. */
   private guard: BladePose | null = null
-  /** 0–1: jak wysoko Łowca niesie przebitą lewą dłoń. */
+  /** 0–1: jak wysoko Łowca niesie przebitą lewą dłoń i jak mocno opiera się na lasce. */
   private sore = 0
+  private prop = 0
+  /** Sekundy od poprzedniej klatki. */
+  private step = 0
+  /** Gdzie na obwodzie komnaty jest teraz Zeber (patrz `onRing`). */
+  private den = 0
+  /** Ujęcie kamery filmowej; null poza wykończeniówką. */
+  private film: Film | null = null
+  /** Krew, która została po rozszarpanych potworach, według płytek. */
+  private readonly stains = new Map<string, readonly Pool[]>()
 
   constructor(canvas: HTMLCanvasElement, camera: Camera, body: Camera) {
     this.canvas = canvas
@@ -295,9 +322,13 @@ export class SceneRenderer {
     const time = now / 1000
 
     camera.calm = this.body.calm = this.stillness.matches
+    camera.clock = time
+    camera.awe = state.phase.name !== 'event' && currentTile(state).monster?.kind === 'zeber' ? (1 - Math.cos(this.den)) / 2 : 0
     camera.update(state, elapsed, dt, time)
     const near = insight(state.phase, elapsed)
-    const mode: Mode = !isBotTurn(state) ? (near < 1 ? 'ride' : 'eyes') : this.inside ? 'body' : 'watch'
+    this.step = dt
+    const filmed = isFilmed(state.phase, elapsed) && !(isBotTurn(state) && this.inside)
+    const mode: Mode = filmed ? 'film' : !isBotTurn(state) ? (near < 1 ? 'ride' : 'eyes') : this.inside ? 'body' : 'watch'
     /** Gra widziana z miejsca tego, czyimi oczami patrzymy; null, gdy patrzy latające oko. */
     const own = mode === 'eyes' || mode === 'ride' ? state : mode === 'body' ? idleState(state) : null
     if (mode === 'body') {
@@ -334,12 +365,17 @@ export class SceneRenderer {
     if (mode === 'watch') this.lens.update(state, camera, 'lens', elapsed, dt, time)
     else if (mode === 'ride') this.lens.update(state, camera, 'lens', elapsed, dt, time, near)
     else if (mode === 'eyes' && !isIntro(state.phase)) this.drone.update(state, camera, 'drone', elapsed, dt, time)
-    const { eyes, lens } = this
+    const finale = finaleOf(state.phase, elapsed)
+    this.film = finale && mode === 'film' ? filmOf(state, finale, camera.front, camera.self, time, this.stillness.matches) : null
+    if (isIntro(state.phase)) this.stains.clear()
+    else if (finale) this.stains.set(cellKey(currentPlayer(state).cell), poolsOf(finale, state))
+    const { eyes, film } = this
+    const lens = film ?? this.lens
     /** Ile w obrazie jest z oczu gracza, a ile z latającego oka. */
-    const part = mode === 'watch' ? 0 : mode === 'ride' ? near : 1
+    const part = mode === 'watch' || mode === 'film' ? 0 : mode === 'ride' ? near : 1
     const place = part ** 3
     const yaw = part === 1 ? eyes.yaw + eyes.twist : lens.yaw + turnBetween(lens.yaw, eyes.yaw) * part
-    const roll = eyes.roll * part
+    const roll = film ? film.roll : eyes.roll * part
     view.frame(front.width, front.height, roll)
     this.eye = {
       x: mix(lens.x, eyes.x, place),
@@ -347,7 +383,7 @@ export class SceneRenderer {
       h: mix(lens.h, eyes.eye, place),
       fx: Math.sin(yaw),
       fy: -Math.cos(yaw),
-      focal: front.height * mix(STYLE.lens.focal, FOCAL, part),
+      focal: front.height * mix(film ? film.focal : STYLE.lens.focal, FOCAL, part),
       horizon: front.height * (HORIZON - mix(lens.tilt, eyes.tilt, part)),
       center: front.width / 2,
     }
@@ -357,6 +393,7 @@ export class SceneRenderer {
     rays.scan(view, this.eye, tiles)
     const mood = this.moodOf(state, own, roll, elapsed, time)
     const puffs = tiles.flatMap((visible) => visible.veils.flatMap((veil) => this.puffsOf(visible, veil, time)))
+    puffs.push(...this.mistOf(state, tiles, elapsed, time))
     puffs.sort((a, b) => b.z - a.z)
     gpu.drawWorld(view, this.eye, tiles, rays.faces, this.halos(tiles, state, own, elapsed, time, flame), puffs, mood)
 
@@ -367,6 +404,7 @@ export class SceneRenderer {
     if (mode !== 'eyes') this.drawOutside(state, elapsed, time)
     camera.marks = mode === 'watch' ? this.marksOf(state) : null
     if (own) this.drawFront(own, elapsed, dt, time, flame)
+    if (finale && mode === 'film') this.drawGore(finale)
     gpu.finish(view, front, mood)
     return true
   }
@@ -405,11 +443,33 @@ export class SceneRenderer {
       // Oko pod sklepieniem nie czuje bólu ani strachu; widzi tylko, że zaczyna się nowa tura.
       if (phase.name === 'rise' || (phase.name === 'turnIntro' && !phase.awake)) mood.shown = smooth((elapsed - 250) / 800)
       mood.gale = phase.name === 'gust' ? mood.gale * 0.6 : 0
+      const finale = this.film && finaleOf(phase, elapsed)
+      if (finale) {
+        // Dookoła sam mrok, a przy każdym ciosie obraz zalewa krew.
+        const since = finale.gore !== null ? finale.gore - BURST : finale.blow ? finale.at - HIT : -1
+        mood.tunnel = 0.5
+        mood.red = 0.1 + (since > 0 ? (finale.gore !== null ? 1.1 * Math.exp(-since / 380) : 0.75 * Math.exp(-since / 150)) : 0) * (this.stillness.matches ? 0.35 : 1)
+        if (phase.name === 'finish' && phase.step === 0) mood.shown = smooth((elapsed - CUT) / 180)
+      }
       return mood
     }
     if (camera.struck !== null) {
       if (real.phase.name === 'maul') mood.red = 1.2 * fading(DURATION.maul)
       else mood.violet = 0.9 * fading(DURATION.curseStrike)
+    }
+    const den = zeberTile(real)
+    if (den && !isIntro(phase)) {
+      // W pobliżu Zebera krew dudni w skroniach.
+      const { cell } = currentPlayer(state)
+      const away = Math.abs(den.x - cell.x) + Math.abs(den.y - cell.y)
+      const close = away === 0 ? 1 : away === 1 ? 0.5 : 0
+      const beat = Math.exp(-fract(time / PULSE) * 9) + 0.6 * Math.exp(-fract(time / PULSE - 0.16) * 11)
+      mood.tunnel = Math.max(mood.tunnel, close * 0.55)
+      mood.red += close * 0.13 * beat
+    }
+    if (real.phase.name === 'finish') {
+      mood.tunnel = Math.max(mood.tunnel, 0.5 * smooth(elapsed / CUT))
+      if (elapsed < CUT && this.mode === 'eyes') mood.shown = smooth((CUT - elapsed) / 150)
     }
     switch (phase.name) {
       case 'handover':
@@ -429,6 +489,8 @@ export class SceneRenderer {
         if (!phase.boss) break
         // W chwili skoku obraz zalewa czerwień.
         const since = elapsed - BOSS.leaps
+        // Na chwilę przed skokiem gaśnie wszystko.
+        if (since > -300 && since < 0) mood.shown = this.stillness.matches ? 0.35 : smooth((-since - 240) / 60)
         if (since > 0) {
           mood.red = 1.1 * Math.exp(-since / 420)
           mood.violet = 0.5 * Math.exp(-since / 800)
@@ -559,6 +621,11 @@ export class SceneRenderer {
     const near: Light[] = flame > 0.01 && own && mode !== 'ride' ? [this.candle(own, elapsed, time, flame)] : []
     // Latające oko samo słabo świeci, żeby i w zupełnej ciemności było widać, kogo ogląda.
     if (!own || mode === 'ride') near.push({ x: eye.x, y: eye.y, h: eye.h, power: lamps.some(({ active }) => active) ? 0.8 : 1.5, core: 0.5, reach: 1.9, shadows: null, warmth: -0.25 })
+    /** Płytka, przed którą macha Papug: dopóki nic z niej nie wyszło, kryje ją mrok. */
+    const hidden = phase.name === 'scout' ? cellKey(phase.target) : null
+    if (hidden) for (const keys of [before, after]) keys.delete(hidden)
+    const dim = 1 - 0.9 * gloomOf(phase, elapsed)
+    const den = zeberTile(state)
     return [...new Set([...before, ...after])].slice(0, DATA.maxTiles).map((key) => {
       const tile = tiles[key]
       const geometry = geometryOf(tiles, tile)
@@ -621,6 +688,10 @@ export class SceneRenderer {
         const passage = passageAt(tiles, tile, door.dir)
         if (passage === 'dark') veils.push(door)
         if (passage !== 'open') continue
+        if (hidden === cellKey(cell)) {
+          veils.push(door)
+          continue
+        }
         // Nowa płytka wyłania się z mroku dopiero za progiem.
         if (phase.name === 'walk' && phase.placed && !this.camera.passed && sameCell(cell, phase.to)) {
           veils.push(door)
@@ -636,7 +707,20 @@ export class SceneRenderer {
       let reveal = 1
       if (fresh || (phase.name === 'walk' && phase.breach && !before.has(key))) reveal = this.camera.passed ? 1 : 0
       else if (!before.has(key)) reveal = progress
-      return { tile, geometry, lights, ambient, reveal, veils, shades, awake: awake && tile.portal !== null, magic: enchanted ? magic.level : 0 }
+      else if (phase.name === 'lure' && sameCell(phase.target, tile)) reveal = smooth(elapsed / 620)
+      let shade = dim
+      if (den && Math.abs(den.x - tile.x) + Math.abs(den.y - tile.y) <= 1) {
+        // Przy Zeberze światła przygasają i co chwila mrugają.
+        const close = sameCell(den, tile) ? 1 : 0.6
+        shade *= 1 - close * (0.3 + 0.3 * wave(time * 11, 21) + (hash2(Math.floor(time * 9), 22) < 0.07 ? 0.35 : 0))
+      }
+      if (shade < 1) for (let i = 0; i < lights.length; i++) lights[i] = { ...lights[i], power: lights[i].power * shade }
+      if (dim < 1 && sameCell(tile, currentPlayer(state).cell)) {
+        // Jedno chwiejne światło nad walczącymi.
+        const { self } = this.camera
+        lights.push({ x: tile.x * 0.75 + self.x * 0.25, y: tile.y * 0.75 + self.y * 0.25, h: CEILING[tile.kind] - 0.12, power: (1 - dim) * (1.05 + wave(time * 9, 23) * 0.3), core: 0.09, reach: 1, shadows: null, warmth: 0.45 })
+      }
+      return { tile, geometry, lights, ambient: ambient * dim, reveal, veils, shades, awake: awake && tile.portal !== null, magic: enchanted ? magic.level : 0 }
     })
   }
 
@@ -763,8 +847,9 @@ export class SceneRenderer {
       }
       if (tile.chest) this.addChest(add, visible, phase, active, elapsed, time)
       this.addItems(add, visible, phase, active, elapsed, time)
+      this.addBlood(state, queue, visible, active, elapsed)
       const foe = tile.monster ?? (active && phase.name === 'foeDead' ? { kind: phase.kind, hp: 0 } : null)
-      if (foe) this.addMonster(add, visible, foe, phase, active, phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : 0, elapsed, time)
+      if (foe) this.addMonster(add, visible, foe, state, active, phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : 0, elapsed, time)
       if (active && foe?.kind === 'zeber' && (isCombat(phase) || phase.name === 'foeDead')) this.addGates(visible, queue, gateOf(phase, elapsed), time)
       if (active && (phase.name === 'trophy' || (phase.name === 'foeDead' && phase.kind === 'zeber'))) this.addHoard(add, visible, phase, elapsed, time)
       if (isStart(tile)) this.addEmbers(state, own, visible, queue, elapsed, time)
@@ -775,7 +860,7 @@ export class SceneRenderer {
       // Na ekranie tytułowym pozostali gracze staliby za napisami.
       if (phase.name !== 'title') for (const actor of this.cast) {
         if (!sameCell(actor.cell, tile)) continue
-        this.addActor(add, visible, actor, sameCell(tile, spot), time)
+        this.addActor(add, visible, actor, sameCell(tile, spot), phase, elapsed, time)
         if (isHotseat(state) && !actor.active && !isIntro(phase)) this.addTag(add, visible, actor, time)
       }
       // Przy jednym komputerze wszyscy patrzą na ten sam ekran, więc oko lata tylko w grze z botem.
@@ -785,21 +870,34 @@ export class SceneRenderer {
     if (!isIntro(phase)) for (const dir of breachesOf(seen)) this.addBreach(seen, queue, tiles, dir, elapsed, time)
     if (mode === 'eyes' && ((phase.name === 'explore' && state.movesLeft > 0) || canCrawl(state))) this.addWay(state, queue, time)
     if (!isIntro(phase)) this.addTrails(state, queue, tiles, time)
-    if (own && !isCombat(own.phase) && !isIntro(phase)) this.addVisions(add, tiles, time)
+    if (own && !isCombat(own.phase) && !isIntro(phase)) {
+      this.addVisions(add, tiles, time)
+      this.addOmens(add, tiles, own, time)
+    }
     if (mode !== 'eyes') this.addScare(add, tiles, phase, elapsed, time)
 
     queue.sort((a, b) => b.z - a.z)
     for (const object of queue) object.draw()
   }
 
-  private addActor(add: Add, visible: VisibleTile, { index, player, pose, act, body, active, flame }: Actor, close: boolean, time: number): void {
+  private addActor(add: Add, visible: VisibleTile, { index, player, pose, act, body, active, flame }: Actor, close: boolean, phase: Phase, elapsed: number, time: number): void {
     const { view, eye } = this
     const solid = act?.solid ?? 1
     if (solid <= 0) return
     const { ahead, side, lift, turn, stretch, hurt } = act ?? { ahead: 0, side: 0, lift: 0, turn: 0, stretch: [1, 1] as const, hurt: false }
     const [fx, fy] = [Math.sin(pose.yaw), -Math.cos(pose.yaw)]
-    const x = pose.x + fx * ahead - fy * side
-    const y = pose.y + fy * ahead + fx * side
+    let x = pose.x + fx * ahead - fy * side
+    let y = pose.y + fy * ahead + fx * side
+    let h = lift
+    const host = active && phase.name === 'perch' ? this.cast.find((other) => other.index === phase.host) : undefined
+    if (host) {
+      // Papużka siedzi na ramieniu gospodarza, a potem zeskakuje na swoje miejsce.
+      const t = smooth((elapsed - PERCH.hops) / (PERCH.lands - PERCH.hops))
+      const [hx, hy] = [-Math.cos(host.pose.yaw) * 9 * FIGURE_UNIT, -Math.sin(host.pose.yaw) * 9 * FIGURE_UNIT]
+      x = mix(host.pose.x + hx, x, t)
+      y = mix(host.pose.y + hy, y, t)
+      h = mix((host.player.downed ? 15 : 69) * FIGURE_UNIT, lift, t) + Math.sin(t * Math.PI) * 0.07
+    }
     // Kto czeka na swoją turę, odwraca głowę w stronę patrzącego, a w podglądzie – w stronę tego, kto gra.
     const target = this.mode === 'watch' || this.mode === 'ride' ? this.camera.self : eye
     const gaze = active ? 0 : Math.max(-1.05, Math.min(1.05, turnBetween(pose.yaw, bearingTo({ x, y }, target))))
@@ -820,10 +918,12 @@ export class SceneRenderer {
       wild: act?.wild ?? 0,
       rite: act?.rite ?? null,
       blade: fencing && blade ? { ...blade, kind: 'sword' as const } : blade,
+      ...(hero === 'papug' && { carried: wieldedBy(player), aim: act?.aim, kick: act?.kick, flap: act?.flap }),
     } as const
+    const unit = FIGURE_UNIT * (act?.size ?? 1)
     // Kto stoi tuż obok, tego widać nawet w zupełnej ciemności.
     const glow = Math.max(flame > 0.01 ? 0.85 : 0.12, close ? (active ? 1 : 0.45) : 0)
-    add(visible, x, y, 0, FIGURE_UNIT, ({ light }) => drawFigure(view, eye, { x, y, h: lift, facing: pose.yaw + (act?.twist ?? 0), unit: FIGURE_UNIT, turn, stretch }, figure, time, { light, solid, hurt, visible: this.seen }), { glow })
+    add(visible, x, y, 0, FIGURE_UNIT, ({ light }) => drawFigure(view, eye, { x, y, h, facing: pose.yaw + (act?.twist ?? 0), unit, turn, stretch }, figure, time, { light, solid, hurt, visible: this.seen }), { glow })
   }
 
   /** Kolor gracza nad jego głową: przy jednym komputerze każdy musi od razu wiedzieć, kto jest kim. */
@@ -1109,12 +1209,22 @@ export class SceneRenderer {
     )
   }
 
-  private addMonster(add: Add, visible: VisibleTile, foe: Monster, phase: Phase, active: boolean, damage: number, elapsed: number, time: number): void {
+  private addMonster(add: Add, visible: VisibleTile, foe: Monster, state: GameState, active: boolean, damage: number, elapsed: number, time: number): void {
     const { view, front, night, eye } = this
-    const fx = Math.sin(this.camera.front)
-    const fy = -Math.cos(this.camera.front)
+    const { phase } = state
+    const { tile } = visible
+    const isZeber = foe.kind === 'zeber'
+    // Kto biega po ścianach, trzyma się ścian, a nie tego, jak ktoś na niego patrzy.
+    const gaze = active || !isZeber ? this.camera.front : Math.round(bearingTo(eye, tile) / QUARTER) * QUARTER
+    const fx = Math.sin(gaze)
+    const fy = -Math.cos(gaze)
     const { unit, middle, crown, flesh } = MONSTERS[foe.kind]
-    const stance = foeStance(foe.kind, active ? phase : { name: 'explore' }, elapsed, time, foe.hp, damage)
+    const stance = foeStance(foe.kind, active ? phase : { name: 'explore' }, elapsed, time, damage, MONSTERS[foe.kind].crown * MONSTERS[foe.kind].unit)
+    const finale = active ? finaleOf(phase, elapsed) : null
+    const rip = finale ? ripOf(finale, crown, ROOM / unit) : undefined
+    if (finale && phase.name === 'foeDead') stance.solid = 1 - smooth((elapsed - 150) / 550)
+    if (foe.dazed && !active) Object.assign(stance, { dizzy: 0.9, jaw: 0.5, turn: Math.sin(time * 2.2) * 0.08 })
+    const wild = { run: 0, fit: 0, drink: 0 }
     const lunge = active ? lungeOf(phase, elapsed) : null
     if (lunge) {
       // Napadnięty ma łeb bossa przed samą twarzą (`drawLunge`), a kto patrzy z boku, widzi skok na ofiarę.
@@ -1125,11 +1235,35 @@ export class SceneRenderer {
         stance.swipe = lunge.near * 0.55
       }
     }
+    if (isZeber && !finale && !lunge && phase.name !== 'foeDead') {
+      const den = denOf(state, active, elapsed, time)
+      const left = turnBetween(this.den, den.angle)
+      const pace = (den.rush ? PROWL.rush : PROWL.calm) * this.step
+      this.den += Math.max(-pace, Math.min(pace, left))
+      const moving = smooth(Math.abs(left) / 0.35)
+      wild.run = moving
+      // Między podłogą, ścianami i sufitem idzie łukiem, a na suficie wisi głową w dół.
+      const { side, lift, turn } = onRing(this.den, tile.kind)
+      stance.side += side
+      // Z bliska wisi trochę niżej, żeby jego łeb był na wysokości oczu.
+      stance.lift += lift * (active && this.mode === 'eyes' ? 0.8 : 1)
+      stance.turn += turn
+      if (moving < 0.3) this.misbehave(stance, wild, den, time)
+    } else if (isZeber) this.den = 0
     // Z boku widać go całego, więc nie musi się cofać, żeby zmieścić łeb w kadrze.
     if (active && foe.kind === 'zeber' && this.mode !== 'eyes') stance.ahead -= 0.1
-    const ahead = active ? stance.ahead : 0
-    const x = visible.tile.x + fx * ahead - fy * stance.side
-    const y = visible.tile.y + fy * ahead + fx * stance.side
+    let ahead = active ? stance.ahead : 0
+    if (isZeber && active) ahead *= (1 + Math.cos(this.den)) / 2
+    let x = tile.x + fx * ahead - fy * stance.side
+    let y = tile.y + fy * ahead + fx * stance.side
+    if (phase.name === 'lure' && sameCell(phase.target, tile)) {
+      // Wywabiony wytacza się z kąta na środek komnaty.
+      const from = vectorOf(phase.dir)
+      const far = 0.3 * (1 - smooth(elapsed / (DURATION.lure * 0.55)))
+      x += from.x * far
+      y += from.y * far
+      stance.lift += Math.abs(Math.sin(elapsed * 0.012)) * 0.015 * Math.min(1, far * 20)
+    }
     if (stance.solid > 0) {
       add(
         visible,
@@ -1139,20 +1273,24 @@ export class SceneRenderer {
         unit,
         (o) => {
           // Bez świecy potwór jest ledwie cieniem, z którego świecą oczy.
-          const light = active ? Math.max(o.light!, 1 - night * 0.52) : o.light!
+          const light = active ? Math.max(o.light!, 1 - night * 0.52) : isZeber ? Math.max(0.3, o.light!) : o.light!
           const { lift, turn, stretch, solid, hurt } = stance
-          const facing = active ? this.camera.front + Math.PI : bearingTo({ x, y }, eye)
+          const upright = isZeber ? (1 + Math.cos(this.den)) / 2 : 1
+          const facing = active ? gaze + Math.PI : gaze + Math.PI + turnBetween(gaze + Math.PI, bearingTo({ x, y }, eye)) * upright
           const top = crown * o.scale * stretch[1]
           const stars = (behind: boolean) => {
-            if (active && stance.dizzy > 0) drawDizzyStars(view, o.x - Math.sin(turn) * top, o.y - Math.cos(turn) * top, 15 * o.scale, 1.7 * o.scale, time, stance.dizzy, behind)
+            if ((active || foe.dazed) && stance.dizzy > 0) drawDizzyStars(view, o.x - Math.sin(turn) * top, o.y - Math.cos(turn) * top, 15 * o.scale, 1.7 * o.scale, time, stance.dizzy, behind)
           }
           stars(true)
-          drawMonster(view, eye, { x, y, h: lift, facing, turn, stretch, size: foe.kind === 'zeber' ? BOSS_SIZE[visible.tile.kind] : 1 }, foe.kind, { ...stance, time }, { light, solid, hurt, visible: this.seen }, stance.eyesOnly || (!active && light < 0.3))
+          drawMonster(view, eye, { x, y, h: lift, facing, turn, stretch, size: isZeber ? BOSS_SIZE[tile.kind] : 1 }, foe.kind, { ...stance, ...wild, rip, time }, { light, solid, hurt, visible: this.seen }, stance.eyesOnly || (!active && light < 0.3))
           stars(false)
         },
         { glow: active ? 0.4 : 0 },
       )
     }
+    if (finale && finale.gore === null && finale.blow && finale.at > HIT) this.addSplash(add, visible, x, y, middle + stance.lift, (finale.at - HIT) / 700, finale.shot, isBloody(finale.blow) ? 200 : 90, flesh)
+    if (finale && finale.gore !== null) for (const late of [0, 90, 230]) this.addSplash(add, visible, x, y, middle, (finale.gore - BURST - late) / 1300, 61 + late, 330, flesh)
+    if (phase.name === 'shot') this.addSplash(add, visible, x, y, 0.09, (elapsed - SHOT.fires) / 720, 71, 60, flesh)
     const struck = phase.name === 'playerHit'
     if (!active || (struck ? damage === 0 : phase.name !== 'foeDead')) return
     const strong = Math.min(9, damage)
@@ -1185,6 +1323,188 @@ export class SceneRenderer {
       },
       { glow: 1, bias: 0.1 },
     )
+  }
+
+  /** Co Zeber wyprawia, gdy akurat nigdzie nie biegnie: drapie mury, wrzeszczy, dygocze albo chłepcze krew. */
+  private misbehave(stance: FoeStance, wild: { fit: number; drink: number }, { mischief }: Den, time: number): void {
+    switch (mischief) {
+      case 'claw': {
+        const beat = fract(time * 2.6)
+        stance.swipe = Math.max(stance.swipe, beat < 0.7 ? beat / 0.7 : 1 - (beat - 0.7) / 0.3)
+        stance.jaw = Math.max(stance.jaw, 0.25)
+        break
+      }
+      case 'scream':
+        stance.jaw = 0.85 + Math.sin(time * 38) * 0.15
+        stance.flare = Math.max(stance.flare, 0.8 + Math.sin(time * 9) * 0.15)
+        wild.fit = 0.35
+        break
+      case 'twitch':
+        wild.fit = 1
+        stance.jaw = Math.max(stance.jaw, 0.4 * hash2(Math.floor(time * 12), 24))
+        break
+      case 'drink':
+        wild.drink = 1
+        stance.jaw = 0.35 + 0.3 * Math.sin(time * 14)
+        break
+    }
+  }
+
+  /** Fontanna krwi z trafionego ciała; z kościotrupów lecą przy okazji drzazgi. */
+  private addSplash(add: Add, visible: VisibleTile, x: number, y: number, h: number, t: number, seed: number, count: number, flesh = false): void {
+    if (t <= 0 || t >= 1) return
+    const { view, front } = this
+    add(
+      visible,
+      x,
+      y,
+      h,
+      SPLINTER,
+      (o) => {
+        const size = Math.min(o.scale, front.height / 90)
+        drawBurst(view, o.x, o.y, t, seed, { count, reach: front.height * 0.55, fall: front.height * 0.6, colors: BLOOD, size: size * 2.1 })
+        if (!flesh) drawBurst(view, o.x, o.y, t, seed + 7, { count: count >> 2, reach: front.height * 0.5, fall: front.height * 0.7, colors: SPLINTERS, size: size * 2.4 })
+      },
+      { glow: 1, bias: 0.1 },
+    )
+  }
+
+  /** Kałuże na podłodze: po wykończeniówkach i wokół Zebera, który zalewa krwią całą komnatę. */
+  private addBlood(state: GameState, queue: Queue, visible: VisibleTile, active: boolean, elapsed: number): void {
+    const { tile } = visible
+    if (visible.reveal < 0.5) return
+    for (const pool of this.stains.get(cellKey(tile)) ?? []) this.addPool(queue, visible, pool)
+    const den = zeberTile(state)
+    const away = den ? Math.abs(den.x - tile.x) + Math.abs(den.y - tile.y) : 9
+    if (away > 1) return
+    const flood = floodOf(state.phase, active, elapsed)
+    const salt = saltOf(tile)
+    const wide = tile.kind === 'chamber' ? 0.4 : 0.15
+    for (let i = 0; i < (away ? 7 : 46); i++) {
+      // Rozlewa się od środka ku ścianom.
+      const far = away ? hash2(i, salt) : Math.sqrt((i + 0.5) / 46)
+      const grown = away ? 1 : smooth((flood * 1.5 - far) / 0.5)
+      if (grown <= 0.05) continue
+      const angle = i * 2.4 + hash2(i, salt + 1)
+      this.addPool(queue, visible, { x: tile.x + Math.cos(angle) * far * wide, y: tile.y + Math.sin(angle) * far * wide, size: (away ? 0.02 + hash2(i, salt + 2) * 0.03 : 0.055 + hash2(i, salt + 2) * 0.045) * grown, seed: salt + i * 13 })
+    }
+  }
+
+  private addPool(queue: Queue, visible: VisibleTile, { x, y, size, seed }: Pool): void {
+    const { eye, rays, view } = this
+    const depth = rays.depthOf(x, y)
+    if (depth < 0.1 || depth > 3.5 || size < 0.004) return
+    const corners = Array.from({ length: 9 }, (_, k): readonly [number, number] | null => {
+      const angle = (k / 9) * Math.PI * 2
+      const far = size * (0.72 + hash2(seed * 5 + k, 85) * 0.5)
+      const [px, py] = [x + Math.cos(angle) * far, y + Math.sin(angle) * far]
+      const z = rays.depthOf(px, py)
+      return z < 0.07 ? null : [eye.center + (eye.focal * rays.sideOf(px, py)) / z, -(eye.horizon + (eye.focal * eye.h) / z)]
+    })
+    if (!corners.every((corner) => corner !== null)) return
+    const light = clamp01((0.12 + rays.glowAt(visible, x, y, 0.06) * 1.05) * (0.72 + hash2(seed, 86) * 0.4))
+    queue.push({
+      z: depth + 0.3,
+      draw: () => new Brush(view, { x: 0, y: 0, scale: 1, seed: 19 + (seed % 97), visible: (px, py) => view.isOpen(px, py, depth - 0.12) }).poly(corners, POOL_INKS[Math.floor(light * 0.999 * POOL_INKS.length)], 0.4),
+    })
+  }
+
+  /** Zapowiedzi Zebera: głowa wychylona zza muru ciemnej komnaty i stado wron. */
+  private addOmens(add: Add, tiles: readonly VisibleTile[], state: GameState, time: number): void {
+    const { view, eye } = this
+    const { cell } = currentPlayer(state)
+    const peek = peekNow(state, time)
+    const room = peek && tiles.find(({ tile }) => sameCell(tile, peek.cell))
+    if (peek && room && peek.out > 0.02) {
+      const { x: dx, y: dy } = vectorOf(peek.dir)
+      const aside = mix(PEEK_ASIDE[0], PEEK_ASIDE[1], peek.out) * peek.side
+      const x = cell.x + dx * 0.61 - dy * aside
+      const y = cell.y + dy * 0.61 + dx * aside
+      const h = 0.29 + hash2(peek.seed, 25) * 0.09
+      add(room, x, y, h, 0.0056, ({ light }) => drawPeek(view, eye, { x, y, h, facing: bearingTo({ x, y }, eye) }, peek.side, time, { light: Math.max(0.62, light!), visible: this.seen }), { glow: 0.62 })
+    }
+    const flock = flockNow(state, time)
+    if (!flock) return
+    // Wpadają jednym przejściem i wylatują innym, a gdy innego nie ma – znikają pod stropem nad głową gracza.
+    const into = vectorOf(flock.from)
+    const ways = ([0, 1, 2, 3] as const).filter((dir) => dir !== flock.from && passageAt(state.tiles, cell, dir) === 'open')
+    const out = ways.length ? vectorOf(ways[flock.seed % ways.length]) : { x: -into.x * 0.45, y: -into.y * 0.45 }
+    const roof = CEILING[currentTile(state).kind]
+    for (let i = 0; i < FLOCK_SIZE; i++) {
+      const t = flock.t * 1.5 - (i / FLOCK_SIZE) * 0.5
+      if (t <= 0 || t >= 1) continue
+      const luck = (salt: number) => hash2(flock.seed * 11 + i, salt) - 0.5
+      const at = (s: number): readonly [number, number] => {
+        const [a, b, c] = [(1 - s) ** 2, 2 * s * (1 - s), s * s]
+        const wobble = Math.sin(s * 9 + i * 2) * 0.03 + luck(31) * 0.16
+        return [cell.x + into.x * a + out.x * c + (luck(32) * b * 0.3 + wobble * Math.abs(into.y)), cell.y + into.y * a + out.y * c + (luck(33) * b * 0.3 + wobble * Math.abs(into.x))]
+      }
+      const [x, y] = at(t)
+      const [nx, ny] = at(t + 0.02)
+      const h = roof * (0.43 + luck(34) * 0.36) + Math.sin(t * 11 + i) * 0.02
+      const visible = tiles.find(({ tile }) => sameCell(tile, { x: Math.round(x), y: Math.round(y) }))
+      if (!visible) continue
+      const facing = bearingTo({ x, y }, { x: nx, y: ny })
+      add(visible, x, y, h, 0.0042, ({ light }) => drawCrow(view, eye, { x, y, h, facing, turn: luck(35) * 0.8, size: 1.1 + luck(36) * 0.5 }, Math.sin(time * 26 + i * 1.7), hash2(Math.floor(time * 7) + i, 37) > 0.5 ? 1 : 0, { light: Math.max(0.8, light!), visible: this.seen }), { glow: 0.8, bias: 0.05 })
+    }
+  }
+
+  /** Czarna mgła, która ściele się po ziemi wokół Zebera. */
+  private mistOf(state: GameState, tiles: readonly VisibleTile[], elapsed: number, time: number): Puff[] {
+    const den = zeberTile(state)
+    if (!den) return []
+    const { eye, rays } = this
+    const out: Puff[] = []
+    for (const { tile, reveal } of tiles) {
+      const away = Math.abs(den.x - tile.x) + Math.abs(den.y - tile.y)
+      if (away > 1) continue
+      const grown = floodOf(state.phase, sameCell(currentPlayer(state).cell, den), elapsed) * reveal
+      const salt = saltOf(tile)
+      const wide = tile.kind === 'chamber' ? 0.42 : 0.17
+      for (let i = 0; i < (away ? 7 : 20); i++) {
+        const drift = time * (0.12 + hash2(i, salt + 3) * 0.1) + i * 1.7
+        const x = tile.x + Math.sin(drift + hash2(i, salt) * 6) * wide * (0.3 + hash2(i, salt + 4) * 0.7)
+        const y = tile.y + Math.cos(drift * 0.8 + hash2(i, salt + 5) * 6) * wide * (0.3 + hash2(i, salt + 6) * 0.7)
+        const z = rays.depthOf(x, y)
+        if (z < 0.16) continue
+        const h = 0.02 + hash2(i, salt + 7) * (away ? 0.06 : 0.13)
+        out.push({
+          x: eye.center + (eye.focal * rays.sideOf(x, y)) / z,
+          y: eye.horizon + (eye.focal * (eye.h - h)) / z,
+          radius: ((away ? 0.07 : 0.1) * eye.focal) / z,
+          z,
+          thick: (away ? 0.4 : 0.62) * grown * (0.7 + 0.3 * Math.sin(time * 0.9 + i * 2)),
+          shift: (i * 29 + salt + time * 4) % 128,
+        })
+      }
+    }
+    return out
+  }
+
+  /** Krew na obiektywie: bryzga przy ciosie i spływa w dół. */
+  private splatter(since: number, seed: number, count: number, length: number): void {
+    const t = since / length
+    if (t <= 0 || t >= 1) return
+    const { front } = this
+    const scale = front.height / HAND_UNITS
+    const left = clamp01((1 - t) * 2.2)
+    for (let i = 0; i < count; i++) {
+      const luck = (salt: number) => hash2(seed * 17 + i, salt)
+      // Środek kadru zostaje czysty.
+      const angle = luck(1) * Math.PI * 2
+      const far = 0.3 + luck(2) * 0.28
+      const size = (1.4 + luck(3) ** 3 * 7) * Math.min(1, since / 60)
+      const slide = (since / 1000) * (4 + luck(4) * 16) * (size > 3 ? 1 : 0.2)
+      const b = new Brush(front, { x: front.width * (0.5 + Math.cos(angle) * far * 1.1), y: front.height * (0.5 + Math.sin(angle) * far), scale, seed: 61 + i, visible: (x, y) => hash2(x >> 1, y >> 1) < left })
+      b.ellipse(0, -slide, size, size * 1.1, LENS_INK, 0.8)
+      if (slide > 1) b.line(0, 0, 0, -slide, size * 0.25, size * 0.55, LENS_INK, 0.4)
+      for (let k = 0; k < 3; k++) b.ellipse(Math.cos(k * 2.3 + i) * size * 1.7, Math.sin(k * 2.3 + i) * size * 1.6, size * 0.25, size * 0.25, LENS_INK, 0.3)
+    }
+  }
+
+  private drawGore({ blow, at, gore, shot }: Finale): void {
+    if (gore !== null) this.splatter(gore - BURST, 300 + shot, 26, 2300)
+    else if (blow && isBloody(blow)) this.splatter(at - HIT, 300 + shot, 11, 800)
   }
 
   /** Drobiny unoszące się w lochu. `place` mówi, gdzie jest dana drobina w swoim wieku (0–1). */
@@ -1486,6 +1806,23 @@ export class SceneRenderer {
       case 'relight':
         burst((elapsed - RELIGHT.lit) / 620, 99, 50, 0.16, -0.05, [C.yellow, C.orange, C.white, C.red])
         break
+      case 'glide':
+        // Gubi pióra, gdy się kurczy.
+        for (const late of [0, 120]) burst((elapsed - GLIDE.out - late) / 900, 141 + late, 60, 0.3, 0.06, AIR, 1.3)
+        break
+      case 'perch':
+        burst((elapsed - PERCH.hops - 200) / 800, 145, 50, 0.24, 0.1, AIR, 1.3)
+        break
+      case 'scout':
+        burst(fract(elapsed / 620), 146 + Math.floor(elapsed / 620), 16, 0.3, 0.14, AIR, 1.1)
+        break
+      case 'shot': {
+        const since = elapsed - SHOT.fires
+        const muzzle = this.screenOf(x + Math.sin(way) * 0.16, y - Math.cos(way) * 0.16, 0.2)
+        if (since > 0 && since < 110) drawSparkle(front, muzzle.x, muzzle.y, small * 9)
+        drawBurst(front, muzzle.x, muzzle.y, since / 800, 147, { count: 70, reach: body.scale * 0.2, fall: body.scale * -0.1, colors: DUST, size: small * 2.4 })
+        break
+      }
       case 'batFlight':
       case 'batLand': {
         const landing = phase.name === 'batLand'
@@ -1519,6 +1856,8 @@ export class SceneRenderer {
       this.drawFloorHands(state, outfit, elapsed, scale, currentTile(state).lit ? 0.75 : 0.5)
     }
     if (phase.name === 'batFlight' || phase.name === 'batLand') this.drawFlight(state, elapsed, time, scale)
+    if (phase.name === 'glide' || phase.name === 'scout') this.drawFlapping(phase, elapsed, time, scale)
+    if (phase.name === 'perch') drawHearts(front, (elapsed - 350) / 1500)
     if (phase.name === 'ritualCast') drawSpellCast(front, phase.spell, elapsed, DURATION.spellCast, this.targetOf(state, phase.spell), scale, isGhost(player))
     if (phase.name === 'curseStrike' || phase.name === 'curseBite') drawSpellHit(front, 'death', elapsed, { x: front.width / 2, y: front.height * 0.53 }, scale, 2.5)
     if (phase.name === 'nail') this.drawExorcism(phase, outfit, elapsed, scale)
@@ -1542,6 +1881,7 @@ export class SceneRenderer {
     }
     const lunge = lungeOf(phase, elapsed)
     if (lunge && lunge.near > 0.1) drawLunge(front, this.eye, front.height, lunge.near, lunge.jaw, time, { light: 0.95 })
+    if (phase.name === 'event' && phase.boss) this.splatter(elapsed - BOSS.lands, 7, 20, DURATION.eventBoss - BOSS.lands)
     if (phase.name === 'spellCast' || phase.name === 'spellHit') {
       const { cell } = player
       const { kind } = currentTile(state).monster!
@@ -1587,6 +1927,24 @@ export class SceneRenderer {
       drawOwnWings(front, { flap: 0.2 + Math.sin(time * FLAPS) * 0.55, bank: camera.bank * 0.5 }, shown)
     }
     if (mode !== 'ride') drawMorph(front, width / 2, height * (landing ? 0.8 : 0.92), (elapsed - (landing ? 260 : 60)) / 950, scale)
+  }
+
+  /** Skrzydła Papuga widziane jego oczami: w locie na ramię i gdy wabi potwora z progu. */
+  private drawFlapping(phase: Extract<Phase, { name: 'glide' | 'scout' }>, elapsed: number, time: number, scale: number): void {
+    const { front, camera } = this
+    const gliding = phase.name === 'glide'
+    const near = gliding ? (elapsed < GLIDE.out ? 0 : insight(phase, elapsed)) : 1
+    const shown = gliding ? smooth((near - 0.82) / 0.18) : smooth(elapsed / 240) * (1 - smooth((elapsed - DURATION.scout + 380) / 300))
+    if (shown <= 0) return
+    if (gliding) drawRush(front, time * 0.55, shown * 0.4, scale, AIR)
+    drawOwnWings(front, { flap: 0.2 + Math.sin(time * (gliding ? FLAPS : 17)) * (gliding ? 0.5 : 0.7), bank: gliding ? camera.bank * 0.5 : 0 }, shown, true)
+    // Pogubione piórka.
+    for (let i = 0; i < 7; i++) {
+      const age = fract(time * 0.7 + hash2(i, 41))
+      const turn = hash2(Math.floor(time * 0.7 + hash2(i, 41)) + i * 9, 42)
+      const b = new Brush(front, { x: front.width * (0.12 + turn * 0.76) + Math.sin(age * 9 + i) * 5 * scale, y: front.height * (0.45 + age * 0.55), scale, seed: 63 + i })
+      b.ellipse(0, 0, 1, 2.6, { ramp: [AIR[2 + (i % 4)]], glows: true }, 0.3)
+    }
   }
 
   /** Lewa pięść wbija gwóźdź w prawą dłoń (albo odwrotnie), tryska krew, a potem czas rusza wstecz. */
@@ -1672,6 +2030,7 @@ export class SceneRenderer {
     }
     this.moveBlade(state, outfit, elapsed, dt, time, scale, light)
     this.moveSoreHand(phase, outfit, dt, time, scale, light)
+    if (bodyAt(state, elapsed) === 'lowca') this.moveCane(phase, outfit, dt, time, scale, light)
     if (isFencing(currentPlayer(state))) {
       this.moveGuard(outfit, phase, elapsed, dt, time, scale, light, bow * 40 + Math.abs(camera.stride) * 3)
       return
@@ -1687,7 +2046,8 @@ export class SceneRenderer {
     if (phase.name === 'morph') drop += Math.sin(elapsed * 0.09) * 3 * smooth(elapsed / 300)
     if (phase.name === 'turnIntro') drop += (1 - smooth((elapsed - 500) / 700)) * 50
     if (phase.name === 'retreat') drop += 12
-    if (phase.name === 'batFlight') drop += smooth(elapsed / WINGS.grown) * 60
+    if (phase.name === 'batFlight' || phase.name === 'glide' || phase.name === 'scout') drop += smooth(elapsed / WINGS.grown) * 60
+    if (phase.name === 'perch') drop += (1 - smooth((elapsed - PERCH.home) / 300)) * 60
     if (phase.name === 'batLand') drop += (1 - smooth((elapsed - WINGS.gone) / 500)) * 60
     if (phase.name === 'playerStrike') side += smooth(elapsed / DURATION.playerStrike) * 9
     if (phase.name === 'playerHit') side += (1 - smooth(elapsed / 420)) * 9
@@ -1886,6 +2246,30 @@ export class SceneRenderer {
     }
   }
 
+  /** Laska Łowcy: stuka o ziemię razem ze sztywną nogą, a w walce i przy innych zajęciach ręki znika pod płaszczem. */
+  private moveCane(phase: Phase, outfit: Outfit, dt: number, time: number, scale: number, light: number): void {
+    const { front, camera } = this
+    const calm = !outfit.holes.left && !this.blade && (phase.name === 'explore' || phase.name === 'walk' || phase.name === 'gust' || phase.name === 'retreat')
+    this.prop += ((calm ? 1 : 0) - this.prop) * (1 - Math.exp(-dt * 7))
+    if (this.prop < 0.02) return
+    const swing = Math.max(0, -camera.stride)
+    const press = Math.max(0, camera.stride)
+    const flinch = this.flinch()
+    drawCaneHand(
+      front,
+      {
+        x: front.width * 0.25 + (swing * 5 - press * 2) * scale + flinch.side * scale,
+        y: front.height * (1.34 - this.prop * 0.56) + (press * 6 - swing * 5 + Math.sin(time * 1.7 + 1) * 0.7 + flinch.drop) * scale,
+        scale,
+        seed: 39,
+        light,
+        turn: 0.06 - swing * 0.14 + press * 0.05,
+        sun: [0.6, 0.5, 0.62],
+      },
+      outfit,
+    )
+  }
+
   /** Miejsce na ekranie, w którym widać punkt podłogi albo coś nad nią. */
   private screenOf(x: number, y: number, h: number): { x: number; y: number; scale: number } {
     const { eye, rays } = this
@@ -1993,6 +2377,7 @@ function follow(pose: BladePose, target: BladePose & { quick: boolean }, dt: num
   pose.x += (target.x - pose.x) * rate
   pose.y += (target.y - pose.y) * rate
   pose.turn += (target.turn - pose.turn) * rate
+  pose.lean = mix(pose.lean ?? LEAN, target.lean ?? LEAN, rate)
 }
 
 /** Szybkość machania skrzydłami, w radianach na sekundę. */
@@ -2002,7 +2387,7 @@ const FLAPS = 13
 const WINGS = { grown: 280, gone: 620 } as const
 
 /** Czy gracz jest teraz nietoperzem i nie ma rąk. */
-const isWinged = (phase: Phase, elapsed: number): boolean => (phase.name === 'batFlight' && elapsed > WINGS.grown) || (phase.name === 'batLand' && elapsed < WINGS.gone)
+const isWinged = (phase: Phase, elapsed: number): boolean => (phase.name === 'batFlight' && elapsed > WINGS.grown) || (phase.name === 'batLand' && elapsed < WINGS.gone) || (phase.name === 'glide' && elapsed > WINGS.grown) || (phase.name === 'scout' && elapsed > WINGS.grown && elapsed < DURATION.scout - 250)
 
 /** Rozbłysk kręgu albo źródła, gdy gracz z nich korzysta (0–1). */
 function flareOf(phase: Phase, elapsed: number): number {

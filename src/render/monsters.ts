@@ -1,6 +1,7 @@
 import type { MonsterKind } from '../game/types.ts'
 import { arc, footLift, leanOf, mix, reeling, SIDES } from './anatomy.ts'
 import { battleAxe, broadsword, dagger, HELD, keyRing } from './armory.ts'
+import type { Rip } from './finisher.ts'
 import { add, between, dye, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import { hash2, type Surface } from './spray.ts'
 import { buildZeber, zeberLurks } from './zeber.ts'
@@ -21,7 +22,15 @@ export interface MonsterPose {
   dizzy?: number
   /** 0–1: jak szeroko boss rozkłada skrzydła. */
   flare?: number
+  /** 0–1: boss przebiera łapami (biegnie), szarpią nim drgawki i chłepcze krew z ziemi. */
+  run?: number
+  fit?: number
+  drink?: number
+  /** Wykończeniówka: co jest oderwane, zgniecione albo lata po komnacie. */
+  rip?: Rip
 }
+/** Ułożenie, z którego lepi się model; rozrywanie przychodzi dopiero potem. */
+export type Sculpted = Required<Omit<MonsterPose, 'rip'>>
 
 interface MonsterModel {
   /** Bok jednostki modelu w płytkach lochu. */
@@ -32,7 +41,7 @@ interface MonsterModel {
   crown: number
   /** Z krwi i kości: po ciosie tryska krew, a nie odłamki. */
   flesh?: boolean
-  build: (m: Model, pose: Required<MonsterPose>) => void
+  build: (m: Model, pose: Sculpted) => void
   /** Same oczy, gdy potwór czai się w ciemności. */
   eyes: (m: Model) => void
 }
@@ -41,13 +50,14 @@ const model = new Model()
 
 export function drawMonster(target: Surface, lens: Lens, placement: Omit<Placement, 'unit'> & { size?: number }, kind: MonsterKind, pose: MonsterPose, options: RenderOptions = {}, eyesOnly = false): void {
   const { unit, build, eyes } = MONSTERS[kind]
-  const { swipe = 0, dead = false, jaw, dizzy = 0, flare = 0 } = pose
+  const { swipe = 0, dead = false, jaw, dizzy = 0, flare = 0, run = 0, fit = 0, drink = 0 } = pose
   const place = { ...placement, unit: unit * (placement.size ?? 1) }
   const depth = Math.max(0.05, (place.x - lens.x) * lens.fx + (place.y - lens.y) * lens.fy)
   model.begin(dead ? 0 : pose.time, (lens.focal / depth) * place.unit)
   // Oddech i kołysanie przeskakują z klatki na klatkę, jak w filmie rysunkowym.
   if (eyesOnly) eyes(model)
-  else build(model, { jaw, swipe, dead, flare, dizzy: dead ? 0 : dizzy, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
+  else build(model, { jaw, swipe, dead, flare, run, fit, drink, dizzy: dead ? 0 : dizzy, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
+  if (pose.rip) model.tear(pose.rip)
   model.paint(target, lens, place, { fringe: eyesOnly ? undefined : FRINGE, ...options })
 }
 
@@ -181,7 +191,7 @@ const KEEPER_GRIPS: readonly [Grip, Grip, Grip] = [
 const KEEPER_HEAD: Vec = [0, 61.5, 2]
 
 /** Szkielet klucznik: ciemna szata z kapturem i ciężki pęk kluczy na żelaznym kółku. */
-function buildKeeper(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+function buildKeeper(m: Model, { jaw, swipe, dead, dizzy, time }: Sculpted): void {
   const sway = Math.sin(time * 1.8)
   // Szata rozszerza się ku ziemi i kończy strzępami.
   m.loft([
@@ -255,7 +265,7 @@ const SWORD_GRIPS: readonly [Grip, Grip, Grip] = [
 const SWORDSMAN_HEAD: Vec = [0, 62, 1.4]
 
 /** Szkielet z mieczem: zardzewiały hełm, strzęp płaszcza i okrągła tarcza. */
-function buildSwordsman(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+function buildSwordsman(m: Model, { jaw, swipe, dead, dizzy, time }: Sculpted): void {
   const sway = Math.sin(time * 2.2)
   boneLegs(m, 1.6, dizzy, time)
   m.bent([0, 32, 0], [leanOf(swipe), -0.18 + 0.4 * swipe, sway * 0.02], () => {
@@ -311,7 +321,7 @@ const AXE_GRIPS: readonly [Grip, Grip, Grip] = [
 const AXEMAN_HEAD: Vec = [0, 63.5, 3]
 
 /** Topornik: najcięższy ze szkieletów, w rogatym hełmie i futrze, z toporem na długim drzewcu. */
-function buildAxeman(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+function buildAxeman(m: Model, { jaw, swipe, dead, dizzy, time }: Sculpted): void {
   const sway = Math.sin(time * 1.6)
   boneLegs(m, -1.6, dizzy, time)
   // Skórzany fartuch.
@@ -389,7 +399,7 @@ function ratEyes(m: Model): void {
 }
 
 /** Zgarbiony szczur na dwóch łapach, w każdej dłoni ma sztylet. */
-function buildRat(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+function buildRat(m: Model, { jaw, swipe, dead, dizzy, time }: Sculpted): void {
   const breath = Math.sin(time * 5) * 0.6
   const whip = Math.sin(time * 4)
   // Łysy ogon wije się za plecami.
@@ -567,7 +577,7 @@ function biesEyes(m: Model): void {
 }
 
 /** Młody bies: poroże łosia, kudłaty garb i rozdarta pierś, z której sterczą żebra. Opiera się na długich, obdartych do kości łapach. */
-function buildBies(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+function buildBies(m: Model, { jaw, swipe, dead, dizzy, time }: Sculpted): void {
   const breath = Math.sin(time * 3.4) * 0.7
   const sway = Math.sin(time * 2.6)
   // Tylne nogi: kudłate uda, a niżej chude, gołe golenie.
@@ -741,7 +751,7 @@ const lichoEye = (m: Model, look: number): void => {
 }
 
 /** Licho, co nigdy nie śpi: łysa, żylasta głowa z jednym wybałuszonym okiem i napięte, kościste ciało. */
-function buildLicho(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+function buildLicho(m: Model, { jaw, swipe, dead, dizzy, time }: Sculpted): void {
   const tic = dead ? 0 : spasm(time, 0)
   const jerk = dead ? 0 : spasm(time, 1)
   // Drży bez przerwy, nawet między szarpnięciami.
@@ -887,7 +897,7 @@ function vein(m: Model, line: readonly Vec[], time: number, luck: number, thick 
 }
 
 /** Wąpierz: nagi, wyschnięty trup z postrzępionymi skrzydłami. Wisi w powietrzu, kapie z niego krew, a w ranach płynie energia. */
-function buildWapierz(m: Model, { jaw, swipe, dead, dizzy, time }: Required<MonsterPose>): void {
+function buildWapierz(m: Model, { jaw, swipe, dead, dizzy, time }: Sculpted): void {
   const beat = Math.sin(time * 4.2)
   const hang = Math.sin(time * 2.1)
   const drift = dead ? 0 : 1

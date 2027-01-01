@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-<<<<<<< HEAD
-import { CURSE, SPELLS } from '../game/config.ts'
+import { CURSE, PERCH_HEAL, SHOT_DAMAGE, SPELLS, TREASURE } from '../game/config.ts'
+import { tileAt } from '../game/dungeon.ts'
 import { currentPlayer, currentTile, damageOf, isBotTurn, isHotseat } from '../game/reducer.ts'
-=======
-import { CURSE, SPELLS, TREASURE } from '../game/config.ts'
-import { currentPlayer, currentTile, damageOf, isBotTurn } from '../game/reducer.ts'
->>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
 import type { GameState, Phase } from '../game/types.ts'
 import { FOCAL, type Camera } from '../render/camera.ts'
 import { QUARTER, turnBetween } from '../render/gaze.ts'
@@ -36,12 +32,8 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
       const { monster } = currentTile(state)
       if (!monster || phase.event === 'chest') return { text: 'SKARB!', color: HEX.yellow }
       // W turze potworów ekran należy nagle do zaatakowanego gracza: mówimy, do którego.
-<<<<<<< HEAD
       const victim = phase.meeting === 'ambush' && state.players.length > 1 ? `GRACZ ${state.current + 1}: ` : ''
-=======
-      const victim = phase.meeting === 'ambush' ? `GRACZ ${state.current + 1}: ` : ''
       // Imię bossa pada dopiero po jego skoku, żeby nie zdradzić go za wcześnie.
->>>>>>> f574b2e39c270cfbebef169c5c68ce63bd4967f8
       return { text: victim + MONSTER_TEXT[monster.kind].banner, color: victim ? PLAYER_LOOKS[state.current].hex : HEX.rose }
     }
     case 'chestOpen':
@@ -64,6 +56,14 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
       return { text: 'OZDROWIENIE!', color: HEX.greenLight }
     case 'gust':
       return { text: 'PODMUCH WIATRU!', color: HEX.pale }
+    case 'glow':
+      return phase.fighting ? { text: 'OŚLEPIONY!', color: HEX.greenLight } : null
+    case 'lure':
+      return tileAt(state.tiles, phase.target)?.monster ? { text: 'ZBITY Z TROPU!', color: HEX.greenLight } : { text: 'SKRZYNIA!', color: HEX.yellow }
+    case 'perch':
+      return { text: `GRACZ ${phase.host + 1}: +${PERCH_HEAL} ŻYCIA!`, color: PLAYER_LOOKS[phase.host].hex }
+    case 'gore':
+      return { text: 'DESTRUKCJA!', color: HEX.rose }
     case 'foeDead':
       return { text: 'ZWYCIĘSTWO!', color: HEX.greenLight }
     default:
@@ -89,9 +89,9 @@ export function Banner({ state }: { state: GameState }) {
 /** Liczba, która wyskakuje przy ciosie: ile życia stracił potwór albo gracz. */
 export function DamageNumber({ state, camera }: { state: GameState; camera: Camera }) {
   const { phase, phaseId } = state
-  if (phase.name !== 'playerHit' && phase.name !== 'foeHit' && phase.name !== 'spellHit') return null
+  if (phase.name !== 'playerHit' && phase.name !== 'foeHit' && phase.name !== 'spellHit' && phase.name !== 'shot') return null
   const own = phase.name === 'foeHit'
-  const damage = phase.name === 'foeHit' ? phase.face : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : damageOf(currentPlayer(state), phase)
+  const damage = phase.name === 'foeHit' ? phase.face : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : phase.name === 'shot' ? SHOT_DAMAGE : damageOf(currentPlayer(state), phase)
   const missed = damage === 0
   return (
     <DamageSpot key={phaseId} camera={camera} own={own} strong={own && !missed}>
