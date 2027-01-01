@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type MouseEvent } from 'react'
-import { sameCell, tileAt } from '../game/dungeon.ts'
+import { discovered, MAP_SIZE, sameCell, tileAt } from '../game/dungeon.ts'
 import { currentPlayer } from '../game/reducer.ts'
 import type { Cell, GameState, Phase, Tile } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
@@ -31,6 +31,9 @@ export function MapWindow({ state, onClose }: { state: GameState; onClose: () =>
           <h2 id="mapa-tytul" className="label">
             Mapa lochu
           </h2>
+          <span className="hint" data-testid="odkryte">
+            odkryte płytki: {discovered(state.tiles)} z {MAP_SIZE}
+          </span>
           <span className="hint">
             <kbd>M</kbd> zamknij
           </span>
