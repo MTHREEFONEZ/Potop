@@ -24,6 +24,7 @@ import {
   PREY_HP,
   PROWL_STEPS,
   REACTION,
+  TREASURE,
   SCARE,
   SCARE_CHANCE,
   SCARE_DAMAGE,
@@ -162,6 +163,9 @@ export const isBotTurn = ({ current, phase }: GameState): boolean => current ===
 /** Gra oczami człowieka, gdy tura jest cudza: stoi na swoim miejscu, rozgląda się i nic więcej nie może. */
 export const idleState = (state: GameState): GameState => ({ ...state, current: HUMAN, movesLeft: 0, phase: { name: 'explore' }, phaseId: -2, spent: [], notice: null })
 
+/** Kto wygrywa: gracz z największą liczbą punktów; null – remis. */
+export const winnerOf = ({ players: [first, second] }: GameState): PlayerIndex | null => (first.points === second.points ? null : first.points > second.points ? 0 : 1)
+
 export const currentPlayer = (state: GameState): Player => state.players[state.current]
 
 export const currentTile = (state: GameState): Tile => tileAt(state.tiles, currentPlayer(state).cell)!
@@ -296,7 +300,7 @@ export function scareTime(player: Player, [calm, panicked]: readonly [number, nu
 /** Ile czasu na unik daje dany przeciwnik. */
 export function dodgeTime(player: Player, attacker: Attacker): number {
   if (isScare(attacker)) return scareTime(player, SCARE_TIME.dodge)
-  return REACTION.ms - (MONSTERS[attacker].hp - REACTION.hp) * REACTION.perHp
+  return Math.max(REACTION.least, REACTION.ms - (MONSTERS[attacker].hp - REACTION.hp) * REACTION.perHp)
 }
 
 /** Gracz, który teraz nie ma tury. */
@@ -376,7 +380,7 @@ export function phaseDuration(phase: Phase): number | null {
     case 'walk':
       return walkTime(phase)
     case 'event':
-      return phase.event === 'monster' ? DURATION.eventMonster : DURATION.eventChest
+      return phase.event === 'chest' ? DURATION.eventChest : phase.boss ? DURATION.eventBoss : DURATION.eventMonster
     case 'dodge':
     case 'stunned':
     case 'scareWarning':
@@ -417,7 +421,9 @@ export function phaseDuration(phase: Phase): number | null {
     case 'batLand':
       return DURATION.batLand
     case 'foeDead':
-      return DURATION.foeDead
+      return MONSTERS[phase.kind].boss ? DURATION.bossDead : DURATION.foeDead
+    case 'trophy':
+      return DURATION.trophy
     case 'retreat':
       return DURATION.retreatStep
     case 'fall':
@@ -637,7 +643,7 @@ function enterTile(state: GameState): GameState {
   const tile = currentTile(state)
   // Bestia chowa świecę w sierści, więc wiatr jej nie dosięgnie.
   if (tile.windy && currentPlayer(state).candle && !currentPlayer(state).beast) return go(state, { name: 'gust' })
-  if (tile.monster) return go(state, { name: 'event', event: 'monster', meeting: 'again' })
+  if (tile.monster) return meet(state, 'again')
   if (tile.visited) return go(state, { name: 'explore' })
   // Zjawa potrafi powalić gracza na progu nowej komnaty. Potwór nie zostaje na polu z leżącym, więc tam czeka skarb.
   const other = otherPlayer(state)
@@ -649,8 +655,12 @@ function enterTile(state: GameState): GameState {
   const { what } = drawn.value
   const next = { ...state, rng: drawn.rng, met: { ...state.met, [what]: (state.met[what] ?? 0) + 1 } }
   if (what === 'chest') return go(patchTile(next, { visited: true, chest: 'closed' }), { name: 'event', event: 'chest', meeting: 'first' })
-  return go(patchTile(next, { visited: true, monster: { kind: what, hp: MONSTERS[what].hp } }), { name: 'event', event: 'monster', meeting: 'first' })
+  return meet(patchTile(next, { visited: true, monster: { kind: what, hp: MONSTERS[what].hp } }), 'first')
 }
+
+/** Gracz staje oko w oko z potworem. Walkę zawsze zaczyna potwór. */
+const meet = (state: GameState, meeting: Extract<Phase, { name: 'event' }>['meeting']): GameState =>
+  go(state, { name: 'event', event: 'monster', meeting, ...(MONSTERS[currentTile(state).monster!.kind].boss && { boss: true }) })
 
 /** Zaczyna się sekwencja uników; jej długość zależy od przeciwnika. */
 function attackBy(state: GameState, by: Attacker): GameState {
@@ -710,7 +720,8 @@ function slay(state: GameState): GameState {
   const { hero, beast, kills } = currentPlayer(state)
   // Ofiary bestii się nie liczą: rachunek zaczyna się, gdy Łowca znów jest człowiekiem.
   const counted = hero === 'lowca' && !beast ? patchPlayer(state, { kills: kills + 1 }) : state
-  return go(patchTile({ ...counted, spent: [], nailed: false }, { monster: null, items: [...items, MONSTERS[kind].drop] }), { name: 'foeDead', kind })
+  const { drop } = MONSTERS[kind]
+  return go(patchTile({ ...counted, spent: [], nailed: false }, { monster: null, items: drop ? [...items, drop] : items }), { name: 'foeDead', kind })
 }
 
 /**
@@ -847,7 +858,7 @@ function pounceStep(state: GameState, { path, victim }: Prey, step: number): Gam
     const dir = dirBetween(path[step], path[step + 1])
     return go(patchPlayer(state, { dir }), { name: 'pounce', path, victim, step, dir })
   }
-  if (victim === null) return go(state, { name: 'event', event: 'monster', meeting: 'hunt' })
+  if (victim === null) return meet(state, 'hunt')
   return go(patchPlayer(state, { hp: 0, ...faintOf(state.players[victim]), mauled: true }, victim), { name: 'maul', victim })
 }
 
@@ -946,11 +957,11 @@ function prowl(state: GameState): GameState {
   const standing = placesOf(false)
   const lying = placesOf(true)
   const { prowling } = state.world
-  const most = PROWL_STEPS[prowling]
   let { tiles, rng } = state
   const moves: Prowl[] = []
   for (const { x, y, monster } of Object.values(state.tiles)) {
     if (!monster || prowling === 'still') continue
+    const most = PROWL_STEPS[prowling] * (MONSTERS[monster.kind].pace ?? 1)
     if (prowling === 'bloodthirsty') {
       const path = huntPath(tiles, { x, y }, most, standing, lying)
       if (!path) continue
@@ -987,7 +998,7 @@ function ambush(state: GameState): GameState {
   })
   if (caught.length === 0) return beginTurn(state, 0)
   const victim = pick(state.rng, caught)
-  return go({ ...state, rng: victim.rng, current: victim.value }, { name: 'event', event: 'monster', meeting: 'ambush' })
+  return meet({ ...state, rng: victim.rng, current: victim.value }, 'ambush')
 }
 
 /** Etap dobiegł końca sam z siebie (minął jego czas). */
@@ -1044,7 +1055,7 @@ function finishPhase(state: GameState): GameState {
       if (phase.fighting) return go(state, { name: 'playerRoll' })
       if (currentPlayer(state).hp === 0) return collapse(state)
       if (state.prowling) return ambush(state)
-      if (currentTile(state).monster) return go(state, { name: 'event', event: 'monster', meeting: 'again' })
+      if (currentTile(state).monster) return meet(state, 'again')
       const calm = go(state, { name: 'explore' })
       return phase.into === 'beast' ? openHunt(calm) : notify(calm, phase.loot ? 'looted' : 'calmed')
     }
@@ -1089,7 +1100,7 @@ function finishPhase(state: GameState): GameState {
     case 'batLand':
       if (state.prowling) return ambush(state)
       // Żądny krwi potwór mógł zająć źródło.
-      if (currentTile(state).monster) return go(state, { name: 'event', event: 'monster', meeting: 'again' })
+      if (currentTile(state).monster) return meet(state, 'again')
       return notify(go(state, { name: 'explore' }), 'batHealed')
     case 'foeRolling':
       return go(state, { name: 'foeStrike', face: phase.face })
@@ -1143,7 +1154,7 @@ function finishPhase(state: GameState): GameState {
       if (!downed) return notify(go(healed, { name: 'explore' }), 'healed')
       // Kto się doczołgał, wstaje od razu, ale ruszy się dopiero w następnej turze.
       if (state.prowling) return ambush(healed)
-      if (currentTile(healed).monster) return go({ ...healed, movesLeft: 0 }, { name: 'event', event: 'monster', meeting: 'again' })
+      if (currentTile(healed).monster) return meet({ ...healed, movesLeft: 0 }, 'again')
       return notify(go({ ...healed, movesLeft: 0 }, { name: 'explore' }), 'crawlHealed')
     }
     case 'portalIn': {
@@ -1154,8 +1165,12 @@ function finishPhase(state: GameState): GameState {
     case 'portalOut':
       return arrive(state)
     case 'foeDead':
+      // Śmierć bossa kończy grę: pogromca bierze skarb, a potem liczymy punkty.
+      if (MONSTERS[phase.kind].boss) return go(patchPlayer(state, { points: currentPlayer(state).points + TREASURE }), { name: 'trophy' })
       if (currentPlayer(state).beast) return calmDown(state, false)
       return state.prowling ? ambush(state) : go(state, { name: 'explore' })
+    case 'trophy':
+      return go(state, { name: 'finale' })
     case 'prowl':
       return ambush({ ...state, tiles: phase.moves.reduce(moveMonster, state.tiles) })
     default:
@@ -1173,6 +1188,13 @@ export function reduce(state: GameState, action: Action): GameState {
   switch (phase.name) {
     case 'title':
       return action.type === 'start' ? go(state, { name: 'plunge' }) : state
+
+    case 'finale': {
+      if (action.type !== 'restart') return state
+      const fresh = createGame(action.seed, state.world)
+      // Numer etapu musi dalej rosnąć, bo po nim poznajemy spóźnione odliczania.
+      return go({ ...fresh, phaseId: state.phaseId }, action.again ? { name: 'sack', choice: state.players[HUMAN].hero, chosen: [] } : { name: 'title' })
+    }
 
     case 'heroes':
       if (phase.plan) return state

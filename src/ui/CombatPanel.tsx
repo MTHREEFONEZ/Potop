@@ -243,6 +243,7 @@ export function CombatPanel({ state, aimed, onRoll, onCast, onNail, onBeast }: P
       role="dialog"
       aria-labelledby="walka-tytul"
       className={click ? 'window window--combat window--click' : 'window window--combat'}
+      data-late={phase.name === 'event' && phase.boss}
       data-testid="panel-walki"
       data-foe={haunted ? phase.by : kind}
       onClick={click}

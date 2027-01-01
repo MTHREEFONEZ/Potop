@@ -1,7 +1,7 @@
 import { DURATION } from '../game/config.ts'
 import { currentPlayer, isGhost, isScare } from '../game/reducer.ts'
 import type { Attacker, GameState, ItemKind, MonsterKind, NoticeCode } from '../game/types.ts'
-import { CAST, GUST, MAUL, MORPH, PICKUP, RELIGHT, SIP, TURNING, UNLOCK_REACH } from '../render/camera.ts'
+import { BOSS, CAST, GUST, HOARD_RISES, MAUL, MORPH, PICKUP, RELIGHT, SIP, TURNING, UNLOCK_REACH } from '../render/camera.ts'
 import { hitsOf } from '../render/exorcism.ts'
 import { PLUNGE } from '../render/castle.ts'
 import { RITE } from '../render/rite.ts'
@@ -12,7 +12,7 @@ import type { SoundName } from './sounds.ts'
 /** Dźwięk i opóźnienie w ms od tej chwili. */
 export type Cue = readonly [sound: SoundName, after: number]
 
-const VOICES: Record<MonsterKind, SoundName> = { rat: 'rat', keeper: 'bones', swordsman: 'bones', axeman: 'bones', bies: 'imp', licho: 'licho', wapierz: 'vampire' }
+const VOICES: Record<MonsterKind, SoundName> = { rat: 'rat', keeper: 'bones', swordsman: 'bones', axeman: 'bones', bies: 'imp', licho: 'licho', wapierz: 'vampire', zeber: 'caw' }
 const voiceOf = (who: Attacker): SoundName => (isScare(who) ? 'dread' : VOICES[who])
 
 /** Odmowy: gracz chciał czegoś, czego teraz zrobić nie może. */
@@ -49,6 +49,7 @@ export function phaseCues(state: GameState): readonly Cue[] {
       return phase.placed ? [['reveal', 150]] : []
     case 'event':
       if (phase.event === 'chest') return [['light', 100]]
+      if (phase.boss) return [['dread', 0], ['caw', BOSS.lurks], ['feathers', BOSS.shuts], ...every(3, 420, 'beat', BOSS.shuts + 300), ['scream', BOSS.leaps], ['caw', BOSS.leaps + 60], ['strike', BOSS.leaps + 120]]
       return foe ? [[VOICES[foe], 200]] : []
     case 'dodge':
       return [['swing', Math.max(0, phase.ms - 260)]]
@@ -66,7 +67,11 @@ export function phaseCues(state: GameState): readonly Cue[] {
     case 'foeHit':
       return phase.face > 0 ? [['hurt', 0]] : [['miss', 0]]
     case 'foeDead':
-      return [[VOICES[phase.kind], 0], ['slain', 120]]
+      return phase.kind === 'zeber' ? [['caw', 0], ['slain', 120], ['feathers', 500], ['light', HOARD_RISES]] : [[VOICES[phase.kind], 0], ['slain', 120]]
+    case 'trophy':
+      return [['fanfare', 0], ['keys', 250]]
+    case 'finale':
+      return [['fanfare', 2300]]
     case 'spellCast':
     case 'ritualCast':
       return [['burn', 0], phase.spell === 'healing' ? ['heal', 550] : [phase.spell === 'death' ? 'castDeath' : 'castPain', DURATION.spellCast - 760]]

@@ -248,7 +248,26 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
     hitDetail: 'Szpony wąpierza trafiają.',
     dead: 'Wąpierz pokonany!',
   },
+  zeber: {
+    name: 'Zeber',
+    short: 'ZEBER',
+    banner: 'ZEBER!',
+    first: 'Zeber zamyka wyjścia!',
+    again: 'Zeber znów cię więzi!',
+    ambush: 'Zeber cię dopadł!',
+    hunt: 'Dopadasz Zebera!',
+    of: 'Zebera',
+    rolls: 'Zeber rzuca swoją kostką…',
+    strikes: 'Zeber się rzuca!',
+    strikeDetail: 'Rozwiera dziób i spada szponami z góry.',
+    missDetail: 'Dziób kłapie tuż przy twojej twarzy.',
+    hitDetail: 'Szpony Zebera rozdzierają ciało.',
+    dead: 'Zeber pokonany!',
+  },
 }
+
+/** Punkty zwycięstwa po polsku, z przecinkiem. */
+export const pointsText = (points: number): string => String(points).replace('.', ',')
 
 export const NOTICES: Record<NoticeCode, string> = {
   rubble: 'Przejście jest zawalone.',

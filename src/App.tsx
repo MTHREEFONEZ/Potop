@@ -5,6 +5,7 @@ import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
 import { DEFAULT_ZOOM, ZOOM_LEVELS } from './render/plan.ts'
+import { FinaleWindow } from './ui/FinaleWindow.tsx'
 import { HeroChoice } from './ui/HeroChoice.tsx'
 import { isKey, turnOf, useBot, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
@@ -72,7 +73,7 @@ export default function App() {
   const focused = focusedCard.phaseId === phaseId ? focusedCard.index : 0
   const focusCard = (index: number) => setFocusedCard({ phaseId, index })
   const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
-  const mapVisible = mapOpen && (watching ? phase.name !== 'prowl' : phase.name === 'explore')
+  const mapVisible = mapOpen && phase.name !== 'finale' && (watching ? phase.name !== 'prowl' : phase.name === 'explore')
   const spell = !watching && (phase.name === 'stunned' || phase.name === 'ritual') ? phase.spell : null
   const drawing = spell !== null
   const ready = readySpells(state)
@@ -85,7 +86,9 @@ export default function App() {
   const shaping = phase.name === 'world'
   /** Na ekranie tytułowym, przy wyborze postaci i ustawieniach świata Esc nie otwiera pauzy. */
   const menu = phase.name === 'title' || phase.name === 'plunge' || picking || shaping
-  const windowOpen = mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'loot'))
+  /** Okno z wynikiem obsługuje klawisze samo. */
+  const finished = phase.name === 'finale'
+  const windowOpen = finished || mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'loot'))
   // Okna leżą w tym samym miejscu, więc karta na ten czas znika, a potem wraca.
   const help = helpOpen && !windowOpen && !isIntro(phase)
   const pause = () => {
@@ -102,6 +105,11 @@ export default function App() {
     for (const eyes of [camera, body]) eyes.tune(settings.mouse / 100, settings.keys / 100)
   }, [camera, body, settings])
 
+  const restart = (again: boolean) => {
+    setMapOpen(false)
+    setHelpOpen(false)
+    dispatch({ type: 'restart', seed: Math.floor(Math.random() * 2 ** 31), again })
+  }
   const pickHero = () => dispatch({ type: 'pickHero' })
   const enterWorld = () => {
     dispatch({ type: 'enterWorld' })
@@ -111,7 +119,7 @@ export default function App() {
 
   useKeyboard((event) => {
     // W pauzie i w opcjach klawisze obsługuje ich okno.
-    if (paused || tuning) return
+    if (paused || tuning || finished) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.code === 'Space' || event.key.startsWith('Arrow')) event.preventDefault()
     if (event.repeat) return
@@ -248,7 +256,7 @@ export default function App() {
           <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
         {shaping && <WorldChoice world={state.world} onChange={(world) => dispatch({ type: 'setWorld', world })} onStart={enterWorld} onCancel={() => dispatch({ type: 'cancel' })} />}
-        {!isIntro(phase) && phase.name !== 'wake' && (
+        {!isIntro(phase) && phase.name !== 'wake' && !finished && (
           <Hud
             state={inside ? idleState(state) : state}
             watching={watching}
@@ -260,7 +268,7 @@ export default function App() {
             onEndTurn={() => dispatch({ type: 'endTurn' })}
           />
         )}
-        {watching ? (
+        {finished ? null : watching ? (
           phase.name !== 'prowl' && <Spectate state={state} inside={inside} onSwitch={() => setWantsBody(!inside)} />
         ) : (
           <HintBar state={state} grabbed={grabbed} />
@@ -312,6 +320,7 @@ export default function App() {
             onCancel={() => dispatch({ type: 'cancel' })}
           />
         )}
+        {finished && <FinaleWindow state={state} onAgain={() => restart(true)} onMenu={() => restart(false)} />}
         {mapVisible && <MapWindow state={inside ? idleState(state) : state} onClose={() => setMapOpen(false)} />}
         {paused && <PauseMenu playSound={playMenuSound} settings={settings} onChange={setSettings} onResume={resume} />}
         {tuning && <PauseMenu optionsOnly playSound={playMenuSound} settings={settings} onChange={setSettings} onResume={() => setTuning(false)} />}

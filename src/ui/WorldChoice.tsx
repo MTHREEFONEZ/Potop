@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { DEFAULT_WORLD, MONSTERS } from '../game/config.ts'
+import { DEFAULT_WORLD, MONSTERS, TREASURE } from '../game/config.ts'
 import { MONSTER_KINDS } from '../game/reducer.ts'
 import type { Lighting, MonsterKind, Prowling, World } from '../game/types.ts'
 import { C } from '../render/palette.ts'
@@ -8,9 +8,9 @@ import type { PixelBuffer } from '../render/spray.ts'
 import { isKey, turnOf, useKeyboard, walkOf } from './hooks.ts'
 import { drawFrame } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { ITEM_NAMES, LIGHTING_TEXT, MONSTER_TEXT, PROWLING_TEXT } from './text.ts'
+import { ITEM_NAMES, LIGHTING_TEXT, MONSTER_TEXT, pointsText, PROWLING_TEXT } from './text.ts'
 
-const WINDOW = { width: 320, height: 158 }
+const WINDOW = { width: 346, height: 158 }
 const MARK = 9
 const frame = (b: PixelBuffer) => drawFrame(b, C.green, 96)
 
@@ -193,10 +193,11 @@ export function WorldChoice({ world, onChange, onStart, onCancel }: Props) {
 function MonsterNote({ kind, monsters }: { kind: MonsterKind; monsters: readonly MonsterKind[] }) {
   if (monsters.length === 0) return <span className="world__warning">Bez potworów w komnatach są same skrzynie, ale bez kluczy.</span>
   if (!monsters.includes('keeper')) return <span className="world__warning">Bez klucznika nie zdobędziesz kluczy, więc skrzyń nie otworzysz.</span>
-  const { hp, drop } = MONSTERS[kind]
+  const { hp, drop, boss } = MONSTERS[kind]
+  if (boss && !monsters.includes(kind)) return <span className="world__warning">Bez Zebera gra się nie skończy: nikt nie policzy punktów.</span>
   return (
     <>
-      {MONSTER_TEXT[kind].name}: życie {hp}, zostawia {ITEM_NAMES[drop].take}.
+      {MONSTER_TEXT[kind].name}: życie {hp}, {boss ? `boss, jest jeden. Jego śmierć daje ${pointsText(TREASURE)} punktu i kończy grę` : `zostawia ${ITEM_NAMES[drop!].take}`}.
     </>
   )
 }
