@@ -1,6 +1,6 @@
 import { DURATION } from '../game/config.ts'
 import { cellKey, DIRS, inGlow, joinAt, neighbour, passageAt, portalsAwake, sameCell, tileAt, turnDir } from '../game/dungeon.ts'
-import { currentPlayer, isSpell, isWeapon, plannedTile, trailsOf } from '../game/reducer.ts'
+import { currentPlayer, isSpell, isWeapon, otherIndexes, plannedTile, trailsOf } from '../game/reducer.ts'
 import type { Cell, Dir, GameState, MonsterKind, Phase, Tile, Tiles } from '../game/types.ts'
 import { bitmap, drawBitmap, drawCentered, enlarge, recolor, rotate, type Bitmap } from './bitmap.ts'
 import { C, pack, PLAYER_LOOKS, type Color } from './palette.ts'
@@ -314,17 +314,20 @@ export function drawMap(buffer: PixelBuffer, state: GameState, view: MapView, ch
     }
   }
 
-  const [one, two] = state.players
-  const shared = cellKey(one.cell) === cellKey(two.cell)
   // Aktywny gracz jest zawsze na wierzchu.
-  for (const index of state.current === 0 ? [1, 0] : [0, 1]) {
+  for (const index of [...otherIndexes(state), state.current]) {
     const player = state.players[index]
     if (index === state.current && time % 1.6 > 1.44) continue
+    /** Kto stoi na tym samym polu, po kolei: dwoje obok siebie, a więcej osób w dwóch rzędach. */
+    const group = state.players.flatMap((other, i) => (sameCell(other.cell, player.cell) ? [i] : []))
+    const place = group.indexOf(index)
+    const shared = group.length > 1
     const crowded = !shared && hasMark(state, player.cell)
     const shift = Math.round(side / 5)
-    const offX = shared ? (index === 0 ? -shift : shift) : crowded ? -shift : 0
+    const offX = shared ? (place % 2 === 0 ? -shift : shift) : crowded ? -shift : 0
+    const offY = group.length > 2 ? (place < 2 ? -shift : shift) : crowded ? -shift : 0
     const x = originX + (player.cell.x - center.x) * cell + middle + offX
-    const y = originY + (player.cell.y - center.y) * cell + middle + (crowded ? -shift : 0)
+    const y = originY + (player.cell.y - center.y) * cell + middle + offY
     const art = PLAYER_MARKS[index][cell >= ROOMY ? 'large' : 'small']
     drawCentered(buffer, player.downed ? art.fallen : art.facing[player.dir], x + 0.5, y + 0.5)
   }

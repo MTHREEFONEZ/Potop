@@ -134,8 +134,8 @@ export interface Prey {
   victim: PlayerIndex | null
 }
 
-/** 0 to człowiek przy komputerze, a 1 – bot. */
-export type PlayerIndex = 0 | 1
+/** Numer gracza; kolory graczy są w `PLAYER_LOOKS`. */
+export type PlayerIndex = 0 | 1 | 2 | 3
 
 /** Wędrówka jednego potwora: pola po kolei, od tego, na którym stał. */
 export interface Prowl {
@@ -166,6 +166,8 @@ export type Phase =
   | { name: 'wake' }
   /** `awake` – gracz dopiero co otworzył oczy, więc obraz nie wyłania się drugi raz z mroku. */
   | { name: 'turnIntro'; awake?: boolean }
+  /** Kilka osób przy jednym komputerze: gra czeka, aż usiądzie przy nim następna, i dopiero wtedy zaczyna się etap `then`. */
+  | { name: 'handover'; then: Phase }
   | { name: 'explore' }
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
   | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number }
@@ -303,7 +305,10 @@ export interface GameState {
   rng: number
   world: World
   tiles: Tiles
-  players: readonly [Player, Player]
+  /** Od jednego do czterech graczy, w kolejności tur. */
+  players: readonly Player[]
+  /** Którym graczem kieruje komputer; null, gdy wszystkimi kierują ludzie przy tym samym komputerze. */
+  bot: PlayerIndex | null
   current: PlayerIndex
   movesLeft: number
   /** Trwa tura potworów; po każdej walce sprawdzamy, czy ktoś jeszcze nie został zaatakowany. */
@@ -321,7 +326,10 @@ export interface GameState {
 }
 
 export type Action =
-  | { type: 'start' }
+  /** `players` – ilu ludzi zagra na zmianę przy tym komputerze; bez tej liczby gra się z botem. */
+  | { type: 'start'; players?: number }
+  /** Następny gracz siedzi już przy komputerze. */
+  | { type: 'ready' }
   | { type: 'aimHero'; hero: HeroKind }
   | { type: 'pickHero' }
   | { type: 'setWorld'; world: World }

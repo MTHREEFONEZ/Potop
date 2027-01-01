@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, type CSSProperties } from 'react'
-import { BOT_INDEX, HEROES } from '../game/reducer.ts'
+import { HEROES } from '../game/reducer.ts'
 import type { GameState, HeroKind } from '../game/types.ts'
 import { PLAYER_LOOKS } from '../render/palette.ts'
 import { riteLayout, RiteView, slotOf, type RitePhase } from '../render/rite.ts'
@@ -31,7 +31,7 @@ export function HeroChoice({ state, phase, width, height, onAim, onPick, onCance
       <RiteCanvas state={state} phase={phase} width={width} height={height} />
       {phase.name === 'heroes' && (
         <div data-testid="wybor" data-choice={phase.choice}>
-          <Skills phase={phase} bottom={px(height - layout.top + 2)} />
+          <Skills phase={phase} bot={phase.chosen.length === state.bot} bottom={px(height - layout.top + 2)} />
           {phase.plan === null && (
             <>
               {HEROES.filter((hero) => !phase.chosen.includes(hero)).map((hero) => {
@@ -79,16 +79,15 @@ export function HeroChoice({ state, phase, width, height, onAim, onPick, onCance
 }
 
 /** Imię i umiejętności postaci, która wisi nad workiem. Miejsce jest stałe, więc nic nie skacze. */
-function Skills({ phase, bottom }: { phase: Extract<RitePhase, { name: 'heroes' }>; bottom: string }) {
+function Skills({ phase, bot, bottom }: { phase: Extract<RitePhase, { name: 'heroes' }>; bot: boolean; bottom: string }) {
   const { name, skills } = HERO_TEXT[phase.choice]
-  const player = phase.chosen.length
-  const look = PLAYER_LOOKS[player]
+  const look = PLAYER_LOOKS[phase.chosen.length]
   return (
     <section key={phase.choice} className="rite__text" style={{ bottom }} data-testid="umiejetnosci" aria-live="polite">
       <h2 className="label">
         <span style={{ color: look.hex }}>
           {look.name}
-          {player === BOT_INDEX && ' (bot)'}:
+          {bot && ' (bot)'}:
         </span>{' '}
         {name}
       </h2>

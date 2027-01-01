@@ -1,6 +1,6 @@
 # Potop
 
-Prototyp gry o odkrywaniu lochów, w której grasz na zmianę z botem: pseudo-3D z pierwszej osoby, pixelart „ze sprayu", a w lochach pikselowe postacie i potwory w prawdziwym 3D. React + Vite, działa lokalnie w przeglądarce.
+Prototyp gry o odkrywaniu lochów, w której grasz na zmianę z botem albo z innymi osobami przy tym samym komputerze (1–4 graczy): pseudo-3D z pierwszej osoby, pixelart „ze sprayu", a w lochach pikselowe postacie i potwory w prawdziwym 3D. React + Vite, działa lokalnie w przeglądarce.
 
 ## Uruchomienie
 
@@ -13,7 +13,7 @@ Gra otworzy się pod adresem `http://localhost:5173/`. Obraz rysuje karta grafic
 
 ## Ekran tytułowy
 
-Obok zamku w Kamieńcu Podolskim są cztery pozycje menu. „Graj” uruchamia zejście do lochu i wybór postaci, „Opcje” otwierają ustawienia, „Autorzy” pokazują twórcę gry, a „Wyjście” prosi o potwierdzenie zamknięcia karty. Tło powstaje ze zdjęcia `public/kamieniec-podolski.png`, które gra przemalowuje na pikselowy zmierzch: chmury i mgła płyną, w oknach migocze ogień, a kamera kołysze się jak trzymana w rękach. Stoisz na skarpie i to ona, w tym samym obrazie, zapada się po „Graj”. Gdy system ma włączone ograniczanie animacji, kamera stoi.
+Obok zamku w Kamieńcu Podolskim jest pięć pozycji menu. „Graj” uruchamia zejście do lochu i wybór postaci w grze z botem, „Gra lokalna” pyta o liczbę graczy (1–4, także klawiszem z cyfrą) i zaczyna grę przy jednym komputerze, „Opcje” otwierają ustawienia, „Autorzy” pokazują twórcę gry, a „Wyjście” prosi o potwierdzenie zamknięcia karty. Tło powstaje ze zdjęcia `public/kamieniec-podolski.png`, które gra przemalowuje na pikselowy zmierzch: chmury i mgła płyną, w oknach migocze ogień, a kamera kołysze się jak trzymana w rękach. Stoisz na skarpie i to ona, w tym samym obrazie, zapada się po „Graj”. Gdy system ma włączone ograniczanie animacji, kamera stoi.
 
 Wybieraj myszką, strzałkami, klawiszami `W` `S` / `A` `D` albo `Tab` i `Shift` + `Tab`. Zatwierdź kliknięciem, klawiszem `Enter` lub spacją. Klawisz `Esc` wraca do menu.
 
@@ -62,7 +62,8 @@ W oknach:
 
 | Okno | Klawisze |
 | --- | --- |
-| wybór postaci | `A` `D` albo kliknięcie zmienia postać, `Enter` ją bierze, `Esc` wraca na ekran tytułowy |
+| wybór postaci | `A` `D` albo kliknięcie zmienia postać, `Enter` ją bierze, `Esc` wraca na ekran tytułowy, a w grze lokalnej do wyboru poprzedniego gracza |
+| zmiana gracza | `Enter`, `Spacja` albo kliknięcie: nowa osoba siedzi już przy komputerze |
 | ustawienia świata | `W` `S` zmienia wiersz, `A` `D` wybór, `Spacja` zaznacza potwora, `Enter` zaczyna grę, `Esc` wraca do wyboru postaci; działa też mysz |
 | nowa płytka | `A` `D` obraca, `Enter` kładzie (nie da się tego cofnąć), `1` `2` przełącza płytki Szamanki |
 | zamiana broni | `1` `2` wyrzuca broń z tego miejsca, `Esc` zostawia wszystko, jak było |
@@ -71,7 +72,20 @@ W oknach:
 | rabunek | `A` `D`, cyfra albo mysz wskazuje rzecz, `Enter` ją zabiera |
 | teleport | `A` `D`, cyfra albo kliknięcie na mapie wybiera cel, `Enter` przenosi, `Esc` rezygnuje |
 
+## Gra lokalna
+
+„Gra lokalna” jest dla 1–4 osób przy jednym komputerze, bez bota. Każdy po kolei wybiera postać (każda może być w grze tylko raz), a potem gra swoją turę. Po ostatnim graczu ruszają się potwory.
+
+- Kolory: gracz 1 jest niebieski, 2 różowy, 3 zielony, 4 żółty. Kolor gracza mają jego imię, pas i rękaw postaci, znacznik nad jej głową w lochu, znaczek na mapie i ramka okna zmiany.
+- Przed turą następnej osoby ekran gaśnie i pojawia się okno z jej kolorem i postacią. Gra czeka, aż potwierdzi, że siedzi przy komputerze.
+- To samo okno pojawia się, gdy w turze potworów ktoś zostaje napadnięty: dopiero po potwierdzeniu zaczynają się uniki.
+- Jedna osoba gra sama: nie ma bota ani okna zmiany.
+- Latające oko należy do gry z botem, więc tu go nie ma.
+
 ## Bot i podgląd
+
+Ten rozdział dotyczy gry z pozycji „Graj”.
+
 
 Grasz jako gracz 1. Gracz 2 to bot: gdy wybierzesz postać, losuje jedną z trzech pozostałych. Gra na tych samych zasadach co Ty. Odkrywa płytki, walczy, zbiera broń, klucze i zaklęcia, otwiera skrzynie i czasem rzuca na Ciebie czar śmierci. Nie wie, co jest na nieodkrytych polach. Czasem myli się przy uniku albo przy rysowaniu znaku.
 
@@ -87,7 +101,7 @@ W Twojej turze podgląd bota widać jako latające oko. Podąża za Tobą, a w w
 
 ### Postacie
 
-Przed grą wybierasz postać, a bot bierze jedną z pozostałych.
+Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalnej każdy wybiera sam.
 
 **Kmicic**
 

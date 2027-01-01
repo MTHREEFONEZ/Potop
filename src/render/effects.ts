@@ -1,6 +1,6 @@
 import { EYE } from './inks.ts'
-import { sheer, tones, type Color } from './palette.ts'
-import { Brush, hash2, type Ink, type Surface } from './spray.ts'
+import { C, sheer, tones, type Color, type PlayerLook } from './palette.ts'
+import { Brush, hash2, type BrushOptions, type Ink, type Surface } from './spray.ts'
 
 // Krótkie zjawiska: rozbryzgi, iskry, dym ze zgaszonej świecy i pył niesiony wiatrem.
 
@@ -16,6 +16,20 @@ function dot(buffer: Surface, x: number, y: number, size: number, color: Color):
   for (let dy = 0; dy < side; dy++) {
     for (let dx = 0; dx < side; dx++) {
       if ((dx - middle) ** 2 + (dy - middle) ** 2 < limit) buffer.set(left + dx, top + dy, color)
+    }
+  }
+}
+
+/** Znacznik nad głową gracza: grot w jego kolorze, skierowany w dół. Z bliska zostaje na ekranie, pod górną krawędzią. */
+export function drawTag(view: Surface, { x, y, scale, visible }: BrushOptions, { light, main }: PlayerLook): void {
+  const half = Math.max(2, Math.min(6, Math.round(5 * scale)))
+  const [left, top] = [Math.round(x), Math.max(3, Math.round(y) - half)]
+  for (let row = -1; row <= half + 1; row++) {
+    const wide = half - Math.max(0, row)
+    for (let dx = -wide - 1; dx <= wide + 1; dx++) {
+      if (visible && !visible(left + dx, top + row)) continue
+      const edge = row < 0 || Math.abs(dx) > wide || row > half
+      view.set(left + dx, top + row, edge ? C.black : row < half / 2 ? light : main)
     }
   }
 }

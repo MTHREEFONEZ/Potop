@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CURSE, SPELLS } from '../game/config.ts'
-import { currentPlayer, currentTile, damageOf, isBotTurn } from '../game/reducer.ts'
+import { currentPlayer, currentTile, damageOf, isBotTurn, isHotseat } from '../game/reducer.ts'
 import type { GameState, Phase } from '../game/types.ts'
 import { FOCAL, type Camera } from '../render/camera.ts'
 import { QUARTER, turnBetween } from '../render/gaze.ts'
@@ -26,12 +26,12 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
   const { phase } = state
   switch (phase.name) {
     case 'turnIntro':
-      return { text: isBotTurn(state) ? 'TURA BOTA' : 'TWOJA TURA', color: PLAYER_LOOKS[state.current].hex }
+      return { text: isBotTurn(state) ? 'TURA BOTA' : isHotseat(state) ? `TURA GRACZA ${state.current + 1}` : 'TWOJA TURA', color: PLAYER_LOOKS[state.current].hex }
     case 'event': {
       const { monster } = currentTile(state)
       if (!monster || phase.event === 'chest') return { text: 'SKARB!', color: HEX.yellow }
       // W turze potworów ekran należy nagle do zaatakowanego gracza: mówimy, do którego.
-      const victim = phase.meeting === 'ambush' ? `GRACZ ${state.current + 1}: ` : ''
+      const victim = phase.meeting === 'ambush' && state.players.length > 1 ? `GRACZ ${state.current + 1}: ` : ''
       return { text: victim + MONSTER_TEXT[monster.kind].banner, color: victim ? PLAYER_LOOKS[state.current].hex : HEX.rose }
     }
     case 'chestOpen':

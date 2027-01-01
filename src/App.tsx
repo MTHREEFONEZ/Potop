@@ -5,6 +5,7 @@ import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
 import { DEFAULT_ZOOM, ZOOM_LEVELS } from './render/plan.ts'
+import { HandoverWindow } from './ui/HandoverWindow.tsx'
 import { HeroChoice } from './ui/HeroChoice.tsx'
 import { isKey, turnOf, useBot, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
@@ -85,7 +86,8 @@ export default function App() {
   const shaping = phase.name === 'world'
   /** Na ekranie tytułowym, przy wyborze postaci i ustawieniach świata Esc nie otwiera pauzy. */
   const menu = phase.name === 'title' || phase.name === 'plunge' || picking || shaping
-  const windowOpen = mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'loot'))
+  const handover = phase.name === 'handover'
+  const windowOpen = handover || mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'loot'))
   // Okna leżą w tym samym miejscu, więc karta na ten czas znika, a potem wraca.
   const help = helpOpen && !windowOpen && !isIntro(phase)
   const pause = () => {
@@ -149,6 +151,9 @@ export default function App() {
         else if (Number(event.key) >= 1 && Number(event.key) <= HEROES.length) dispatch({ type: 'aimHero', hero: HEROES[Number(event.key) - 1] })
         else if (isConfirm(event)) pickHero()
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
+        break
+      case 'handover':
+        if (isConfirm(event)) dispatch({ type: 'ready' })
         break
       case 'explore':
         if (isKey(event, 'E')) dispatch({ type: 'interact' })
@@ -242,13 +247,14 @@ export default function App() {
         <SceneView state={state} camera={camera} body={body} inside={inside} width={scale.width} height={scale.height} grabbed={grabbed} paused={paused} onGrab={grab} dispatch={dispatch} />
         {(phase.name === 'title' || phase.name === 'plunge') && <Vista scale={scale} falling={phase.name === 'plunge'} />}
         {(phase.name === 'title' || phase.name === 'plunge') && (
-          <TitleScreen falling={phase.name === 'plunge'} covered={tuning} playSound={playMenuSound} onStart={() => dispatch({ type: 'start' })} onOptions={() => setTuning(true)} />
+          <TitleScreen falling={phase.name === 'plunge'} covered={tuning} playSound={playMenuSound} onStart={(players) => dispatch({ type: 'start', players })} onOptions={() => setTuning(true)} />
         )}
         {(phase.name === 'sack' || phase.name === 'heroes' || phase.name === 'possess' || phase.name === 'world' || phase.name === 'rouse' || phase.name === 'wake') && (
           <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
         {shaping && <WorldChoice world={state.world} onChange={(world) => dispatch({ type: 'setWorld', world })} onStart={enterWorld} onCancel={() => dispatch({ type: 'cancel' })} />}
-        {!isIntro(phase) && phase.name !== 'wake' && (
+        {handover && <HandoverWindow state={state} phase={phase} onReady={() => dispatch({ type: 'ready' })} />}
+        {!isIntro(phase) && phase.name !== 'wake' && !handover && (
           <Hud
             state={inside ? idleState(state) : state}
             watching={watching}

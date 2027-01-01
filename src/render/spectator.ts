@@ -77,7 +77,7 @@ export class Spectator {
     /** Miejsca, w których zaraz będzie gracz: tam oko nie może wisieć, bo zobaczyłoby z bliska jego czapkę. */
     const busy = pathOf(state, tile, self)
     // Ani zza pleców tego, kto stoi obok i czeka.
-    if (camera.companion.cell === cellKey(tile)) busy.push(camera.companion)
+    for (const { pose } of camera.others) if (pose.cell === cellKey(tile)) busy.push(pose)
     const middle = fighting ? { x: (self.x + tile.x) / 2, y: (self.y + tile.y) / 2, h: 0.2 } : { x: self.x, y: self.y, h: state.phase.name === 'batFlight' ? CHEST + (EYE - CHEST) * clamp01(elapsed / MORPH.grown) : currentPlayer(state).downed ? 0.06 : CHEST }
     if (chase) {
       this.chasing = true

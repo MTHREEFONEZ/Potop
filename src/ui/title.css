@@ -85,6 +85,19 @@
   filter: brightness(1.38) hue-rotate(15deg) drop-shadow(0 0 0.14em #ec570565);
 }
 
+/* Kolory graczy przy ich liczbie. */
+.title__colors {
+  display: flex;
+  gap: 0.14em;
+  margin-left: 0.5em;
+}
+
+.title__colors i {
+  width: 0.3em;
+  height: 0.3em;
+  box-shadow: 0 0 0 0.06em #1d0a06;
+}
+
 .title__button:active .metal {
   transform: translateY(0.04em);
 }
@@ -155,13 +168,13 @@
 @media (max-aspect-ratio: 5/4) {
   .title {
     --logo: min(56vw, 41vh);
-    --item: min(7.5vw, 6vh);
+    --item: min(7.5vw, 5.4vh);
     --left: 7vw;
   }
 
   .title__name { top: 5%; }
 
-  .title__menu { top: 55%; }
+  .title__menu { top: 49%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -15,7 +15,7 @@ import {
   WEAPON_SLOTS,
 } from '../game/config.ts'
 import { isBreach, passageAt, portalsAwake } from '../game/dungeon.ts'
-import { canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHungry, readySpells, weaponBonus } from '../game/reducer.ts'
+import { canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHotseat, isHungry, lenderOf, readySpells, weaponBonus } from '../game/reducer.ts'
 import type { GameState, ItemKind, Phase } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap, ZOOM_LEVELS } from '../render/plan.ts'
@@ -138,7 +138,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
       ? 'Świeca płonie'
       : player.hero === 'szamanka'
         ? 'Świeca zgasła. Zapalisz ją czarami klawiszem E'
-        : 'Świeca zgasła. Zapalisz ją na starcie, w komnacie z pochodniami albo od świecy drugiego gracza'
+        : 'Świeca zgasła. Zapalisz ją na starcie, w komnacie z pochodniami albo od świecy innego gracza'
   const paintMap = useCallback(
     (buffer: PixelBuffer, time: number) => drawMap(buffer, state, { cell: ZOOM_LEVELS[zoom], center: currentPlayer(state).cell, time }),
     [state, zoom],
@@ -205,7 +205,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onOpenMap,
     <>
       {help && <div className="help-card" data-testid="karta" />}
       <section className="hud hud--life" data-hit={lost > 0} data-help={help} aria-label={`${look.name}, życie: ${player.hp} z ${PLAYER_MAX_HP}`}>
-        <h2 className="label" style={{ color: look.hex }} data-testid="aktywny-gracz" hidden={!help && !watching}>
+        <h2 className="label" style={{ color: look.hex }} data-testid="aktywny-gracz" hidden={!help && !watching && !isHotseat(state)}>
           {look.name} <span className="hero-name">{HERO_TEXT[player.hero].name}</span>
         </h2>
         <div className="vitality" data-testid="zycie" data-hp={player.hp}>
@@ -369,8 +369,6 @@ function Hint({ keyName, children, strong }: { keyName: string; children: string
   )
 }
 
-const otherName = (state: GameState): string => PLAYER_LOOKS[1 - state.current].name
-
 /** Co zrobi klawisz E; null, gdy nic. */
 function describeInteraction(state: GameState): { text: string; strong: boolean } | null {
   const interaction = interactionOf(state)
@@ -468,9 +466,9 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   if (!message && exploring && !player.candle && !beast && !isFencing(player)) {
     const fire = fireNearby(state)
     message = !canRelight(state)
-      ? 'Świeca zgasła. Zapalisz ją na starcie, od pochodni w komnacie albo od świecy drugiego gracza.'
+      ? 'Świeca zgasła. Zapalisz ją na starcie, od pochodni w komnacie albo od świecy innego gracza.'
       : fire === 'player'
-        ? `${otherName(state)} stoi obok z płonącą świecą. Możesz odpalić od niej swoją.`
+        ? `${PLAYER_LOOKS[lenderOf(state)!].name} stoi obok z płonącą świecą. Możesz odpalić od niej swoją.`
         : fire === 'magic'
           ? 'Świeca zgasła, ale twoje czary zapalą ją wszędzie.'
           : 'Jest tu ogień. Możesz zapalić świecę.'

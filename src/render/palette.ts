@@ -95,7 +95,10 @@ export interface PlayerLook {
   cloth: readonly Color[]
 }
 
-export const PLAYER_LOOKS: readonly [PlayerLook, PlayerLook] = [
+/** Kolory graczy: niebieski, różowy, zielony i żółty. Ten sam kolor mają płaszcz, znaczek na mapie, sznur worka i imię. */
+export const PLAYER_LOOKS: readonly PlayerLook[] = [
   { name: 'Gracz 1', hex: HEX.blueLight, light: C.blueLight, main: C.blue, dark: C.navy, cloth: tones(9, '#14142b', '#2a2c58', '#3f4a94', '#5b6ee1', '#86a8ff') },
   { name: 'Gracz 2', hex: HEX.pink, light: C.pink, main: C.rose, dark: C.purple, cloth: tones(9, '#260f22', '#54243f', '#8f3551', '#d95763', '#f29aa6') },
+  { name: 'Gracz 3', hex: HEX.greenLight, light: C.greenLight, main: C.green, dark: C.greenDark, cloth: tones(9, '#0c1a10', '#1f3d1c', '#37702a', '#58a83a', '#a5e66a') },
+  { name: 'Gracz 4', hex: HEX.yellow, light: C.yellow, main: pack('#e0a92c'), dark: C.gold, cloth: tones(9, '#241705', '#573c10', '#94691a', '#d9a62c', '#ffe573') },
 ]

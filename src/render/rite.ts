@@ -33,6 +33,13 @@ export const RITE = {
   dusk: 3100,
 } as const
 
+/** Środek leżącego worka: pierwszy na ziemi, a drugi na nim. Gdy graczy jest więcej, dwa pierwsze odsuwają się na boki, a stos z pozostałych leży pośrodku. */
+const ASIDE = 92
+function restOf(index: number, players: number): { side: number; y: number } {
+  const spread = players > 2
+  return { side: !spread || index > 1 ? 0 : index === 0 ? -ASIDE : ASIDE, y: (spread ? index > 2 : index > 0) ? 27 : 10 }
+}
+
 /** Miejsce na opis nad postacią i na klawisze pod workiem, w pikselach gry. */
 const TEXT = 61
 const FOOT = 17
@@ -290,8 +297,8 @@ export class RiteView {
   }
 
   /** Jak leży, wisi albo stoi worek numer `index`. */
-  private poseOf(index: number, count: number, { phase, elapsed }: RiteFrame, time: number): SackPose {
-    const rest = 10 + 17 * index
+  private poseOf(index: number, count: number, { phase, elapsed, players }: RiteFrame, time: number): SackPose {
+    const { side, y: rest } = restOf(index, players.length)
     const pose: SackPose = { x: index % 2 ? 3 : 0, y: rest, upright: 0, limp: 0, tilt: index % 2 ? 0.06 : -0.03, eyes: glow(PLAYER_LOOKS[index].hex), solid: 1 }
     const active = index === count - 1 && phase.name !== 'world'
     const lift = index === 0 ? 14 : 8
@@ -314,6 +321,8 @@ export class RiteView {
       return pose
     }
     if (!active) {
+      // Świeżo zajęty worek robi miejsce następnemu.
+      pose.x += side * (phase.name === 'sack' && index === count - 2 ? smooth(elapsed / RITE.lands) : 1)
       // Cały stos przysiada, gdy spadnie na niego następny worek.
       if (phase.name === 'sack' && elapsed > RITE.lands) pose.y -= Math.exp(-(elapsed - RITE.lands) / 110) * 3
       return pose
@@ -377,7 +386,8 @@ export class RiteView {
   }
 
   private drawShadow(out: PixelBuffer, { x, y, solid }: SackPose, index: number): void {
-    if (index > 0 && y < 60) return
+    // Worek na stosie nie rzuca cienia na ziemię.
+    if (index > 0 && y >= 22 && y < 60) return
     const { scale } = this.layout
     const [cx, cy] = this.spot(x, 0)
     const high = clamp01((y - 10) / 120)
@@ -478,7 +488,7 @@ export class RiteView {
 
   // ---------- Zdarzenia ----------
 
-  private drawEvents(out: PixelBuffer, { phase, elapsed }: RiteFrame, poses: readonly SackPose[], time: number): void {
+  private drawEvents(out: PixelBuffer, { phase, elapsed, players }: RiteFrame, poses: readonly SackPose[], time: number): void {
     const { scale } = this.layout
     const burst = (x: number, y: number, since: number, long: number, colors: readonly Color[], count: number, reach: number, fall: number, seed: number) => {
       const t = (elapsed - since) / long
@@ -486,11 +496,12 @@ export class RiteView {
     }
     const top = poses[poses.length - 1]
     const index = poses.length - 1
+    const floor = restOf(index, players.length).y - 10
     const { light, main, dark } = PLAYER_LOOKS[index]
     if (phase.name === 'sack') {
       if (index > 0) {
-        burst(-20, 17 * index, RITE.lands, 620, DUST, 16, 34, 8, 81)
-        burst(20, 17 * index, RITE.lands, 620, STRAW_BITS, 14, 38, 22, 82)
+        burst(-20, floor, RITE.lands, 620, DUST, 16, 34, 8, 81)
+        burst(20, floor, RITE.lands, 620, STRAW_BITS, 14, 38, 22, 82)
         return
       }
       burst(-24, 2, RITE.thuds, 760, DUST, 26, 46, 9, 79)
@@ -507,8 +518,8 @@ export class RiteView {
       if (elapsed < RITE.merges) this.halo(out, top.x, top.y, 34 * (elapsed / RITE.merges), light, 0.45)
       else if (flash < 1) this.halo(out, top.x, top.y, mix(18, 62, flash), light, (1 - flash) * 0.8)
       burst(top.x, top.y, RITE.merges, 650, [light, main, dark], 22, 46, 10, 84)
-      burst(0, 17 * index + 2, RITE.sinks + 190, 600, DUST, 18, 42, 6, 85)
-      burst(0, 17 * index + 6, RITE.sinks + 190, 600, STRAW_BITS, 9, 30, 20, 86)
+      burst(0, floor + 2, RITE.sinks + 190, 600, DUST, 18, 42, 6, 85)
+      burst(0, floor + 6, RITE.sinks + 190, 600, STRAW_BITS, 9, 30, 20, 86)
     } else if (phase.name === 'rouse') {
       poses.forEach(({ x, y }, i) => {
         const look = PLAYER_LOOKS[i]

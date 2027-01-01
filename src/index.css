@@ -1424,6 +1424,42 @@ button.slot:enabled:hover {
   animation-play-state: paused !important;
 }
 
+/* Zmiana gracza: nic z lochu nie prześwituje, a miejsce na każdą linijkę jest stałe. */
+.shade--handover {
+  background: #000;
+}
+
+.window--handover {
+  --w: 236;
+  --h: 128;
+  grid-template-columns: calc(var(--px) * 96) minmax(0, 1fr);
+}
+
+.handover__hero {
+  align-self: center;
+  justify-self: end;
+}
+
+.handover__text {
+  display: grid;
+  grid-template-rows: repeat(4, auto) calc(var(--px) * 30) auto;
+  align-content: center;
+  justify-items: start;
+  gap: calc(var(--px) * 4);
+  padding: 0 calc(var(--px) * 10) 0 calc(var(--px) * 8);
+}
+
+.handover__name {
+  margin: 0;
+  font-size: calc(var(--px) * 16);
+  line-height: 1;
+}
+
+.handover__note {
+  margin: 0;
+  color: #9badb7;
+}
+
 .shade--pause {
   background: rgb(0 0 0 / 0.7);
 }

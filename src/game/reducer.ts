@@ -99,6 +99,34 @@ const SCARE_KINDS: readonly ScareKind[] = ['wraith', 'hands', 'maw']
 /** Skąd może nadejść zjawa: z lewej, z prawej albo zza pleców. */
 const SCARE_SIDES = [-1, 1, 2] as const
 
+/** Nowy gracz na starcie; pierwszy patrzy na północ, a każdy następny w inną stronę. */
+const newPlayer = (hero: HeroKind, dir: Dir): Player => ({
+  hero,
+  cell: START,
+  dir,
+  heading: dir,
+  hp: PLAYER_MAX_HP,
+  items: [],
+  weapons: [],
+  points: 0,
+  fear: 0,
+  panic: 0,
+  candle: true,
+  downed: false,
+  crawl: 0,
+  cursed: false,
+  mauled: false,
+  beast: false,
+  wounds: 0,
+  kills: 0,
+  hangover: 0,
+})
+const FACINGS: readonly Dir[] = [0, 2, 1, 3]
+/** Tylu graczy zmieści się w jednej grze: po jednym na każdą postać. */
+export const MOST_PLAYERS = HEROES.length
+
+const lineUp = (count: number): Player[] => HEROES.slice(0, Math.max(1, count)).map((hero, index) => newPlayer(hero, FACINGS[index]))
+
 export function createGame(seed: number, world: World = DEFAULT_WORLD): GameState {
   const start: Tile = {
     ...START,
@@ -113,32 +141,12 @@ export function createGame(seed: number, world: World = DEFAULT_WORLD): GameStat
     chest: null,
     items: [],
   }
-  const player = (hero: HeroKind, dir: Dir): Player => ({
-    hero,
-    cell: START,
-    dir,
-    heading: dir,
-    hp: PLAYER_MAX_HP,
-    items: [],
-    weapons: [],
-    points: 0,
-    fear: 0,
-    panic: 0,
-    candle: true,
-    downed: false,
-    crawl: 0,
-    cursed: false,
-    mauled: false,
-    beast: false,
-    wounds: 0,
-    kills: 0,
-    hangover: 0,
-  })
   return {
     rng: seed | 0,
     world,
     tiles: { [cellKey(START)]: start },
-    players: [player('kmicic', 0), player('szamanka', 2)],
+    players: lineUp(2),
+    bot: BOT_INDEX,
     current: 0,
     movesLeft: MOVES_PER_TURN,
     prowling: false,
@@ -151,12 +159,15 @@ export function createGame(seed: number, world: World = DEFAULT_WORLD): GameStat
   }
 }
 
-/** Którym graczem jest człowiek, a którym bot. */
+/** W grze z botem: którym graczem jest człowiek, a którym bot. */
 export const HUMAN: PlayerIndex = 0
-export const BOT_INDEX: PlayerIndex = 1
+const BOT_INDEX: PlayerIndex = 1
 
 /** Czy gra teraz bot: człowiek może wtedy tylko patrzeć. */
-export const isBotTurn = ({ current, phase }: GameState): boolean => current === BOT_INDEX && !isIntro(phase)
+export const isBotTurn = ({ current, bot, phase }: GameState): boolean => current === bot && !isIntro(phase)
+
+/** Czy kilka osób gra na zmianę przy jednym komputerze. */
+export const isHotseat = ({ bot, players }: GameState): boolean => bot === null && players.length > 1
 
 /** Gra oczami człowieka, gdy tura jest cudza: stoi na swoim miejscu, rozgląda się i nic więcej nie może. */
 export const idleState = (state: GameState): GameState => ({ ...state, current: HUMAN, movesLeft: 0, phase: { name: 'explore' }, phaseId: -2, spent: [], notice: null })
@@ -231,21 +242,22 @@ const isSpared = (player: Player): boolean => isBleeding(player) && player.maule
 /** Czy w Łowcy budzi się bestia: ktoś ledwie żyje albo dość już przeciwników padło. */
 export const isHungry = (state: GameState): boolean => {
   const { hero, beast, kills, hangover } = currentPlayer(state)
-  return hero === 'lowca' && !beast && hangover === 0 && (kills >= BEAST_KILLS || isPrey(otherPlayer(state)))
+  return hero === 'lowca' && !beast && hangover === 0 && (kills >= BEAST_KILLS || othersOf(state).some(isPrey))
 }
 
-/** Pasy krwi, które widzi bestia: do rannego gracza i do każdego ujawnionego potwora, od najbliższego. */
+/** Pasy krwi, które widzi bestia: najpierw do rannych graczy, potem do ujawnionych potworów, od najbliższego. */
 export function preyOf(state: GameState): readonly Prey[] {
   const { beast, cell, dir } = currentPlayer(state)
   if (!beast) return []
-  const other: PlayerIndex = state.current === 0 ? 1 : 0
   const route = (to: Cell) => pouncePath(state.tiles, cell, to, dir)
+  const nearest = (a: Prey, b: Prey) => a.path.length - b.path.length
   const monsters = Object.values(state.tiles)
     .filter((tile) => tile.monster && !sameCell(tile, cell))
     .map((tile): Prey => ({ path: route(tile), victim: null }))
-    .toSorted((a, b) => a.path.length - b.path.length)
-  const player = state.players[other]
-  return isPrey(player) ? [{ path: route(player.cell), victim: other }, ...monsters] : monsters
+  const wounded = otherIndexes(state)
+    .filter((index) => isPrey(state.players[index]))
+    .map((victim): Prey => ({ path: route(state.players[victim].cell), victim }))
+  return [...wounded.toSorted(nearest), ...monsters.toSorted(nearest)]
 }
 
 /** Pasy krwi, które teraz widać, i ten, za którym bestia pobiegnie; −1 – jeszcze nie wybrała. */
@@ -298,11 +310,20 @@ export function dodgeTime(player: Player, attacker: Attacker): number {
   return REACTION.ms - (MONSTERS[attacker].hp - REACTION.hp) * REACTION.perHp
 }
 
-/** Gracz, który teraz nie ma tury. */
-export const otherPlayer = (state: GameState): Player => state.players[state.current === 0 ? 1 : 0]
+const indexesOf = (state: GameState): PlayerIndex[] => state.players.map((_, index) => index as PlayerIndex)
+
+/** Gracze, którzy teraz nie mają tury. */
+export const otherIndexes = (state: GameState): PlayerIndex[] => indexesOf(state).filter((index) => index !== state.current)
+const othersOf = (state: GameState): Player[] => otherIndexes(state).map((index) => state.players[index])
 
 /** Czy gracz trzyma płonącą świecę; leżącego jej światło nie sięga. */
 export const givesLight = ({ candle, downed, beast }: Player): boolean => candle && !downed && !beast
+
+/** Gracz z płonącą świecą, który stoi na tym samym polu; null, gdy nikogo takiego nie ma. */
+export const lenderOf = (state: GameState): PlayerIndex | null => {
+  const { cell } = currentPlayer(state)
+  return otherIndexes(state).find((index) => sameCell(state.players[index].cell, cell) && givesLight(state.players[index])) ?? null
+}
 
 /**
  * Ogień, od którego gracz zapali świecę: czerwony krąg na starcie, pochodnie w komnacie
@@ -313,8 +334,7 @@ export function fireNearby(state: GameState): 'circle' | 'torches' | 'player' | 
   const tile = currentTile(state)
   if (sameCell(cell, START)) return 'circle'
   if (tile.kind === 'chamber' && tile.lit) return 'torches'
-  const other = otherPlayer(state)
-  if (sameCell(cell, other.cell) && givesLight(other)) return 'player'
+  if (lenderOf(state) !== null) return 'player'
   return hero === 'szamanka' ? 'magic' : null
 }
 
@@ -503,9 +523,8 @@ const notify = (state: GameState, code: NoticeCode): GameState => ({
   notice: { code, id: (state.notice?.id ?? 0) + 1 },
 })
 
-function patchPlayer(state: GameState, patch: Partial<Player>, index = state.current): GameState {
-  const changed = { ...state.players[index], ...patch }
-  return { ...state, players: index === 0 ? [changed, state.players[1]] : [state.players[0], changed] }
+function patchPlayer(state: GameState, patch: Partial<Player>, index: number = state.current): GameState {
+  return { ...state, players: state.players.map((player, i) => (i === index ? { ...player, ...patch } : player)) }
 }
 
 function patchTile(state: GameState, patch: Partial<Tile>): GameState {
@@ -515,7 +534,7 @@ function patchTile(state: GameState, patch: Partial<Tile>): GameState {
 
 /** Worek już wisi: człowiek wybiera sam, a bot upatruje sobie jedną z wolnych postaci. */
 function beginChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKind[]): GameState {
-  if (chosen.length === HUMAN) return go(state, { name: 'heroes', choice, chosen, plan: null })
+  if (chosen.length !== state.bot) return go(state, { name: 'heroes', choice, chosen, plan: null })
   const plan = pick(state.rng, HEROES.filter((hero) => !chosen.includes(hero)))
   return go({ ...state, rng: plan.rng }, { name: 'heroes', choice, chosen, plan: plan.value })
 }
@@ -523,7 +542,7 @@ function beginChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKi
 /** Wybrana postać jest już w worku: spada następny albo, gdy wybrali wszyscy, przychodzi pora na ustawienia świata. */
 function endChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKind[]): GameState {
   const taken = [...chosen, choice]
-  const next = patchPlayer(state, { hero: choice }, chosen.length === HUMAN ? HUMAN : BOT_INDEX)
+  const next = patchPlayer(state, { hero: choice }, chosen.length)
   if (taken.length === state.players.length) return go(next, { name: 'world' })
   return go(next, { name: 'sack', choice: nextHero(choice, -1, taken), chosen: taken })
 }
@@ -641,8 +660,7 @@ function enterTile(state: GameState): GameState {
   const { monsters } = state.world
   const roll = chance(state.rng, MONSTER_CHANCE)
   // Zjawa potrafi powalić gracza na progu nowej komnaty. Potwór nie zostaje na polu z leżącym, więc tam czeka skarb.
-  const other = otherPlayer(state)
-  const guarded = other.downed && sameCell(other.cell, tile)
+  const guarded = othersOf(state).some((other) => other.downed && sameCell(other.cell, tile))
   if (!roll.value || guarded || monsters.length === 0) {
     const treasure = patchTile({ ...state, rng: roll.rng }, { visited: true, chest: 'closed' })
     return go(treasure, { name: 'event', event: 'chest', meeting: 'first' })
@@ -755,7 +773,7 @@ function drawSpell(state: GameState, stroke: readonly Point[]): GameState {
 }
 
 /** Kogo może dosięgnąć czar śmierci: każdego innego gracza, który stoi na nogach. */
-const victimsOf = (state: GameState): PlayerIndex[] => ([0, 1] as const).filter((index) => index !== state.current && !state.players[index].downed)
+export const victimsOf = (state: GameState): PlayerIndex[] => otherIndexes(state).filter((index) => !state.players[index].downed)
 
 /** Czar śmierci sam wybiera ofiarę: losowo, ale im bliżej ktoś jest, tym większą ma na to szansę. */
 function curseSomeone(state: GameState): GameState {
@@ -830,14 +848,14 @@ function callBeast(state: GameState): GameState {
   const { hero, beast, kills, hangover } = currentPlayer(state)
   if (hero !== 'lowca') return state
   if (beast) return state.phase.name === 'explore' ? openHunt(state) : state
-  if (!isHungry(state)) return notify(state, hangover > 0 ? 'hungover' : isSpared(otherPlayer(state)) ? 'spared' : 'notHungry')
+  if (!isHungry(state)) return notify(state, hangover > 0 ? 'hungover' : othersOf(state).some(isSpared) ? 'spared' : 'notHungry')
   // Zapach rannego budzi bestię sam z siebie, więc licznika wtedy nie zużywa.
-  return go(patchPlayer(state, { beast: true, kills: isPrey(otherPlayer(state)) ? kills : 0 }), { name: 'morph', into: 'beast', fighting: state.phase.name === 'playerRoll', loot: false })
+  return go(patchPlayer(state, { beast: true, kills: othersOf(state).some(isPrey) ? kills : 0 }), { name: 'morph', into: 'beast', fighting: state.phase.name === 'playerRoll', loot: false })
 }
 
 function openHunt(state: GameState): GameState {
   const options = preyOf(state)
-  if (options.length === 0) return notify(state, isSpared(otherPlayer(state)) ? 'spared' : 'noPrey')
+  if (options.length === 0) return notify(state, othersOf(state).some(isSpared) ? 'spared' : 'noPrey')
   return state.movesLeft === 0 ? notify(state, 'noMoves') : go(state, { name: 'hunt', options, choice: 0 })
 }
 
@@ -926,10 +944,11 @@ function stow(state: GameState, item: ItemKind, slot: number): GameState {
   return notify(stowed, fencing && item === 'sword' ? 'fencing' : 'pickedWeapon')
 }
 
-/** Po turze pierwszego gracza przychodzi drugi, a po nim potwory. Światło Szamanki gaśnie. */
+/** Gracze mają tury po kolei, a po ostatnim przychodzą potwory. Światło Szamanki gaśnie. */
 function endTurn(state: GameState): GameState {
   const dark = { ...patchPlayer(state, { hangover: Math.max(0, currentPlayer(state).hangover - 1) }), glow: null }
-  return state.current === 0 ? beginTurn(dark, 1) : prowl(dark)
+  const next = state.current + 1
+  return next < state.players.length ? beginTurn(dark, next as PlayerIndex) : prowl(dark)
 }
 
 /** Zaczyna się tura gracza. Kto w poprzedniej odzyskał siły na ziemi, teraz wstaje. */
@@ -937,8 +956,12 @@ function beginTurn(state: GameState, current: PlayerIndex): GameState {
   const next = { ...state, current, movesLeft: MOVES_PER_TURN, prowling: false }
   const { downed, crawl, hp } = next.players[current]
   const lying = downed && hp === 0
-  return go(patchPlayer(next, { downed: lying, crawl: lying ? crawl : 0 }), { name: downed && !lying ? 'rise' : 'turnIntro' })
+  return callTo(state, go(patchPlayer(next, { downed: lying, crawl: lying ? crawl : 0 }), { name: downed && !lying ? 'rise' : 'turnIntro' }))
 }
+
+/** Gdy przychodzi pora na inną osobę przy tym samym komputerze, gra najpierw czeka, aż ta usiądzie: potwór nie da jej na to czasu. */
+const callTo = (before: GameState, next: GameState): GameState =>
+  isHotseat(next) && next.current !== before.current ? go(next, { name: 'handover', then: next.phase }) : next
 
 /** Tura potworów: każdy wybiera drogę, wiedząc już, gdzie stanęły te przed nim. Idą wszystkie naraz, a statyczne zostają na miejscu. */
 function prowl(state: GameState): GameState {
@@ -981,13 +1004,13 @@ function moveMonster(tiles: GameState['tiles'], { monster, path }: Prowl): GameS
 
 /** Potwór atakuje stojącego gracza, na którego pole wszedł. Gdy nikt nie jest zaatakowany, tura potworów się kończy. */
 function ambush(state: GameState): GameState {
-  const caught = ([0, 1] as const).filter((index) => {
+  const caught = indexesOf(state).filter((index) => {
     const { cell, downed } = state.players[index]
     return !downed && tileAt(state.tiles, cell)!.monster
   })
   if (caught.length === 0) return beginTurn(state, 0)
   const victim = pick(state.rng, caught)
-  return go({ ...state, rng: victim.rng, current: victim.value }, { name: 'event', event: 'monster', meeting: 'ambush' })
+  return callTo(state, go({ ...state, rng: victim.rng, current: victim.value }, { name: 'event', event: 'monster', meeting: 'ambush' }))
 }
 
 /** Etap dobiegł końca sam z siebie (minął jego czas). */
@@ -1172,7 +1195,8 @@ export function reduce(state: GameState, action: Action): GameState {
 
   switch (phase.name) {
     case 'title':
-      return action.type === 'start' ? go(state, { name: 'plunge' }) : state
+      if (action.type !== 'start') return state
+      return go({ ...state, players: lineUp(action.players ?? 2), bot: action.players === undefined ? BOT_INDEX : null }, { name: 'plunge' })
 
     case 'heroes':
       if (phase.plan) return state
@@ -1181,8 +1205,11 @@ export function reduce(state: GameState, action: Action): GameState {
           return phase.chosen.includes(action.hero) ? state : { ...state, phase: { ...phase, choice: action.hero } }
         case 'pickHero':
           return go(state, { name: 'possess', choice: phase.choice, chosen: phase.chosen })
-        case 'cancel':
-          return go(state, { name: 'title' })
+        case 'cancel': {
+          // Kto wybiera jako następny, oddaje wybór poprzedniemu; pierwszy wraca na ekran tytułowy.
+          const last = phase.chosen.at(-1)
+          return last ? go(state, { name: 'heroes', choice: last, chosen: phase.chosen.slice(0, -1), plan: null }) : go(state, { name: 'title' })
+        }
         default:
           return state
       }
@@ -1193,12 +1220,17 @@ export function reduce(state: GameState, action: Action): GameState {
           return { ...state, world: action.world }
         case 'enterWorld':
           return go(state, { name: 'rouse' })
-        case 'cancel':
-          // Jeszcze raz od wyboru własnej postaci; bot też wybierze od nowa.
-          return go(state, { name: 'heroes', choice: state.players[HUMAN].hero, chosen: [], plan: null })
+        case 'cancel': {
+          // Jeszcze raz od wyboru ostatniego człowieka; bot też wybierze od nowa.
+          const chosen = state.players.slice(0, state.bot ?? state.players.length).map(({ hero }) => hero)
+          return go(state, { name: 'heroes', choice: chosen[chosen.length - 1], chosen: chosen.slice(0, -1), plan: null })
+        }
         default:
           return state
       }
+
+    case 'handover':
+      return action.type === 'ready' ? go(state, phase.then) : state
 
     case 'explore':
       switch (action.type) {

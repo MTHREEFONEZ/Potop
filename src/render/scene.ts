@@ -15,10 +15,11 @@ import {
   isCombat,
   isFencing,
   isGhost,
+  isHotseat,
   isIntro,
   isScare,
   isWeapon,
-  otherPlayer,
+  victimsOf,
   trailsOf,
   wieldedBy,
 } from '../game/reducer.ts'
@@ -55,7 +56,7 @@ import { drawBreach, DUST_MOTES } from './breach.ts'
 import { HAND_UNITS } from './closeup.ts'
 import { bladeTarget, BLOOD, drawBlade, drawClaws, DUST, foeStance, mirrorOf, SECOND_CUT, SPLINTERS, type BladePose } from './combat.ts'
 import { drawRewind, nailMove } from './exorcism.ts'
-import { drawBurst, drawEmber, drawGale, drawSparkle, drawWick } from './effects.ts'
+import { drawBurst, drawTag, drawEmber, drawGale, drawSparkle, drawWick } from './effects.ts'
 import { drawFlyingEye, EYE_UNIT } from './eye.ts'
 import { candleOf, drawFigure, FIGURE_UNIT } from './figures.ts'
 import { geometryOf, type Door, type Panel, type Prop } from './geometry.ts'
@@ -406,6 +407,10 @@ export class SceneRenderer {
       else mood.violet = 0.9 * fading(DURATION.curseStrike)
     }
     switch (phase.name) {
+      case 'handover':
+        // Ekran należy już do następnego gracza, ale ten dopiero siada.
+        mood.shown = 0
+        break
       case 'turnIntro':
         if (!phase.awake) mood.shown = smooth((elapsed - 350) / 900)
         break
@@ -502,11 +507,12 @@ export class SceneRenderer {
     const { mode, camera } = this
     const cast: Actor[] = []
     if (mode !== 'body') {
-      const player = otherPlayer(state)
-      const index = state.current === 0 ? 1 : 0
-      const body = bystanderPose(state, index, elapsed)
-      const flame = givesLight(player) && !(body && body.limp + body.brace > 0.6) ? 1 : 0
-      cast.push({ index, player, cell: player.cell, pose: camera.companion, active: false, act: null, body, flame })
+      for (const { index, pose } of camera.others) {
+        const player = state.players[index]
+        const body = bystanderPose(state, index, elapsed)
+        const flame = givesLight(player) && !(body && body.limp + body.brace > 0.6) ? 1 : 0
+        cast.push({ index, player, cell: player.cell, pose, active: false, act: null, body, flame })
+      }
     }
     if (mode !== 'eyes') {
       const player = currentPlayer(state)
@@ -746,9 +752,14 @@ export class SceneRenderer {
       if (geometry.portal && visible.awake) this.addRift(queue, geometry.portal, time)
       if (visible.magic > 0 && visible.reveal > 0.7) this.addWisps(queue, visible, time)
 
-      // Na ekranie tytułowym drugi gracz stałby za napisami.
-      if (phase.name !== 'title') for (const actor of this.cast) if (sameCell(actor.cell, tile)) this.addActor(add, visible, actor, sameCell(tile, spot), time)
-      if (mode === 'eyes' && !isIntro(phase) && sameCell(tile, { x: Math.round(this.drone.x), y: Math.round(this.drone.y) })) this.addDrone(add, visible, time)
+      // Na ekranie tytułowym pozostali gracze staliby za napisami.
+      if (phase.name !== 'title') for (const actor of this.cast) {
+        if (!sameCell(actor.cell, tile)) continue
+        this.addActor(add, visible, actor, sameCell(tile, spot), time)
+        if (isHotseat(state) && !actor.active && !isIntro(phase)) this.addTag(add, visible, actor, time)
+      }
+      // Przy jednym komputerze wszyscy patrzą na ten sam ekran, więc oko lata tylko w grze z botem.
+      if (mode === 'eyes' && state.bot !== null && !isIntro(phase) && sameCell(tile, { x: Math.round(this.drone.x), y: Math.round(this.drone.y) })) this.addDrone(add, visible, time)
     }
     const seen = own ?? state
     if (!isIntro(phase)) for (const dir of breachesOf(seen)) this.addBreach(seen, queue, tiles, dir, elapsed, time)
@@ -795,10 +806,16 @@ export class SceneRenderer {
     add(visible, x, y, 0, FIGURE_UNIT, ({ light }) => drawFigure(view, eye, { x, y, h: lift, facing: pose.yaw + (act?.twist ?? 0), unit: FIGURE_UNIT, turn, stretch }, figure, time, { light, solid, hurt, visible: this.seen }), { glow })
   }
 
+  /** Kolor gracza nad jego głową: przy jednym komputerze każdy musi od razu wiedzieć, kto jest kim. */
+  private addTag(add: Add, visible: VisibleTile, { index, pose, player, act }: Actor, time: number): void {
+    const height = (player.downed ? 40 : 108) * FIGURE_UNIT + (act?.lift ?? 0) + Math.sin(time * 2.4 + index) * 0.004
+    add(visible, pose.x, pose.y, height, FIGURE_UNIT, (o) => drawTag(this.view, o, PLAYER_LOOKS[index]), { glow: 1 })
+  }
+
   /** Latające oko, którym ktoś podgląda gracza w jego turze. */
   private addDrone(add: Add, visible: VisibleTile, time: number): void {
     const { view, eye, drone } = this
-    const look = PLAYER_LOOKS[otherIndex(this.owner)]
+    const look = PLAYER_LOOKS[this.owner === 0 ? 1 : 0]
     const { x, y, yaw, pitch } = drone
     const h = drone.h + Math.sin(time * 2.1) * 0.012
     add(visible, x, y, h, EYE_UNIT, ({ light }) => drawFlyingEye(view, eye, { x, y, h, facing: yaw, unit: EYE_UNIT }, look, pitch, time, { light, visible: this.seen }), { glow: 0.8, bias: 0.06 })
@@ -1468,12 +1485,14 @@ export class SceneRenderer {
     }
   }
 
-  /** Dokąd leci znak rzucony na gracza: ozdrowienie w samego rzucającego, a czar śmierci w stronę drugiego gracza, choćby za mur. */
+  /** Dokąd leci znak rzucony na gracza: ozdrowienie w samego rzucającego, a czar śmierci w stronę ofiary, choćby za mur. Gdy może trafić kilka osób, nikt jeszcze nie wie, kogo wybierze: leci przed siebie. */
   private targetOf(state: GameState, spell: SpellKind): { x: number; y: number } {
     const { width, height } = this.front
     if (spell === 'healing') return { x: width / 2, y: height * 1.02 }
-    const other = otherPlayer(state)
-    const spot = sameCell(other.cell, currentPlayer(state).cell) ? this.camera.companion : other.cell
+    const victims = victimsOf(state)
+    if (victims.length !== 1) return { x: width / 2, y: height * 0.42 }
+    const other = state.players[victims[0]]
+    const spot = sameCell(other.cell, currentPlayer(state).cell) ? (this.camera.others.find(({ index }) => index === victims[0])?.pose ?? other.cell) : other.cell
     const angle = turnBetween(this.camera.yaw, bearingTo(this.camera, spot))
     // Poza ekranem znak wylatuje tą krawędzią, za którą jest ofiara.
     return { x: width / 2 + Math.tan(Math.max(-1.25, Math.min(1.25, angle))) * height * FOCAL, y: height * 0.42 }
@@ -1609,7 +1628,7 @@ export class SceneRenderer {
     }
     const spot = this.candleSpot()
     if (phase.name === 'relight') {
-      // Ręka schodzi nad krąg, sięga w górę do pochodni albo do świecy drugiego gracza i wraca z ogniem.
+      // Ręka schodzi nad krąg, sięga w górę do pochodni albo do świecy innego gracza i wraca z ogniem.
       const reach = smooth(elapsed / RELIGHT.reach) * (1 - smooth((elapsed - RELIGHT.lit - 260) / 520))
       const fire = fireNearby(state)
       const torch = fire === 'torches' ? nearestTorch(state, currentTile(state), camera) : null
@@ -1891,8 +1910,6 @@ export class SceneRenderer {
 
 /** Tak ciemno jest w podglądzie cudzej tury: wzrok oka zawsze jest trochę przyzwyczajony do mroku. */
 const WATCH_NIGHT = 0.45
-
-const otherIndex = (index: number): PlayerIndex => (index === 0 ? 1 : 0)
 
 /** Ręka goni swój cel: płynnie albo dokładnie, gdy ruch ma już własne tempo. */
 function follow(pose: BladePose, target: BladePose & { quick: boolean }, dt: number): void {

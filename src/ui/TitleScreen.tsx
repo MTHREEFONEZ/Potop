@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CastleView, vistaMargin, vistaPixel } from '../render/castle.ts'
-import { pack, sheer } from '../render/palette.ts'
+import { pack, PLAYER_LOOKS, sheer } from '../render/palette.ts'
 import { hash2, PixelBuffer } from '../render/spray.ts'
 import { type Scale, turnOf, useKeyboard, walkOf } from './hooks.ts'
 import { MetalText } from './MetalText.tsx'
@@ -126,12 +126,21 @@ interface TitleProps {
   falling: boolean
   /** Nad ekranem leży okno opcji i to ono słucha klawiatury. */
   covered: boolean
-  onStart: () => void
+  /** `players` – ilu ludzi gra na zmianę przy tym komputerze; bez tej liczby gra się z botem. */
+  onStart: (players?: number) => void
   onOptions: () => void
   playSound: () => void
 }
 
-type Page = 'main' | 'credits' | 'exit' | 'closed'
+type Page = 'main' | 'local' | 'credits' | 'exit' | 'closed'
+
+interface Entry {
+  text: string
+  testId: string
+  act: () => void
+  /** Tylu graczy: przy napisie stoją ich kolory. */
+  players?: number
+}
 
 export function TitleScreen({ falling, covered, onStart, onOptions, playSound }: TitleProps) {
   const [page, setPage] = useState<Page>('main')
@@ -145,18 +154,23 @@ export function TitleScreen({ falling, covered, onStart, onOptions, playSound }:
     setPage(next)
     setFocused(index)
   }
-  const back = () => open('main', page === 'credits' ? 2 : 3)
+  const back = () => open('main', page === 'local' ? 1 : page === 'credits' ? 3 : 4)
   const exit = () => {
     window.close()
     // Zwykłej karty przeglądarka może nie pozwolić zamknąć skryptem.
     open('closed')
   }
-  const menus = {
+  const menus: Record<Page, Entry[]> = {
     main: [
-      { text: 'Graj', testId: 'graj', act: onStart },
+      { text: 'Graj', testId: 'graj', act: () => onStart() },
+      { text: 'Gra lokalna', testId: 'gra-lokalna', act: () => open('local', 1) },
       { text: 'Opcje', testId: 'opcje-tytul', act: onOptions },
       { text: 'Autorzy', testId: 'autorzy', act: () => open('credits') },
       { text: 'Wyjście', testId: 'wyjscie', act: () => open('exit') },
+    ],
+    local: [
+      ...PLAYER_LOOKS.map((_, i) => ({ text: i === 0 ? '1 gracz' : `${i + 1} graczy`, testId: `graczy-${i + 1}`, act: () => onStart(i + 1), players: i + 1 })),
+      { text: 'Wróć', testId: 'wroc-lokalna', act: back },
     ],
     credits: [{ text: 'Wróć', testId: 'wroc-autorzy', act: back }],
     exit: [
@@ -185,6 +199,7 @@ export function TitleScreen({ falling, covered, onStart, onOptions, playSound }:
     if (event.repeat) return
     if (step) select((focused + step + entries.length) % entries.length)
     else if (confirm) activate(focused)
+    else if (page === 'local' && /^[1-4]$/.test(event.key)) activate(Number(event.key) - 1)
     else if (event.key === 'Escape' && page !== 'main') {
       playSound()
       back()
@@ -206,11 +221,12 @@ export function TitleScreen({ falling, covered, onStart, onOptions, playSound }:
       {!falling && !covered && (
         <nav className="title__menu" aria-label="Menu główne">
           <div className="title__info" aria-live="polite">
+            {page === 'local' && 'Ilu graczy? Gracie na zmianę.'}
             {page === 'credits' && <>Autor gry<strong>MTHREEFONEZ</strong></>}
             {page === 'exit' && 'Zakończyć grę?'}
             {page === 'closed' && 'Możesz teraz zamknąć kartę.'}
           </div>
-          {entries.map(({ text, testId }, index) => (
+          {entries.map(({ text, testId, players = 0 }, index) => (
             <button
               key={testId}
               ref={focused === index ? active : null}
@@ -227,6 +243,13 @@ export function TitleScreen({ falling, covered, onStart, onOptions, playSound }:
             >
               {focused === index && <Arrowhead />}
               <MetalText text={text} />
+              {players > 0 && (
+                <span className="title__colors" aria-hidden="true">
+                  {PLAYER_LOOKS.slice(0, players).map(({ name, hex }) => (
+                    <i key={name} style={{ background: hex }} />
+                  ))}
+                </span>
+              )}
             </button>
           ))}
         </nav>

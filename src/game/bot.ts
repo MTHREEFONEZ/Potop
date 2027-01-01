@@ -1,6 +1,6 @@
 import { BOT, FEAR_MAX, INVENTORY_SLOTS, MONSTERS, PLAYER_MAX_HP, WEAPON_BONUS, WEAPON_SLOTS } from './config.ts'
 import { cellKey, DIRS, isBreach, neighbour, passageAt, pathToHealing, sameCell, tileAt, turnDir } from './dungeon.ts'
-import { belongingsOf, chantSpells, currentPlayer, currentTile, interactionOf, isGhost, isHungry, isSpell, isWeapon, nailOf, otherPlayer, preyOf, readySpells } from './reducer.ts'
+import { belongingsOf, chantSpells, currentPlayer, currentTile, interactionOf, isGhost, isHungry, isSpell, isWeapon, nailOf, preyOf, readySpells, victimsOf } from './reducer.ts'
 import { random } from './rng.ts'
 import { SIGIL_LINES, type Point } from './spells.ts'
 import type { Action, Cell, Dir, GameState, ItemKind, Phase, Player, SpellKind, Tile, WeaponKind } from './types.ts'
@@ -107,7 +107,7 @@ function choreOf(state: GameState): Action | null {
   if (healing !== undefined && !tile.healing && isWounded(player)) return { type: 'useItem', slot: healing }
   // Czar śmierci zostawia na koniec tury i nie zawsze się na niego decyduje.
   const death = spells.find((slot) => player.items[slot] === 'death')
-  if (death !== undefined && state.movesLeft === 1 && !otherPlayer(state).downed && luck(state, 3) < BOT.spite) return { type: 'useItem', slot: death }
+  if (death !== undefined && state.movesLeft === 1 && victimsOf(state).length > 0 && luck(state, 3) < BOT.spite) return { type: 'useItem', slot: death }
   return null
 }
 

@@ -1,7 +1,7 @@
 import { DURATION, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
 import { cellKey, sameCell, tileAt } from '../game/dungeon.ts'
 import type { Errand } from '../game/bot.ts'
-import { HUMAN, bodyOf, breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, flightTime, isBotTurn, isCombat, isGhost, isIntro, isScare, walkTime } from '../game/reducer.ts'
+import { bodyOf, breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, flightTime, isBotTurn, isCombat, isGhost, isIntro, isScare, lenderOf, otherIndexes, walkTime } from '../game/reducer.ts'
 import type { BodyKind, Cell, Dir, GameState, HeroKind, Phase, PhaseName, Player, PlayerIndex, Tile } from '../game/types.ts'
 import { aimAt, bearingOf, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
 import { clearance, geometryOf, type Torch } from './geometry.ts'
@@ -59,15 +59,17 @@ const EMERGE = 0.85
 const DUCK = { eye: 0.06, look: 0.1, roll: 0.035 } as const
 /** Bliżej siebie gracze nie stają: ten, który nie ma tury, odsuwa się na bok. */
 const PERSONAL_SPACE = 0.24
-/** Bliżej podejść się nie da: drugi gracz przepuszcza tego, kto gra. */
+/** Ci, którzy czekają, mogą stać trochę ciaśniej obok siebie. */
+const QUEUE_SPACE = 0.19
+/** Bliżej podejść się nie da: kto czeka, przepuszcza tego, kto gra. */
 const SQUEEZE = 0.15
-/** Skąd drugi gracz rusza na początku gry. */
-const WAITING: Cell = { x: -0.24, y: -0.22 }
+/** Skąd ruszają na początku gry następni gracze; pierwszy stoi na środku. */
+const WAITING: readonly Cell[] = [{ x: 0, y: 0.34 }, { x: -0.24, y: -0.22 }, { x: 0.24, y: -0.22 }, { x: -0.32, y: 0.32 }]
 
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
 /** Etapy, w których głowa nie szuka celu, tylko zostaje tam, gdzie była. */
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'morph', 'loot'])
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'handover', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'morph', 'loot'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
 const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead'])
 
@@ -179,7 +181,7 @@ export interface Pose extends Cell {
 
 /**
  * Oczy aktywnego gracza. Po płytce gracz chodzi, gdzie chce, i swobodnie się rozgląda.
- * Przez próg, w walce i przy pracy rąk prowadzi go gra. Kamera pamięta też, gdzie stoi drugi gracz.
+ * Przez próg, w walce i przy pracy rąk prowadzi go gra. Kamera pamięta też, gdzie stoją pozostali gracze.
  */
 export class Camera {
   x = 0
@@ -221,8 +223,10 @@ export class Camera {
   keySpeed = 1
   /** Kąt, pod którym gracz widzi środek płytki; tam stoi potwór. */
   front = 0
-  /** Drugi gracz. */
-  companion: Pose = { cell: '', x: 0, y: 0, yaw: 0, nod: 0 }
+  /** Gracze, którzy nie mają tury. */
+  others: readonly { index: PlayerIndex; pose: Pose }[] = []
+  /** Ten z nich, z którym ma teraz do czynienia grający: ofiara bestii, użyczający ognia albo ktoś z tej samej płytki. */
+  companion: Pose = NOBODY
   /** Gracz, który ma turę: gdzie naprawdę stoi, bez kołysania głowy. */
   self: Pose = { cell: '', x: 0, y: 0, yaw: 0, nod: 0 }
 
@@ -696,9 +700,9 @@ export class Camera {
     const { cell, heading } = state.players[index]
     const known = this.poses[index]
     if (known?.cell === cellKey(cell)) return known
-    const waits = !known && index === 1 && sameCell(cell, { x: 0, y: 0 })
-    const spot = waits ? WAITING : standingPlace(cell, heading)
-    const yaw = waits ? bearingTo(WAITING, standingPlace(cell, state.players[0].heading)) : heading * QUARTER
+    const waits = !known && index > 0 && sameCell(cell, { x: 0, y: 0 })
+    const spot = waits ? WAITING[index] : standingPlace(cell, heading)
+    const yaw = waits ? bearingTo(spot, standingPlace(cell, state.players[0].heading)) : heading * QUARTER
     return (this.poses[index] = { cell: cellKey(cell), ...spot, yaw, nod: 0 })
   }
 
@@ -826,7 +830,7 @@ export class Camera {
       const { x, y } = this.companion
       const away = distance(pose, this.companion) || 1
       // Przed oczami człowieka zostaje trochę dalej, żeby było widać całą paszczę.
-      const near = state.current === HUMAN ? 0.23 : 0.36
+      const near = isBotTurn(state) ? 0.36 : 0.23
       return away < near + 0.01 ? null : { x: x + ((pose.x - x) / away) * near, y: y + ((pose.y - y) / away) * near }
     }
     if (isDuel(phase) || BUSY.has(phase.name)) return postOf(tiles, tile, pose, heading)
@@ -837,16 +841,25 @@ export class Camera {
     return torch && { x: torch.x + torch.nx * 0.28, y: torch.y + torch.ny * 0.28 }
   }
 
-  /** Drugi gracz ustępuje miejsca temu, kto właśnie gra, i schodzi z drogi potworowi. */
+  /** Kto czeka, ustępuje miejsca temu, kto właśnie gra, schodzi z drogi potworowi i nie wchodzi na innych czekających. */
   private makeRoom(state: GameState, tile: Tile, me: Cell, dt: number): void {
-    const index = state.current === 0 ? 1 : 0
-    const other = this.poseOf(state, index)
-    this.companion = other
-    if (other.cell !== cellKey(tile) || state.players[index].downed) return
-    const crowd: Cell[] = tile.monster ? [me, tile] : [me]
-    for (const near of crowd) {
+    this.others = otherIndexes(state).map((index) => ({ index, pose: this.poseOf(state, index) }))
+    const partner = partnerOf(state)
+    const close = this.others.find(({ index, pose }) => (partner === null ? pose.cell === cellKey(tile) : index === partner)) ?? this.others[0]
+    this.companion = close?.pose ?? NOBODY
+    const waiting: Cell[] = []
+    for (const { index, pose } of this.others) {
+      if (pose.cell !== cellKey(tile) || state.players[index].downed) continue
+      this.stepAside(state, tile, me, pose, waiting, dt)
+      waiting.push(pose)
+    }
+  }
+
+  private stepAside(state: GameState, tile: Tile, me: Cell, other: Pose, waiting: readonly Cell[], dt: number): void {
+    const crowd = [...waiting.map((spot) => ({ spot, space: QUEUE_SPACE })), { spot: me, space: PERSONAL_SPACE }, ...(tile.monster ? [{ spot: tile, space: PERSONAL_SPACE }] : [])]
+    for (const { spot: near, space } of crowd) {
       const away = distance(near, other)
-      if (away >= PERSONAL_SPACE) continue
+      if (away >= space) continue
       // Najpierw w bok, żeby nie iść przed graczem przez całą płytkę.
       const [dx, dy] = away > 0.01 ? [(other.x - near.x) / away, (other.y - near.y) / away] : [0, 0]
       const fx = Math.sin(this.yaw)
@@ -854,7 +867,7 @@ export class Camera {
       const side = dx * -fy + dy * fx < 0 ? -1.2 : 1.2
       const sx = dx - fy * side
       const sy = dy + fx * side
-      const step = Math.min(PERSONAL_SPACE - away, dt * 1.4) / (Math.hypot(sx, sy) || 1)
+      const step = Math.min(space - away, dt * 1.4) / (Math.hypot(sx, sy) || 1)
       Object.assign(other, settle(state.tiles, tile, { x: other.x + sx * step, y: other.y + sy * step }))
     }
     // Zapędzony w róg przeciska się obok i staje za plecami, więc nigdy nie zagrodzi przejścia.
@@ -908,6 +921,16 @@ export class Camera {
         return 'by' in phase && isScare(phase.by) ? this.goal : this.front
     }
   }
+}
+
+const NOBODY: Pose = { cell: '', x: 0, y: 0, yaw: 0, nod: 0 }
+
+/** Kogo dotyczy ten etap oprócz grającego; null, gdy nikogo. */
+function partnerOf(state: GameState): PlayerIndex | null {
+  const { phase } = state
+  if (phase.name === 'hunt') return phase.options[phase.choice].victim
+  if (phase.name === 'maul' || phase.name === 'loot' || phase.name === 'pounce' || phase.name === 'curseStrike') return phase.victim
+  return phase.name === 'relight' ? lenderOf(state) : null
 }
 
 /** Pochodnia, od której gracz zapali świecę. */
