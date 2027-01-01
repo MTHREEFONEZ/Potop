@@ -1,4 +1,4 @@
-import { CHAMBER_CHANCE, GLOW_REACH, WONDER_CHANCE } from './config.ts'
+import { GLOW_REACH, PORTAL_CHANCE, SPRINGS, TILE_LIMITS } from './config.ts'
 import { pickWeighted, type Roll } from './rng.ts'
 import type { Card, Cell, Dir, Exits, Placement, Tile, TileForm, Tiles, TileSpec } from './types.ts'
 
@@ -40,26 +40,44 @@ const FORMS: Record<TileForm, FormRules> = {
   cross: { exits: [true, true, true, true], blind: null, weight: 2 },
 }
 
-/** Wszystkie płytki, jakie mogą wypaść, i to, jak często. */
-const DECK: readonly { spec: TileSpec; weight: number }[] = (Object.keys(FORMS) as TileForm[]).flatMap((form) => {
+/** Tyle płytek gracze mogą odkryć; startowa leży od początku i się nie liczy. */
+export const MAP_SIZE = TILE_LIMITS.corridor + TILE_LIMITS.chamber
+export const discovered = (tiles: Tiles): number => Object.keys(tiles).length - 1
+
+/** Czy cały loch jest już odkryty. Widok pyta o to w każdej klatce, więc wynik się pamięta. */
+const complete = new WeakMap<Tiles, boolean>()
+function isComplete(tiles: Tiles): boolean {
+  let known = complete.get(tiles)
+  if (known === undefined) complete.set(tiles, (known = discovered(tiles) >= MAP_SIZE))
+  return known
+}
+
+/** Trzy stosy płytek. Komnata ze źródłem jest spokojna, a w zwykłej zawsze coś czeka. */
+type Pile = 'corridor' | 'spring' | 'chamber'
+
+/** Ile płytek zostało na każdym stosie. */
+function pilesOf(tiles: Tiles): Record<Pile, number> {
+  const left = { corridor: TILE_LIMITS.corridor - SPRINGS, spring: SPRINGS, chamber: TILE_LIMITS.chamber }
+  for (const tile of Object.values(tiles)) if (tile.x !== 0 || tile.y !== 0) left[tile.healing ? 'spring' : tile.kind]--
+  return left
+}
+
+/** Wszystkie płytki, jakie mogą wypaść: z którego stosu i jak często na tle innych z tego samego stosu. */
+const DECK: readonly { spec: TileSpec; pile: Pile; weight: number }[] = (Object.keys(FORMS) as TileForm[]).flatMap((form) => {
   const { weight, blind } = FORMS[form]
-  const portal = blind === null ? 0 : WONDER_CHANCE.portal
-  const chamber = (wonder: TileSpec['wonder'], share: number) => ({
-    spec: { kind: 'chamber', form, wonder } as const,
-    weight: weight * CHAMBER_CHANCE * share,
-  })
+  const portal = blind === null ? 0 : PORTAL_CHANCE
   return [
-    { spec: { kind: 'corridor', form, wonder: null }, weight: weight * (1 - CHAMBER_CHANCE) },
-    chamber('spring', WONDER_CHANCE.spring),
-    chamber('portal', portal),
-    chamber(null, 1 - WONDER_CHANCE.spring - portal),
+    { spec: { kind: 'corridor', form, wonder: null }, pile: 'corridor', weight },
+    { spec: { kind: 'chamber', form, wonder: 'spring' }, pile: 'spring', weight },
+    { spec: { kind: 'chamber', form, wonder: 'portal' }, pile: 'chamber', weight: weight * portal },
+    { spec: { kind: 'chamber', form, wonder: null }, pile: 'chamber', weight: weight * (1 - portal) },
   ]
 })
 
 /**
  * Co widać w danym kierunku:
  * wall – ściana, dark – nieodkryta ciemność, open – przejście, rubble – wyjście
- * zawalone, bo sąsiednia płytka nie ma z tej strony otworu.
+ * zawalone, bo sąsiednia płytka nie ma z tej strony otworu albo cały loch jest już odkryty.
  */
 export type Passage = 'wall' | 'dark' | 'open' | 'rubble'
 
@@ -67,7 +85,7 @@ export function passageAt(tiles: Tiles, cell: Cell, dir: Dir): Passage {
   const tile = tileAt(tiles, cell)
   if (!tile?.exits[dir]) return 'wall'
   const next = tileAt(tiles, neighbour(cell, dir))
-  if (!next) return 'dark'
+  if (!next) return isComplete(tiles) ? 'rubble' : 'dark'
   return next.exits[turnDir(dir, 2)] ? 'open' : 'rubble'
 }
 
@@ -134,10 +152,14 @@ export function placementsOf(spec: TileSpec, tiles: Tiles, target: Cell, heading
   return out
 }
 
-/** Losuje `count` różnych płytek, które da się położyć na polu `target`, razem ze wszystkimi ustawieniami. */
+/**
+ * Losuje `count` różnych płytek, które da się położyć na polu `target`, razem ze wszystkimi ustawieniami.
+ * Im więcej płytek zostało na stosie, tym częściej coś z niego wypada. Skrzyżowanie pasuje zawsze, więc losowi nigdy nie zabraknie płytki.
+ */
 export function drawTiles(tiles: Tiles, target: Cell, heading: Dir, count: number, rng: number): Roll<Card[]> {
-  let deck = DECK.map(({ spec, weight }) => ({ spec, weight, options: placementsOf(spec, tiles, target, heading) })).filter(
-    ({ options }) => options.length > 0,
+  const piles = pilesOf(tiles)
+  let deck = DECK.map(({ spec, pile, weight }) => ({ spec, weight: weight * piles[pile], options: placementsOf(spec, tiles, target, heading) })).filter(
+    ({ weight, options }) => weight > 0 && options.length > 0,
   )
   const cards: Card[] = []
   while (cards.length < count && deck.length > 0) {

@@ -17,7 +17,7 @@ const voiceOf = (who: Attacker): SoundName => (isScare(who) ? 'dread' : VOICES[w
 
 /** Odmowy: gracz chciał czegoś, czego teraz zrobić nie może. */
 const REFUSALS: ReadonlySet<NoticeCode> = new Set<NoticeCode>([
-  'rubble', 'noMoves', 'inventoryFull', 'needKey', 'keyNeedsChest', 'spellNeedsFoe', 'noVictim', 'alreadyHealing', 'noGrip', 'portalAsleep',
+  'rubble', 'mapEnd', 'noMoves', 'inventoryFull', 'needKey', 'keyNeedsChest', 'spellNeedsFoe', 'noVictim', 'alreadyHealing', 'noGrip', 'portalAsleep',
   'glowSpent', 'crawlSpent', 'crawlBlocked', 'crawlUnder', 'crawlStay', 'notHungry', 'hungover', 'noPrey', 'spared',
 ])
 

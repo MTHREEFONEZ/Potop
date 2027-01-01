@@ -41,6 +41,8 @@ export type ItemKind = 'key' | SpellKind | WeaponKind
 
 /** Szczur, szkielet klucznik, szkielet z mieczem, topornik, młody bies, licho i wąpierz. */
 export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman' | 'bies' | 'licho' | 'wapierz'
+/** Co czeka w nowej komnacie. */
+export type Encounter = MonsterKind | 'chest'
 /** Zjawy totalnego lęku: blada twarz, las rąk i wielka paszcza. */
 export type ScareKind = 'wraith' | 'hands' | 'maw'
 export type Attacker = MonsterKind | ScareKind
@@ -263,6 +265,7 @@ export type PhaseName = Phase['name']
 /** Krótkie podpowiedzi, które nie zmieniają stanu gry (np. „nie masz już ruchów"). */
 export type NoticeCode =
   | 'rubble'
+  | 'mapEnd'
   | 'noMoves'
   | 'confirmEnd'
   | 'inventoryFull'
@@ -308,6 +311,8 @@ export interface GameState {
   movesLeft: number
   /** Trwa tura potworów; po każdej walce sprawdzamy, czy ktoś jeszcze nie został zaatakowany. */
   prowling: boolean
+  /** Ile skrzyń i których potworów gracze już odkryli. */
+  met: Readonly<Partial<Record<Encounter, number>>>
   /** Pole, na którym Szamanka wzbudziła światło w tej turze. Świeci ono i osiem pól wokół. */
   glow: Cell | null
   /** Miejsca w plecaku ze zwojami, których Czarna dama użyła już w tej walce. */

@@ -172,7 +172,10 @@ function nextStep(state: GameState): Dir | null {
     const here = sameCell(cell, player.cell)
     // Na własnej płytce wszystko, co się dało, już zrobił: zostaje tylko wejście w mrok.
     if (here && dark.length === 0) continue
-    const score = here ? worthOf(player, { ...tileAt(tiles, cell)!, chest: null, items: [], healing: false, lit: false }, true) : worthOf(player, tileAt(tiles, cell)!, dark.length > 0) - cost
+    const worth = here ? worthOf(player, { ...tileAt(tiles, cell)!, chest: null, items: [], healing: false, lit: false }, true) : worthOf(player, tileAt(tiles, cell)!, dark.length > 0)
+    // Gdy cały loch jest odkryty, nie chodzi bez celu.
+    if (worth === 0) continue
+    const score = worth - cost
     if (best && best.score >= score) continue
     best = { score, dir: first ?? (dark.includes(player.dir) ? player.dir : dark[Math.floor(luck(state, 4) * dark.length)]) }
   }

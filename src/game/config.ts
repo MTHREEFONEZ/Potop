@@ -7,8 +7,15 @@ export const INVENTORY_SLOTS = 4
 /** Osobne miejsca na broń. Premie z obu się sumują. */
 export const WEAPON_SLOTS = 2
 
-/** Szansa, że wylosowana płytka będzie komnatą (reszta to korytarze). */
-export const CHAMBER_CHANCE = 0.45
+/**
+ * Ile płytek ma cały loch, nie licząc startowej. Gdy się skończą, wszystkie nieodkryte wyjścia są zawalone.
+ * W każdej ze zwykłych komnat (`chamber`) coś czeka, więc ma ich być tyle, ile razem skrzyń (`CHESTS`) i potworów (`count`).
+ */
+export const TILE_LIMITS = { corridor: 64, chamber: 64 } as const
+/** Tyle z miejsc na korytarze zajmują spokojne komnaty ze źródłem uzdrowienia. */
+export const SPRINGS = 8
+/** Skrzynie skarbów w całym lochu: tyle samo co kluczników, bo jeden klucz otwiera jedną. */
+export const CHESTS = 12
 /** Szansa, że odkryta płytka ma już zapalone pochodnie, i czy zawsze palą się przy źródle uzdrowienia. */
 export const LIGHTS: Record<Lighting, Record<TileKind, number> & { spring: boolean }> = {
   dark: { corridor: 0, chamber: 0, spring: false },
@@ -18,14 +25,9 @@ export const LIGHTS: Record<Lighting, Record<TileKind, number> & { spring: boole
 }
 /** Szansa, że w ciemnej komnacie hula wiatr, który zdmuchuje świecę. */
 export const WIND_CHANCE = 0.25
-/** Wydarzenie w komnacie: szansa na potwora (reszta to skrzynia skarbów). */
-export const MONSTER_CHANCE = 0.6
 
-/**
- * Szansa, że wylosowana komnata jest niezwykła: ma źródło uzdrowienia (spokojna,
- * zawsze jasna) albo teleport w ścianie.
- */
-export const WONDER_CHANCE = { spring: 0.12, portal: 0.25 } as const
+/** Szansa, że zwykła komnata, o ile ma ślepą ścianę, ma w niej teleport. */
+export const PORTAL_CHANCE = 0.25
 
 /** Kostka gracza: zadaje tyle obrażeń, ile wypadnie, plus premia z broni. */
 export const PLAYER_DIE = [1, 2, 3, 4, 5, 6] as const
@@ -65,18 +67,18 @@ interface MonsterRules extends Fighter {
   die: readonly [number, number, number, number, number, number]
   /** Co wypada z potwora po walce. */
   drop: ItemKind
-  /** Jak często się trafia: im większa liczba w porównaniu z resztą, tym częściej. */
-  weight: number
+  /** Ilu jest w całym lochu. */
+  count: number
 }
 
 export const MONSTERS: Record<MonsterKind, MonsterRules> = {
-  rat: { hp: 6, die: [0, 0, 1, 1, 2, 2], attacks: [1, 5], chords: [1, 0, 0], drop: 'daggers', weight: 7 },
-  keeper: { hp: 8, die: [0, 1, 1, 1, 2, 2], attacks: [3, 5], chords: [65, 35, 0], drop: 'key', weight: 7 },
-  swordsman: { hp: 9, die: [0, 0, 1, 1, 2, 3], attacks: [2, 5], chords: [45, 45, 10], drop: 'sword', weight: 3 },
-  axeman: { hp: 10, die: [0, 0, 0, 2, 2, 3], attacks: [2, 4], chords: [30, 45, 25], drop: 'axe', weight: 3 },
-  bies: { hp: 8, die: [0, 0, 1, 1, 2, 2], attacks: [2, 4], chords: [55, 40, 5], drop: 'pain', weight: 6 },
-  licho: { hp: 7, die: [0, 0, 1, 1, 2, 3], attacks: [3, 6], chords: [65, 30, 5], drop: 'death', weight: 4 },
-  wapierz: { hp: 9, die: [0, 1, 1, 1, 2, 3], attacks: [3, 5], chords: [45, 40, 15], drop: 'healing', weight: 4 },
+  rat: { hp: 6, die: [0, 0, 1, 1, 2, 2], attacks: [1, 5], chords: [1, 0, 0], drop: 'daggers', count: 8 },
+  keeper: { hp: 8, die: [0, 1, 1, 1, 2, 2], attacks: [3, 5], chords: [65, 35, 0], drop: 'key', count: 12 },
+  swordsman: { hp: 9, die: [0, 0, 1, 1, 2, 3], attacks: [2, 5], chords: [45, 45, 10], drop: 'sword', count: 6 },
+  axeman: { hp: 10, die: [0, 0, 0, 2, 2, 3], attacks: [2, 4], chords: [30, 45, 25], drop: 'axe', count: 6 },
+  bies: { hp: 8, die: [0, 0, 1, 1, 2, 2], attacks: [2, 4], chords: [55, 40, 5], drop: 'pain', count: 6 },
+  licho: { hp: 7, die: [0, 0, 1, 1, 2, 3], attacks: [3, 6], chords: [65, 30, 5], drop: 'death', count: 6 },
+  wapierz: { hp: 9, die: [0, 1, 1, 1, 2, 3], attacks: [3, 5], chords: [45, 40, 15], drop: 'healing', count: 8 },
 }
 
 /** Ustawienia świata, od których zaczyna się wybór przed grą. */

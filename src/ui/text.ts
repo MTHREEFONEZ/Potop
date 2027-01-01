@@ -252,6 +252,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
 
 export const NOTICES: Record<NoticeCode, string> = {
   rubble: 'Przejście jest zawalone.',
+  mapEnd: 'Dalej nie ma już nic. Cały loch jest odkryty.',
   noMoves: 'Nie masz już ruchów. Oddaj turę klawiszem T.',
   confirmEnd: 'Masz jeszcze ruchy! Naciśnij T drugi raz, żeby oddać turę.',
   inventoryFull: 'Plecak jest pełny.',

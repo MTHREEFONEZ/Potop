@@ -15,7 +15,6 @@ import {
   HANDS,
   INVENTORY_SLOTS,
   LIGHTS,
-  MONSTER_CHANCE,
   MONSTERS,
   MOVES_PER_TURN,
   PANIC_MAX,
@@ -57,6 +56,7 @@ import {
   tileAt,
   turnDir,
 } from './dungeon.ts'
+import { encountersLeft } from './encounters.ts'
 import { chance, pick, pickWeighted, randomInt } from './rng.ts'
 import { judge, type Point } from './spells.ts'
 import type {
@@ -142,6 +142,7 @@ export function createGame(seed: number, world: World = DEFAULT_WORLD): GameStat
     current: 0,
     movesLeft: MOVES_PER_TURN,
     prowling: false,
+    met: {},
     glow: null,
     spent: [],
     nailed: false,
@@ -530,7 +531,7 @@ function endChoice(state: GameState, choice: HeroKind, chosen: readonly HeroKind
 
 /** Gracz patrzy już gdzie indziej, więc to, co dotyczyło poprzedniego przejścia, znika. */
 function turnTo(state: GameState, dir: Dir): GameState {
-  const stale = state.notice && ['rubble', 'noMoves', 'portalAsleep', 'confirmEnd'].includes(state.notice.code)
+  const stale = state.notice && ['rubble', 'mapEnd', 'noMoves', 'portalAsleep', 'confirmEnd'].includes(state.notice.code)
   return { ...patchPlayer(state, { dir }), notice: stale ? null : state.notice }
 }
 
@@ -542,7 +543,7 @@ function crossThreshold(before: GameState, dir: Dir): GameState {
   const passage = passageAt(state.tiles, cell, dir)
   const breach = breachesOf(state).includes(dir)
   if (passage === 'wall' && !breach) return before
-  if (passage === 'rubble' && !breach) return notify(state, 'rubble')
+  if (passage === 'rubble' && !breach) return notify(state, tileAt(state.tiles, neighbour(cell, dir)) ? 'rubble' : 'mapEnd')
   if (state.movesLeft === 0) return notify(state, 'noMoves')
 
   const target = neighbour(cell, dir)
@@ -638,18 +639,17 @@ function enterTile(state: GameState): GameState {
   if (tile.windy && currentPlayer(state).candle && !currentPlayer(state).beast) return go(state, { name: 'gust' })
   if (tile.monster) return go(state, { name: 'event', event: 'monster', meeting: 'again' })
   if (tile.visited) return go(state, { name: 'explore' })
-  const { monsters } = state.world
-  const roll = chance(state.rng, MONSTER_CHANCE)
   // Zjawa potrafi powalić gracza na progu nowej komnaty. Potwór nie zostaje na polu z leżącym, więc tam czeka skarb.
   const other = otherPlayer(state)
   const guarded = other.downed && sameCell(other.cell, tile)
-  if (!roll.value || guarded || monsters.length === 0) {
-    const treasure = patchTile({ ...state, rng: roll.rng }, { visited: true, chest: 'closed' })
-    return go(treasure, { name: 'event', event: 'chest', meeting: 'first' })
-  }
-  const drawn = pickWeighted(roll.rng, monsters, (kind) => MONSTERS[kind].weight)
-  const monster = { kind: drawn.value, hp: MONSTERS[drawn.value].hp }
-  return go(patchTile({ ...state, rng: drawn.rng }, { visited: true, monster }), { name: 'event', event: 'monster', meeting: 'first' })
+  const waiting = encountersLeft(state).filter(({ what }) => !guarded || what === 'chest')
+  // Skrzyń już nie ma: komnata odsłoni, co kryje, dopiero przy następnym wejściu.
+  if (waiting.length === 0) return go(state, { name: 'explore' })
+  const drawn = pickWeighted(state.rng, waiting, ({ left }) => left)
+  const { what } = drawn.value
+  const next = { ...state, rng: drawn.rng, met: { ...state.met, [what]: (state.met[what] ?? 0) + 1 } }
+  if (what === 'chest') return go(patchTile(next, { visited: true, chest: 'closed' }), { name: 'event', event: 'chest', meeting: 'first' })
+  return go(patchTile(next, { visited: true, monster: { kind: what, hp: MONSTERS[what].hp } }), { name: 'event', event: 'monster', meeting: 'first' })
 }
 
 /** Zaczyna się sekwencja uników; jej długość zależy od przeciwnika. */

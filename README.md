@@ -32,7 +32,7 @@ Okno pojawia się po wyborze postaci. Ustawienia obowiązują do końca gry; dom
 | Ustawienie | Możliwości |
 | --- | --- |
 | agresywność potworów | *statyczne* nie ruszają się z miejsca; ***niespokojne*** krążą po ciemnych korytarzach, do 4 pól na turę; *żądne krwi* gonią najbliższego gracza, który stoi na nogach, do 8 pól na turę |
-| potwory w grze | każdego można odznaczyć; **domyślnie są wszystkie**. Bez klucznika nie ma kluczy, więc skrzynie zostają zamknięte. Gdy odznaczysz wszystkie, w komnatach są same skrzynie |
+| potwory w grze | każdego można odznaczyć; **domyślnie są wszystkie**. Miejsca odznaczonych zajmują po równo pozostali, ale kluczników nie przybywa. Bez klucznika nie ma kluczy, więc skrzynie zostają zamknięte. Gdy odznaczysz wszystkie, w komnatach są same skrzynie |
 | źródła światła | *ciemność*: pochodnie płoną tylko na płytce startowej; ***loch***: światło trafia się czasem; *trasa turystyczna*: świeci się ponad połowa lochu; *wystawa*: nie ma ciemnych miejsc |
 
 ## Sterowanie
@@ -118,7 +118,8 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych.
 - Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy.
 - Na sąsiednią płytkę wychodzi się tylko przodem. Na odkrytą płytkę wchodzisz, schylając się pod łukiem. Przy wejściu w nieznane mrok zamyka się na progu i rozstępuje za nim.
 - Wejście w ciemność losuje płytkę. Ty decydujesz, jak ją obrócić, byle dało się do niej wejść. Podgląd pokazuje, jak łączy się z sąsiednimi.
-- W nowej komnacie czeka potwór albo skrzynia skarbów. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
+- Loch ma 128 płytek i startową: 64 zwykłe komnaty, 56 korytarzy i 8 komnat ze źródłem, które zajmują miejsca korytarzy. Kształt mapy zależy od was. Gdy odkryjecie ostatnią płytkę, wszystkie pozostałe wyjścia okazują się zawalone. Ile już znacie, widać nad dużą mapą (`M`).
+- W każdej zwykłej komnacie czeka potwór albo skrzynia skarbów. Los decyduje tylko o kolejności, bo na cały loch przypada: 12 skrzyń, 12 kluczników, 8 szczurów, 8 wąpierzy oraz po 6 biesów, lich, szkieletów z mieczem i toporników. Skrzynia otwarta kluczem daje 1 punkt zwycięstwa i znika.
 - Wzrok sięga dwóch płytek w przód. Trzecią kryje mroczna aura, chyba że coś tam świeci: pochodnie, czary, czynny teleport albo świeca drugiego gracza.
 - Bez życia uciekasz na najbliższe pole bez potwora i padasz. Następną turę oddajesz, żeby odzyskać 1 punkt życia, a wstajesz w kolejnej. Dopóki leżysz, obraz się rozmywa, a powieki co chwilę ciężko opadają. Omdlenie zeruje strach i zdejmuje udrękę.
 
@@ -209,7 +210,9 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | `PANIC_STEP`, `SCARE_TIME`, `FEAR_PENALTY` | jak szybko rośnie panika, ile daje czasu i o ile strach osłabia ataki |
 | `DEFAULT_WORLD` | domyślne ustawienia świata |
 | `LIGHTS` | jak często trafia się światło przy każdym ustawieniu |
-| `WIND_CHANCE`, `WONDER_CHANCE` | jak często trafia się wiatr, źródło i teleport |
+| `TILE_LIMITS`, `SPRINGS` | ile jest korytarzy i komnat oraz ile miejsc na korytarze zajmują źródła |
+| `CHESTS`, `count` w `MONSTERS` | ile jest skrzyń i każdego potwora; razem tyle, ile zwykłych komnat |
+| `WIND_CHANCE`, `PORTAL_CHANCE` | jak często trafia się wiatr i teleport |
 | `SCARE_CHANCE` | jak często w totalnym lęku pojawia się zjawa |
 | `PROWL_STEPS` | do ilu pól na turę przechodzą potwory przy każdej agresywności |
 | `BOT` | jak często bot myli uniki i znaki, dostrzega zjawy i rzuca czar śmierci |
