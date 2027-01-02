@@ -3,9 +3,9 @@ import { discovered, mapSizeOf, sameCell, tileAt } from '../game/dungeon.ts'
 import { currentPlayer } from '../game/reducer.ts'
 import type { Cell, GameState, Phase, Tile } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
-import { drawMap, fitMap, LEGEND, mapCellAt, monsterMark, type MapChoice } from '../render/plan.ts'
+import { drawMap, fitMap, LEGEND, mapCellAt, monsterMark, ZOOM_LEVELS, type MapChoice } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
-import { turnOf, useKeyboard, walkOf } from './hooks.ts'
+import { turnOf, useKeyboard, walkOf, zoomStep } from './hooks.ts'
 import { drawFrame } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
 import { MONSTER_TEXT, PROWLING_TEXT, wayTo } from './text.ts'
@@ -21,23 +21,43 @@ const portalFrame = (b: PixelBuffer) => drawFrame(b, C.teal, 91)
 /** Skala mapy dopasowana do okna; margines zostawia miejsce na ramkę zaznaczenia. */
 const viewOf = (state: GameState, { width, height }: { width: number; height: number }, focus?: Cell) => fitMap(state, width - 4, height - 4, focus)
 
-/** O tyle płytek przesuwa mapę jedno naciśnięcie klawisza. */
-const PAN = 2
+/** O tyle pikseli przesuwa mapę jedno naciśnięcie klawisza. */
+const PAN = 14
+/** Z tym powiększeniem otwiera się mapa. */
+const FIRST_ZOOM = 2
 
-/** Cała mapa lochu. Okno ma stały rozmiar, a do niego dopasowuje się skala mapy; zbyt duży loch można przesuwać. */
+/** Mapa lochu: otwiera się na aktywnym graczu, a potem można ją przesuwać i przybliżać. Okno ma stały rozmiar. */
 export function MapWindow({ state, onClose }: { state: GameState; onClose: () => void }) {
-  const [focus, setFocus] = useState<Cell>()
-  const view = useMemo(() => viewOf(state, NARROW_MAP, focus), [state, focus])
-  const paint = useCallback((buffer: PixelBuffer, time: number) => drawMap(buffer, state, { ...view, time }), [state, view])
+  /** O ile pikseli od gracza odjechał środek mapy. */
+  const [{ zoom, x, y }, setView] = useState({ zoom: FIRST_ZOOM, x: 0, y: 0 })
+  const { cell: center } = currentPlayer(state)
+  const paint = useCallback(
+    (buffer: PixelBuffer, time: number) => drawMap(buffer, state, { cell: ZOOM_LEVELS[zoom], center, shift: [-x, -y], spotlight: true, time }),
+    [state, center, zoom, x, y],
+  )
+  /** Mapy nie da się zgubić: w środku okna zawsze jest jakiś kawałek lochu. */
+  const keep = (at: number, axis: 'x' | 'y', size: number) => {
+    const all = Object.values(state.tiles).map((tile) => tile[axis] - center[axis])
+    return Math.round(Math.max(Math.min(...all) * size, Math.min(Math.max(...all) * size, at)))
+  }
+  const pan = (right: number, down: number) =>
+    setView((now) => ({ ...now, x: keep(now.x + right, 'x', ZOOM_LEVELS[now.zoom]), y: keep(now.y + down, 'y', ZOOM_LEVELS[now.zoom]) }))
+  const magnify = (step: number) =>
+    setView((now) => {
+      const next = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now.zoom + step))
+      const grows = ZOOM_LEVELS[next] / ZOOM_LEVELS[now.zoom]
+      return { zoom: next, x: Math.round(now.x * grows), y: Math.round(now.y * grows) }
+    })
   useKeyboard((event) => {
     const [right, down] = [turnOf(event) * PAN, -walkOf(event) * PAN]
-    if (view.whole || (right === 0 && down === 0)) return
-    event.preventDefault()
-    setFocus({ x: view.center.x + right, y: view.center.y + down })
+    if (right !== 0 || down !== 0) pan(right, down)
+    else if (event.code === 'Space') setView((now) => ({ ...now, x: 0, y: 0 }))
+    else magnify(zoomStep(event))
   })
+  const held = useRef<{ x: number; y: number } | null>(null)
   return (
     <div className="shade" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="mapa-tytul" className="window window--map" data-testid="okno-mapy">
+      <div role="dialog" aria-modal="true" aria-labelledby="mapa-tytul" className="window window--map" data-testid="okno-mapy" data-zoom={zoom} data-at={`${x},${y}`} onClick={(event) => event.stopPropagation()}>
         <PixelCanvas width={292} height={168} draw={mapFrame} className="window__frame" />
         <header className="window__header">
           <h2 id="mapa-tytul" className="label">
@@ -46,12 +66,32 @@ export function MapWindow({ state, onClose }: { state: GameState; onClose: () =>
           <span className="hint" data-testid="odkryte">
             odkryte płytki: {discovered(state.tiles)} z {mapSizeOf(state.tiles)}
           </span>
-          <span className="hint">
+          <button type="button" tabIndex={-1} className="hint hint--button" data-testid="zamknij-mape" onMouseDown={(event) => event.preventDefault()} onClick={onClose}>
             <kbd>M</kbd> zamknij
-          </span>
+          </button>
         </header>
         <div className="window__body map map--narrow">
-          <PixelCanvas {...NARROW_MAP} draw={paint} fps={5} label="Mapa całego odkrytego lochu" />
+          <div
+            className="map__drag"
+            data-testid="mapa"
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId)
+              held.current = { x: event.clientX, y: event.clientY }
+            }}
+            onPointerMove={(event) => {
+              if (!held.current) return
+              const scale = event.currentTarget.clientWidth / NARROW_MAP.width
+              const [right, down] = [Math.trunc((held.current.x - event.clientX) / scale), Math.trunc((held.current.y - event.clientY) / scale)]
+              // Reszta z dzielenia zostaje na następny ruch, więc mapa nie ucieka spod kursora.
+              held.current = { x: held.current.x - right * scale, y: held.current.y - down * scale }
+              pan(right, down)
+            }}
+            onPointerUp={() => (held.current = null)}
+            onPointerCancel={() => (held.current = null)}
+            onWheel={(event) => magnify(-Math.sign(event.deltaY))}
+          >
+            <PixelCanvas {...NARROW_MAP} draw={paint} fps={12} label="Mapa odkrytego lochu" />
+          </div>
           <ul className="legend">
             {LEGEND.map(({ name, draw }) => (
               <li key={name}>
@@ -60,11 +100,9 @@ export function MapWindow({ state, onClose }: { state: GameState; onClose: () =>
             ))}
           </ul>
         </div>
-        {!view.whole && (
-          <span className="hint map__pan" data-testid="przesuwanie">
-            <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> przesuń mapę
-          </span>
-        )}
+        <span className="hint map__pan" data-testid="przesuwanie">
+          <kbd>WSAD</kbd> albo mysz: przesuń <kbd>+</kbd> <kbd>-</kbd> albo kółko: przybliż <kbd>Spacja</kbd> do gracza
+        </span>
       </div>
     </div>
   )
@@ -80,11 +118,11 @@ export function ProwlWindow({ state, phase }: { state: GameState; phase: Extract
     (buffer: PixelBuffer, time: number) => drawMap(buffer, state, { ...viewOf(state, MAP, moves[0].path[0]), time }),
     [state, moves],
   )
-  const rows = moves.map(({ monster, path }) => {
+  const rows = moves.map(({ monster, path, breaks }) => {
     const end = path[path.length - 1]
     const victims = state.players.flatMap((player, index) => (!player.downed && sameCell(player.cell, end) ? [PLAYER_LOOKS[index]] : []))
     const steps = path.length - 1
-    return { kind: monster.kind, victims, steps: steps === 1 ? '1 pole' : `${steps} ${steps < 5 ? 'pola' : 'pól'}` }
+    return { kind: monster.kind, victims, steps: breaks ? 'kruszy gruz' : steps === 1 ? '1 pole' : `${steps} ${steps < 5 ? 'pola' : 'pól'}` }
   })
   // Atak jest najważniejszy, więc nie może zniknąć pod końcem listy.
   rows.sort((a, b) => b.victims.length - a.victims.length)

@@ -480,6 +480,26 @@ export function drawSmallDie(buffer: PixelBuffer, face: number, spin: number, gh
   else for (const [u, v] of TRIANGLE_PIPS[face]) b.ellipse(u, v, 1.9, 1.9, PIT, 0)
 }
 
+/** Maska spawalnicza zamiast świecy: pies spawacz nie zdejmuje jej nigdy. */
+export function drawMask(buffer: PixelBuffer, time: number): void {
+  const { width, height } = buffer
+  const midX = (width - 1) / 2
+  const half = Math.min(midX, 5)
+  const tall = half * 2.4
+  const top = Math.round((height - tall) / 2)
+  const spark = Math.floor(time * 9) % 7 === 0
+  for (let y = 0; y <= tall; y++) {
+    const along = y / tall
+    const wide = half * (along < 0.15 ? 0.7 : along < 0.65 ? 1 : 1 - (along - 0.65) * 1.3)
+    for (let x = 0; x < width; x++) {
+      const across = Math.abs(x - midX)
+      if (across > wide) continue
+      const glass = along > 0.3 && along < 0.52 && across < half * 0.72
+      buffer.set(x, top + y, glass ? (spark ? C.white : C.greenLight) : across > wide - 1 ? C.night : x < midX ? C.greyDark : C.greyMid)
+    }
+  }
+}
+
 /** Żółte ślepie zamiast świecy: bestia widzi w ciemności. */
 export function drawBeastEye(buffer: PixelBuffer, time: number): void {
   const { width, height } = buffer

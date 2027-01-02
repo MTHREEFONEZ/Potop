@@ -1,4 +1,4 @@
-import { BAYONET, BURN, BEAST_KILLS, CRAWL_STEPS, CURSE, FEAR_MAX, HANGOVER, HERO_RULES, MONSTERS, PERCH_HEAL, RIDE, RUBBLE, SHOT_DAMAGE, SLOWNESS, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
+import { AFTER_FLIGHT, BAYONET, BURN, BEAST_KILLS, CRAWL_STEPS, CURSE, FEAR_MAX, HERO_RULES, MONSTERS, PERCH_HEAL, POSSESSION, REVIVAL, RIDE, RUBBLE, SHOT_DAMAGE, SLOWNESS, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
 import type { Wielded } from '../game/reducer.ts'
 import type { Cell, DungeonSize, HeroKind, HexKind, ItemKind, Lighting, MonsterKind, NoticeCode, Prowling, SpellKind, TileForm, TileKind, Wonder } from '../game/types.ts'
 
@@ -24,7 +24,7 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
   kmicic: {
     name: 'Kmicic',
     skills: [
-      { name: 'Czołganie', text: `Powalony czołga się po ${CRAWL_STEPS} pola na turę, nawet pod potworem. Na polu uzdrowienia wstaje zdrowy.` },
+      { name: 'Czołganie', text: `Powalony czołga się po ${CRAWL_STEPS} pola na turę, nawet pod potworem. Na polu uzdrowienia wstaje zdrowy i ma jeszcze ${REVIVAL} ruchy.` },
       { name: 'Fechmistrz', text: 'Z mieczem zamiast świecy trzyma drugi. Do każdego ataku dorzuca kostkę k4.' },
     ],
   },
@@ -46,35 +46,35 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
     name: 'Łowca Bestii',
     skills: [
       { name: 'Egzorcyzm czasoprzestrzenny', text: 'Gwóźdź w dłoni (E) cofa czas i rzut. Drugi w tej samej walce przebija ją: −1 do rzutu i jedna broń mniej.' },
-      { name: 'Łowy', text: `Przy rannym z 1 życiem albo po ${BEAST_KILLS} zwycięstwach zmienia się w bestię (F): kostka ✕✕2233 zamiast broni. Potem ma kaca przez ${HANGOVER} tury.` },
+      { name: 'Łowy', text: `Przy rannym z 1 życiem albo po ${BEAST_KILLS} zwycięstwach zmienia się w bestię (F): kostka ✕✕2233 zamiast broni. Kac trzyma potem turę albo do uzdrowienia.` },
     ],
   },
   papug: {
     name: 'Papug',
     skills: [
       { name: 'Pistolet z bagnetem', text: `Po bezbłędnych unikach strzela w nogę (−${SHOT_DAMAGE}), a po szybszej sekwencji drugi raz. Broń osadzona na bagnecie liczy się ×${BAYONET}.` },
-      { name: 'Ptasie sztuczki', text: `Raz na turę zagląda w ciemność i mąci potworowi w głowie (F). Za całą turę leci na ramię gracza: +${PERCH_HEAL} życia (R).` },
+      { name: 'Ptasie sztuczki', text: `Raz na turę zagląda w ciemność i mąci potworowi w głowie (F). Zamiast chodzić leci na ramię gracza: +${PERCH_HEAL} życia i jeszcze ${AFTER_FLIGHT} ruch (R).` },
     ],
   },
   wernyhora: {
     name: 'Wernyhora',
     skills: [
-      { name: 'Jazda na zeberopodobnym', text: `Dmie w róg (F) i dosiada wierzchowca: ${RIDE.moves} ruchów po odkrytych płytkach, ale bez odkrywania. Pieszo ma tylko ${HERO_RULES.wernyhora.moves}.` },
+      { name: 'Jazda na zeberopodobnym', text: `Dmie w róg (F), do ${RIDE.calls} razy na turę. Wierzchowiec ma własne ${RIDE.moves} ruchów po odkrytych płytkach i przebija zawały. Pieszo zostają mu ${HERO_RULES.wernyhora.moves}.` },
       { name: 'Gruz', text: `Z siodła zasypuje pole, z którego przyjechał (R). Kto tam stoi, traci ${RUBBLE.damage} życia i ucieka, a potem trzeba tam kopać.` },
     ],
   },
   spawacz: {
     name: 'Pies spawacz',
     skills: [
-      { name: 'Spawanie', text: 'Nosi jedną broń, ale spawa dwie takie same (E): ze sztyletów robi miecz, z mieczy topór, a z toporów miecz rozpierdolu: +5.' },
-      { name: 'Magiczna spawarka', text: `Nie zna strachu. W ciemności opuszcza maskę i widzi na zielono (F). Potwora odkrytego po ciemku podpala: −1 życia przez ${BURN.turns} jego tury.` },
+      { name: 'Spawanie', text: 'Nosi jedną broń, ale spawa dwie (E): ze sztyletów robi miecz, z mieczy albo miecza i sztyletów topór, a z toporów miecz rozpierdolu: +5.' },
+      { name: 'Magiczna spawarka', text: `Nie zna strachu. Nie nosi świecy, bo przez maskę widzi wszystko na zielono. Potwora odkrytego po ciemku podpala: −1 życia przez ${BURN.turns} jego tury.` },
     ],
   },
   krasnal: {
     name: 'Krasnal',
     skills: [
-      { name: 'Echo zaklęć', text: 'W walce może za 1 ruch powtórzyć zaklęcie, które ktoś już rzucił w tej grze. Każde rzucone zostawia jedno echo.' },
-      { name: 'Księga klątw', text: 'Raz na turę rzuca klątwę (F): spowolnienie, rozbrojenie albo opętanie. Potyka się jednak o brodę i potwór zawsze trafia go pierwszy.' },
+      { name: 'Echo zaklęć', text: 'Za 1 ruch powtarza w walce zaklęcie, które ktoś już rzucił w tej grze. Ozdrowienie powtórzy także poza walką.' },
+      { name: 'Księga klątw', text: 'Spala zwój z plecaka i rzuca klątwę na wybranego gracza (F). Potyka się jednak o brodę i potwór zawsze trafia go pierwszy.' },
     ],
   },
 }
@@ -82,10 +82,10 @@ export const HERO_TEXT: Record<HeroKind, { name: string; skills: readonly { name
 /** Klątwy: kłódka utopca i cztery z księgi krasnala. */
 export const HEX_TEXT: Record<HexKind, { name: string; short: string; text: string; ask: string; banner: string; mark: string }> = {
   lock: { name: 'Kłódka', short: 'Bez zwojów i umiejętności.', text: 'Zamyka zwoje i umiejętności postaci, dopóki nie zdejmie jej uzdrowienie.', ask: 'Kogo zamykasz na kłódkę?', banner: 'KŁÓDKA!', mark: 'Kłódka: żadnych zwojów ani umiejętności postaci. Zdejmie ją uzdrowienie' },
-  slow: { name: 'Spowolnienie', short: `Ma o ${SLOWNESS} ruchy mniej.`, text: `Zabiera ${SLOWNESS} ruchy na całą następną turę. Ofiarę wybiera los: im bliżej, tym chętniej.`, ask: 'Kogo spowalniasz?', banner: 'SPOWOLNIENIE!', mark: `Spowolnienie: o ${SLOWNESS} ruchy mniej w najbliższej turze` },
+  slow: { name: 'Spowolnienie', short: `Ma o ${SLOWNESS} ruchy mniej.`, text: `Zabiera ${SLOWNESS} ruchy na całą następną turę ofiary.`, ask: 'Kogo spowalniasz?', banner: 'SPOWOLNIENIE!', mark: `Spowolnienie: o ${SLOWNESS} ruchy mniej w najbliższej turze` },
   disarm: { name: 'Rozbrojenie: broń', short: 'Broń nic nie doda do ciosu.', text: 'Przez następną turę ofiary jej broń nic nie dodaje do ciosów.', ask: 'Komu psujesz broń?', banner: 'ROZBROJENIE!', mark: 'Rozbrojenie: broń nic nie dodaje do ciosu w najbliższej turze' },
   silence: { name: 'Rozbrojenie: zwoje', short: 'Nie odczyta żadnego zwoju.', text: 'Przez następną turę ofiara nie odczyta ani jednego zwoju.', ask: 'Komu mieszasz litery w zwojach?', banner: 'ZWOJE MILCZĄ!', mark: 'Zwoje milczą: w najbliższej turze żadnego nie odczytasz' },
-  possess: { name: 'Opętanie', short: 'Zagrasz całą turę w tym ciele.', text: 'Grasz całą turę w cudzym ciele. W walce zawsze pudłuje, a po pierwszym ciosie ucieka.', ask: 'W kogo wchodzisz?', banner: 'OPĘTANIE!', mark: 'Opętanie: tym ciałem rusza krasnal' },
+  possess: { name: 'Opętanie', short: `Zrobisz w tym ciele do ${POSSESSION} ruchów.`, text: `Do ${POSSESSION} ze swoich ruchów robisz w cudzym ciele. W walce pudłuje, a po pierwszym ciosie ucieka.`, ask: 'W kogo wchodzisz?', banner: 'OPĘTANIE!', mark: 'Opętanie: tym ciałem rusza krasnal' },
 }
 
 /** Gdzie na mapie leży pole: „3 w górę, 2 w prawo". */
@@ -339,7 +339,7 @@ export const MONSTER_TEXT: Record<MonsterKind, MonsterText> = {
 export const pointsText = (points: number): string => String(points).replace('.', ',')
 
 export const NOTICES: Record<NoticeCode, string> = {
-  rubble: 'Przejście jest zawalone.',
+  rubble: 'Za tym zawałem jest teleport. Jego magia odbija kilof.',
   mapEnd: 'Dalej nie ma już nic. Cały loch jest odkryty.',
   noMoves: 'Nie masz już ruchów. Oddaj turę klawiszem T.',
   confirmEnd: 'Masz jeszcze ruchy! Naciśnij T drugi raz, żeby oddać turę.',
@@ -370,7 +370,7 @@ export const NOTICES: Record<NoticeCode, string> = {
   scoutWhere: 'Stań przodem do ciemnego przejścia, a zajrzysz tam bez wchodzenia.',
   scouted: 'Nowe pole odkryte, a ty nawet tam nie wchodzisz.',
   lured: 'Potwór zgłupiał od skrzeczenia: w najbliższej turze potworów się nie ruszy.',
-  flyTired: 'Lot na czyjeś ramię zajmuje całą turę. Musisz mieć wszystkie ruchy.',
+  flyTired: 'Lot na czyjeś ramię to prawie cała tura. Musisz mieć wszystkie ruchy.',
   flyAlone: 'Nie ma na czyim ramieniu usiąść.',
   perched: `Siedzisz wygodnie na ramieniu, a gospodarz odzyskuje ${PERCH_HEAL} życia.`,
   crawlSpent: 'Brak sił na dalsze czołganie. Oddaj turę klawiszem T.',
@@ -380,39 +380,36 @@ export const NOTICES: Record<NoticeCode, string> = {
   notHungry: `Bestia śpi. Obudzi ją gracz, któremu zostało 1 życie, albo ${BEAST_KILLS} pokonanych przeciwników.`,
   noPrey: 'Bestia nie czuje niczyjej krwi. Odkryj potwora albo poczekaj na rannego gracza.',
   spared: 'Tego gracza bestia już rozszarpała. Zapoluje na niego znowu, gdy się uzdrowi.',
-  hungover: `Kac bestii trzyma przez ${HANGOVER} tury. Dopiero potem zmienisz się znowu.`,
+  hungover: 'Kac bestii. Minie po twojej następnej turze albo od razu, gdy się uzdrowisz.',
   looted: 'Łup zabrany. Bestia nasycona, znów masz ludzkie ciało.',
   calmed: 'Bestia się uspokoiła. Znów masz ludzkie ciało i kaca.',
-  crawlHealed: 'Rany zasklepione! Stoisz na nogach i w następnej turze ruszasz do boju.',
-  mounted: `Siedzisz na zeberopodobnym: ${RIDE.moves} ruchów po odkrytych płytkach. F – zsiądź, R – zasyp pole za sobą.`,
-  dismounted: `Znów stoisz na własnych nogach. Pieszo masz najwyżej ${HERO_RULES.wernyhora.moves} ruchy na turę.`,
-  hornSpent: 'Zeberopodobny odpoczywa. Zadmiesz w róg w następnej turze.',
-  hornTired: 'W róg dmie się na początku tury, zanim zrobisz pierwszy krok.',
+  crawlHealed: 'Rany zasklepione! Stoisz na nogach i możesz jeszcze ruszyć w tej turze.',
+  mounted: 'Siedzisz na zeberopodobnym. Ma własne ruchy i przebija się przez zawały. F – zsiądź, R – zasyp pole za sobą.',
+  dismounted: 'Znów stoisz na własnych nogach i masz swoje ruchy.',
+  hornSpent: 'Zeberopodobny już nie przybiegnie. Zadmiesz w róg w następnej turze.',
+  hornTired: 'Zeberopodobny wybiegał już w tej turze wszystkie swoje ruchy.',
   rideDark: 'Zeberopodobny nie wejdzie w nieznane. Zsiądź klawiszem F, żeby odkrywać.',
-  rideRubble: 'Z siodła nie da się kopać. Najpierw zsiądź klawiszem F.',
   buried: 'Strop runął. Kto zechce tamtędy przejść, musi złapać za kilof.',
   buryWhere: 'Zasypiesz tylko pole, z którego przed chwilą przybiegł zeberopodobny.',
   buryHoly: 'Krąg, źródło i teleport trzyma magia. Tego stropu nie ruszysz.',
   buryFoe: 'Na tamtym polu siedzi potwór. Strop ani drgnie.',
   burySpent: 'Jeden strop na turę wystarczy. Następny zawalisz w kolejnej turze.',
-  digFailed: `Kilof tylko skrzesał iskry. Gruz ustępuje, gdy na kostce wypadnie co najmniej ${RUBBLE.face}.`,
-  digMore: 'Część gruzu ustąpiła. Jeszcze jedno udane uderzenie kilofem.',
+  digTired: `Przebicie się przez zawał kosztuje ${RUBBLE.moves} ruchy, a tyle już nie masz.`,
   dugOut: 'Przejście odkopane! Droga wolna.',
   welded: 'Zespawane! Z dwóch broni jest jedna, mocniejsza.',
-  masked: 'Maska na pysku, spawarka świeci. Widzisz wszystko.',
-  unmasked: 'Maska w górę.',
-  maskStays: 'Jest ciemno, więc maska zostaje na pysku.',
   lockedOut: 'Kłódka trzyma! Ani zwojów, ani umiejętności postaci, dopóki nie zdejmie jej uzdrowienie.',
   silenced: 'Litery na zwoju tańczą. Do końca tej tury niczego nie odczytasz.',
-  hexSpent: 'Księga parzy w palce. Następną klątwę rzucisz w kolejnej turze.',
+  hexNeedsScroll: 'Klątwa musi spalić zwój z plecaka, a nie masz żadnego.',
+  echoEmpty: 'Tego zaklęcia nikt jeszcze nie rzucił, więc nie ma czego powtórzyć.',
+  echoNeedsFoe: 'To echo zadziała tylko w walce. Poza nią powtórzysz samo ozdrowienie.',
   noHexVictim: 'Klątwa nie ma na kogo spaść: nikt inny nie stoi na nogach.',
   lockLost: 'Za późno: utopiec zabrał kłódkę ze sobą na dno.',
   lockLaid: 'Kłódka zatrzaśnięta. Puści dopiero przy uzdrowieniu albo gdy ktoś rzuci ją na innego gracza.',
   slowLaid: 'Klątwa przylgnęła do butów: następna tura ofiary będzie krótsza.',
   disarmLaid: 'Broń ofiary stępiała na całą jej następną turę.',
   silenceLaid: 'Litery w zwojach ofiary pomieszały się na całą jej następną turę.',
-  possessing: 'Siedzisz w cudzym ciele i masz w nim całą turę. W walce trafiasz tylko powietrze.',
-  unpossessed: 'Duch wrócił do własnej brody. To była cała tura.',
+  possessing: 'Siedzisz w cudzym ciele, ale chodzisz na własny koszt. W walce trafiasz tylko powietrze.',
+  unpossessed: 'Duch wrócił do własnej brody.',
   scareGone: 'Zjawa rozwiała się w dymie. Szukaj światła, zanim wróci.',
 }
 

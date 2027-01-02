@@ -1,6 +1,6 @@
-import { BOT, FEAR_MAX, GNOME_HEXES, MONSTERS, PLAYER_MAX_HP, TREASURE, WEAPON_BONUS } from './config.ts'
+import { BOT, RUBBLE, FEAR_MAX, GNOME_HEXES, MONSTERS, PLAYER_MAX_HP, TREASURE, WEAPON_BONUS } from './config.ts'
 import { canDig, cellKey, DIRS, isBreach, neighbour, passageAt, pathToHealing, sameCell, tileAt, turnDir } from './dungeon.ts'
-import { belongingsOf, buryBar, chantSpells, currentPlayer, currentTile, canWeld, canWield, hasRoomFor, interactionOf, isFencing, isGhost, isHelpless, isHexed, isHungry, isSkilled, isSpell, isWeapon, movesOf, nailOf, preyOf, readySpells, spellAt, victimsOf, weaponBonus } from './reducer.ts'
+import { belongingsOf, buryBar, chantSpells, currentPlayer, currentTile, canWield, hasRoomFor, interactionOf, isFencing, isGhost, isHelpless, isHexed, isHungry, isSkilled, isSpell, isWeapon, nailOf, preyOf, readySpells, spellAt, victimsOf, weaponBonus, weldOf } from './reducer.ts'
 import { random } from './rng.ts'
 import { SIGIL_LINES, type Point } from './spells.ts'
 import type { Action, Cell, Dir, GameState, ItemKind, Phase, Player, Monster, PlayerIndex, SigilKind, SpellKind, Tile, WeaponKind } from './types.ts'
@@ -88,16 +88,20 @@ function explore(state: GameState): BotMove {
   if (state.notice?.code === 'confirmEnd') return move(300, { type: 'endTurn' })
   const chore = choreOf(state)
   if (chore) return { ...move(650, chore), walk: errandOf(state, chore) }
-  const goal = state.movesLeft > 0 ? nextStep(state) : null
   const player = currentPlayer(state)
+  // Wierzchowiec już się zmęczył, ale własne nogi jeszcze nie.
+  if (player.riding && state.movesLeft === 0 && state.spare > 0 && !player.locked) return move(600, { type: 'horn' })
+  const goal = state.movesLeft > 0 ? nextStep(state) : null
   // Z siodła zasypuje tego, obok kogo przed chwilą przejechał.
   if (player.riding && buryBar(state) === null && luck(state, 9) < BOT.spite && state.players.some(({ cell, hp }) => hp > 0 && sameCell(cell, player.behind!))) return move(900, { type: 'bury' })
   if (goal === null) return move(800, { type: 'endTurn' })
   const { dir: step, far } = goal
   const passage = passageAt(state.tiles, player.cell, step)
-  // Daleko jedzie, a w mrok i w gruz wchodzi pieszo.
-  if (player.riding && passage !== 'open') return move(600, { type: 'horn' })
-  if (isSkilled(player, 'wernyhora') && !player.riding && !state.rode && state.movesLeft === movesOf(player) && passage === 'open' && far > 2) return move(700, { type: 'horn' })
+  // Daleko jedzie, zawały rozbija z siodła, a w mrok wchodzi pieszo.
+  if (player.riding && passage === 'dark') return move(600, { type: 'horn' })
+  // Na kilof trzeba dwóch ruchów: z jednym czeka do następnej tury.
+  if (!player.riding && !isGhost(player) && passage === 'rubble' && state.movesLeft < RUBBLE.moves) return move(800, { type: 'endTurn' })
+  if (isSkilled(player, 'wernyhora') && !isHelpless(state) && !player.riding && state.horns === 0 && state.spare > 0 && passage === 'open' && far > 2) return move(700, { type: 'horn' })
   // Papug najpierw zagląda w ciemność, w którą ma wejść: to nic nie kosztuje, a potwór będzie zbity z tropu.
   if (isSkilled(player, 'papug') && player.dir === step && !state.scouted && passageAt(state.tiles, player.cell, step) === 'dark') return { ...move(600, { type: 'scout' }), walk: step }
   // Najpierw się obraca, a dopiero potem rusza.
@@ -131,14 +135,14 @@ function choreOf(state: GameState): Action | null {
     case 'heal':
       return { type: 'interact' }
   }
-  if (state.movesLeft === 0) return null
-  // Klątwę zostawia sobie na ostatni ruch i nie zawsze chce mu się szukać księgi.
-  if (player.hero === 'krasnal' && !player.locked && !state.hexed && state.movesLeft === 1 && victimsOf(state).length > 0 && luck(state, 11) < BOT.spite) return { type: 'grimoire' }
   const spells = chantSpells(state)
-  const healing = spells.find((slot) => player.items[slot] === 'healing')
+  const healing = spells.find((slot) => spellAt(state, slot) === 'healing')
   if (healing !== undefined && !tile.healing && isWounded(player)) return { type: 'useItem', slot: healing }
+  if (state.movesLeft === 0) return null
+  // Klątwę zostawia sobie na ostatnie ruchy, pali na nią tylko zbędny zwój i nie zawsze chce mu się szukać księgi.
+  if (player.hero === 'krasnal' && !player.locked && !player.silenced && player.items.some((item) => item !== 'healing') && state.movesLeft <= 2 && victimsOf(state).length > 0 && luck(state, 11) < BOT.spite) return { type: 'grimoire' }
   // Czar śmierci zostawia na koniec tury i nie zawsze się na niego decyduje.
-  const death = spells.find((slot) => player.items[slot] === 'death')
+  const death = spells.find((slot) => spellAt(state, slot) === 'death')
   if (death !== undefined && state.movesLeft === 1 && victimsOf(state).length > 0 && luck(state, 3) < BOT.spite) return { type: 'useItem', slot: death }
   return null
 }
@@ -150,7 +154,7 @@ const weakestSlot = (weapons: readonly WeaponKind[]): number =>
 
 /** Czy bot chce mieć ten przedmiot: bierze wszystko, na co ma miejsce, a słabszą broń zamienia na lepszą. */
 const wants = (player: Player, item: ItemKind): boolean =>
-  hasRoomFor(player, item) || canWeld(player, item) || (isWeapon(item) && canWield(player, item) && WEAPON_BONUS[item] > WEAPON_BONUS[player.weapons[weakestSlot(player.weapons)]])
+  hasRoomFor(player, item) || weldOf(player, item) !== null || (isWeapon(item) && canWield(player, item) && WEAPON_BONUS[item] > WEAPON_BONUS[player.weapons[weakestSlot(player.weapons)]])
 
 /** Ile warte jest dojście na tę płytkę; im dalej, tym mniej z tego zostaje. */
 function worthOf(state: GameState, tile: Tile, fresh: boolean): number {
@@ -167,7 +171,7 @@ function worthOf(state: GameState, tile: Tile, fresh: boolean): number {
     if (drop && wants(player, drop)) worth.push(drop === 'key' ? (hasKey ? 3 : 11) : 6)
   }
   // Po ogień wraca dopiero, gdy naprawdę się boi, a w drodze na bossa wcale. Inaczej krążyłby bez końca między pochodnią a przeciągiem.
-  if (tile.lit && !huntsBoss(state) && (player.fear === FEAR_MAX || (!player.candle && player.fear >= FEAR_MAX / 2 && !player.beast && !isFencing(player)))) worth.push(4)
+  if (tile.lit && !huntsBoss(state) && (player.fear === FEAR_MAX || (!player.candle && player.hero !== 'spawacz' && player.fear >= FEAR_MAX / 2 && !player.beast && !isFencing(player)))) worth.push(4)
   // Ciemność kusi zdrowych: tam czekają skrzynie, potwory i łupy.
   if (fresh) worth.push(isWounded(player) ? 2 : 5)
   return Math.max(...worth)
@@ -186,7 +190,7 @@ function daresBoss(state: GameState): boolean {
 /** Czy bot wie, gdzie jest boss, i właśnie na niego idzie. */
 const huntsBoss = (state: GameState): boolean => daresBoss(state) && Object.values(state.tiles).some(({ monster }) => monster !== null && MONSTERS[monster.kind].boss)
 
-/** Tyle „płytek" kosztuje bota przekopanie się przez zasypane pole. */
+/** Tyle „płytek" kosztuje bota przekopanie się przez zawał. */
 const DIGGING = 3
 
 /** Czy zza gruzu, gdy już się go odkopie, da się przejść dalej w tę stronę. */
@@ -208,7 +212,7 @@ function nextStep(state: GameState): { dir: Dir; far: number } | null {
     for (const dir of DIRS) {
       if (!open(cell, dir)) continue
       const next = neighbour(cell, dir)
-      const price = cost + 1 + (!isGhost(player) && canDig(tiles, cell, dir) ? DIGGING : 0) + (tileAt(tiles, next)!.monster ? dangerOf(player, tileAt(tiles, next)!.monster!) : 0)
+      const price = cost + 1 + (!isGhost(player) && !player.riding && canDig(tiles, cell, dir) ? DIGGING : 0) + (tileAt(tiles, next)!.monster ? dangerOf(player, tileAt(tiles, next)!.monster!) : 0)
       const known = routes.get(cellKey(next))
       if (known && known.cost <= price) continue
       routes.set(cellKey(next), { cell: next, cost: price, far: far + 1, first: first ?? dir })

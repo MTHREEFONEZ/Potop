@@ -129,11 +129,13 @@ export function drawFigure(target: Surface, lens: Lens, placement: Placement, fi
   const pose = figure.pose ?? (figure.stance === 'lying' ? LYING : UPRIGHT)
   const { down, flip, tumble, crouch, limp } = pose
   // Kto leży albo podpiera się rękami, nie ma jak trzymać świecy.
-  const candle = figure.candle && (options.solid ?? 1) > 0.5 && limp < 0.1 && down < 0.1 && pose.brace < 0.6 && flip === 0 && tumble === 0
+  // Pies spawacz nie nosi jej nigdy, za to maskę ma zawsze na pysku.
+  const welder = figure.hero === 'spawacz'
+  const candle = figure.candle && !welder && (options.solid ?? 1) > 0.5 && limp < 0.1 && down < 0.1 && pose.brace < 0.6 && flip === 0 && tumble === 0
   flameSpot.at = FIGURE_FLAME
   if (flip !== 0 || tumble !== 0) model.hinge([0, 38 - crouch * 16, 0], [flip, 0, tumble])
   if (down > 0) model.enter([0, 7.5 * down, 40 * down], [(-Math.PI / 2) * down, 0, 0.12 * down])
-  BUILD[figure.hero](model, { ...figure, candle, pose }, pose.shut > 0.5 ? 0 : t)
+  BUILD[figure.hero](model, { ...figure, candle, pose, ...(welder && { mask: 1, arc: figure.arc ?? 0.6 + 0.4 * Math.sin(t * 37) }) }, pose.shut > 0.5 ? 0 : t)
   model.paint(target, lens, placement, { fringe: FRINGE, sheerness: figure.hero === 'dama' ? GHOSTLY : 1, ...options })
   // Krasnal trzyma na dłoni widmowy ogień, który należy już do modelu.
   if (!candle || figure.hero === 'krasnal' || (figure.fencing && figure.hero === 'kmicic')) return

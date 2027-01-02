@@ -72,7 +72,7 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
     case 'crushed':
       return { text: `${phase.victims.map((victim) => `GRACZ ${victim + 1}`).join(', ')}: -${RUBBLE.damage} ŻYCIA!`, color: PLAYER_LOOKS[phase.victims[0]].hex }
     case 'dig':
-      return phase.face >= RUBBLE.face ? { text: `KOSTKA: ${phase.face} – GRUZ PĘKA!`, color: HEX.greenLight } : { text: `KOSTKA: ${phase.face} – GRUZ TRZYMA`, color: HEX.steel }
+      return { text: 'GRUZ PĘKA!', color: HEX.greenLight }
     case 'weld':
       return { text: phase.into === 'wrecker' ? 'MIECZ ROZPIERDOLU!' : `ZESPAWANE: ${ITEM_NAMES[phase.into].name.toUpperCase()}!`, color: HEX.yellow }
     case 'ignite':

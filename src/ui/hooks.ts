@@ -97,6 +97,10 @@ export function useScale(): Scale {
 export const isKey = (event: KeyboardEvent, letter: string): boolean =>
   event.key.toUpperCase() === letter || event.code === `Key${letter}`
 
+/** Klawisze + i −, także te z klawiatury numerycznej i bez Shifta. */
+export const zoomStep = (event: KeyboardEvent): 1 | -1 | 0 =>
+  event.key === '+' || event.key === '=' ? 1 : event.key === '-' || event.key === '_' ? -1 : 0
+
 /** −1 dla klawiszy obrotu w lewo, 1 dla obrotu w prawo, 0 dla reszty. */
 export const turnOf = (event: KeyboardEvent): -1 | 0 | 1 =>
   isKey(event, 'A') || event.key === 'ArrowLeft' ? -1 : isKey(event, 'D') || event.key === 'ArrowRight' ? 1 : 0
@@ -153,11 +157,17 @@ export function useMoving(camera: Camera, active: boolean, walks = true): void {
 
 /** Po tylu ms od Esc przeglądarka znów pozwala chwycić kursor. */
 const RETRY_GRAB = 1400
+/** Tyle ms po puszczeniu klawisza Esc, którym zamknięto okno, gra czeka z chwytaniem kursora… */
+const AFTER_ESC = 120
+/** …a jeśli przeglądarka odbierze go mimo to w tym czasie, to wciąż ten sam Esc, a nie prośba o pauzę. */
+const SPENT_ESC = 900
 
 /**
  * Chwytanie kursora: po kliknięciu w loch mysz obraca głowę bez trzymania przycisku.
  * Na czas okien (`paused`) gra oddaje go sama i potem bierze z powrotem. Gdy odbiera go
  * przeglądarka (Esc albo inne okno), woła `onLost`; samego Esc gra wtedy nie słyszy.
+ * Esc, który gra usłyszała, zamknął jakieś okno: kursor wraca dopiero po jego puszczeniu,
+ * bo inaczej ten sam klawisz od razu by go odebrał i otworzyłby pauzę.
  */
 export function useMouseGrab(target: RefObject<HTMLElement | null>, paused: boolean, onLost: () => void): readonly [boolean, () => void] {
   const [grabbed, setGrabbed] = useState(false)
@@ -170,10 +180,14 @@ export function useMouseGrab(target: RefObject<HTMLElement | null>, paused: bool
     lost.current = onLost
   })
 
+  const esc = useRef({ down: false, at: -Infinity })
+  const later = useRef(0)
+
   const grab = useCallback(() => {
     const element = target.current
     if (!element?.requestPointerLock || document.pointerLockElement === element) return
     wanted.current = true
+    if (esc.current.down) return
     const ask = () => Promise.resolve(element.requestPointerLock())
     // Tuż po Esc przeglądarka odmawia, więc po chwili pytamy jeszcze raz. Potem zostaje przeciąganie i klawisze.
     ask().catch(() =>
@@ -182,6 +196,31 @@ export function useMouseGrab(target: RefObject<HTMLElement | null>, paused: bool
       }, RETRY_GRAB),
     )
   }, [target])
+
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') esc.current = { down: true, at: performance.now() }
+    }
+    const lift = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      esc.current = { down: false, at: performance.now() }
+      clearTimeout(later.current)
+      later.current = window.setTimeout(() => {
+        if (!pausedRef.current && wanted.current) grab()
+      }, AFTER_ESC)
+    }
+    // Puszczenia klawisza w innym oknie nie usłyszymy.
+    const leave = () => (esc.current.down = false)
+    window.addEventListener('keydown', press, true)
+    window.addEventListener('keyup', lift, true)
+    window.addEventListener('blur', leave)
+    return () => {
+      clearTimeout(later.current)
+      window.removeEventListener('keydown', press, true)
+      window.removeEventListener('keyup', lift, true)
+      window.removeEventListener('blur', leave)
+    }
+  }, [grab])
 
   useEffect(() => {
     const sync = () => {
@@ -195,7 +234,7 @@ export function useMouseGrab(target: RefObject<HTMLElement | null>, paused: bool
       const own = releasing.current
       releasing.current = false
       if (pausedRef.current) return
-      if (own) grab()
+      if (own || esc.current.down || performance.now() - esc.current.at < SPENT_ESC) grab()
       else lost.current()
     }
     const release = () => {

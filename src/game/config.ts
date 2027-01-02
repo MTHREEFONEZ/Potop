@@ -19,7 +19,7 @@ export const PLAYER_MAX_HP = 5
 export const MOST_PLAYERS = 8
 /**
  * Ile ruchów w turze ma każda postać oraz ile uniesie zaklęć i broni (premie z broni się sumują).
- * Klucz ma u każdego jedno osobne miejsce. Łowca kuleje, więc robi o jeden ruch mniej.
+ * Klucz ma u każdego jedno osobne miejsce. Łowca kuleje, a Wernyhora oszczędza nogi, więc robią o jeden ruch mniej.
  */
 export const HERO_RULES: Record<HeroKind, { moves: number; spells: number; weapons: number }> = {
   kmicic: { moves: 4, spells: 3, weapons: 2 },
@@ -27,17 +27,17 @@ export const HERO_RULES: Record<HeroKind, { moves: number; spells: number; weapo
   dama: { moves: 4, spells: 4, weapons: 1 },
   lowca: { moves: 3, spells: 3, weapons: 2 },
   papug: { moves: 4, spells: 3, weapons: 1 },
-  wernyhora: { moves: 2, spells: 3, weapons: 2 },
+  wernyhora: { moves: 3, spells: 3, weapons: 2 },
   spawacz: { moves: 4, spells: 3, weapons: 1 },
   krasnal: { moves: 5, spells: 3, weapons: 2 },
 }
-/** Zeberopodobny: tyle ruchów w turze daje Wernyhorze (tylko po odkrytych płytkach) i o tyle szybciej biegnie. */
-export const RIDE = { moves: 8, speed: 1.9 } as const
+/** Zeberopodobny: tyle ma w turze własnych ruchów (tylko po odkrytych płytkach), o tyle szybciej biegnie i tyle razy na turę przybiega na róg. */
+export const RIDE = { moves: 8, speed: 1.9, calls: 2 } as const
 /**
- * Gruz Wernyhory: tyle życia zabiera temu, na kogo spadnie, tyle udanych machnięć kilofem go usuwa,
- * a machnięcie udaje się, gdy na kostce wypadnie co najmniej `face`. Każda próba kosztuje ruch.
+ * Gruz Wernyhory: tyle życia zabiera temu, na kogo spadnie. Tyle ruchów kosztuje przebicie się kilofem przez jego gruz
+ * i przez każdy inny zawał.
  */
-export const RUBBLE = { damage: 1, digs: 2, face: 3 } as const
+export const RUBBLE = { damage: 1, moves: 2 } as const
 
 /**
  * Ile płytek ma cały loch, nie licząc startowej. Gdy się skończą, wszystkie nieodkryte wyjścia są zawalone.
@@ -71,6 +71,8 @@ export const PLAYER_DIE = [1, 2, 3, 4, 5, 6] as const
 export const WEAPON_BONUS: Record<WeaponKind, number> = { daggers: 1, sword: 2, axe: 3, wrecker: 5 }
 /** Co pies spawacz zespawa z dwóch takich samych broni. Miecza rozpierdolu nie da się już ulepszyć. */
 export const WELDS: Record<WeaponKind, WeaponKind | null> = { daggers: 'sword', sword: 'axe', axe: 'wrecker', wrecker: null }
+/** Miecz ze sztyletami też da się zespawać. */
+export const MIXED_WELD: WeaponKind = 'axe'
 /** Potwór podpalony spawarką: tyle życia traci na początku swojej tury i przez tyle tur płonie. */
 export const BURN = { damage: 1, turns: 3 } as const
 
@@ -89,10 +91,16 @@ export const CURSE = { strike: 1, bite: 1 } as const
 export const STUN_TIME = 10000
 /** Pokonany utopiec: tyle milisekund ma jego pogromca, żeby narysować kłódkę. */
 export const LOCK_TIME = 15000
-/** Klątwy krasnala w takiej kolejności, w jakiej stoją w jego księdze. Jedna na turę, za jeden ruch. */
+/** Klątwy krasnala w takiej kolejności, w jakiej stoją w jego księdze. Każda spala jeden zwój z plecaka i kosztuje ruch. */
 export const GNOME_HEXES = ['slow', 'disarm', 'silence', 'possess'] as const satisfies readonly HexKind[]
 /** O tyle ruchów mniej ma spowolniony gracz, ale zawsze zostaje mu przynajmniej jeden. */
 export const SLOWNESS = 2
+/** Tyle ze swoich ruchów krasnal może zrobić w opętanym ciele. */
+export const POSSESSION = 2
+/** Kmicic, który doczołga się do zdrowia, ma jeszcze w tej samej turze tyle ruchów, ale tylko raz na turę. */
+export const REVIVAL = 2
+/** Tyle ruchów zostaje Papugowi, gdy doleci na czyjeś ramię. */
+export const AFTER_FLIGHT = 1
 /** O tyle każde udane zaklęcie wydłuża Czarnej damie czas na następne, do końca walki. */
 export const SPELL_TIME_BONUS = 3000
 /** Jaka część rysunku musi się pokryć ze znakiem, żeby zaklęcie zadziałało. */
@@ -160,7 +168,7 @@ export const BEAST_DIE = [0, 0, 2, 2, 3, 3] as const
 /** Po tylu pokonanych przeciwnikach Łowca może się zmienić w bestię, choćby nikt nie był ranny. */
 export const BEAST_KILLS = 3
 /** Kac bestii: przez tyle następnych tur Łowca nie może się znów zmienić. */
-export const HANGOVER = 3
+export const HANGOVER = 1
 /** Bagnet Papuga tyle razy mnoży premię z broni, którą się na nim osadzi. */
 export const BAYONET = 2
 /** Strzał Papuga w nogę potwora, po bezbłędnej sekwencji uników i po drugiej, błyskawicznej. */

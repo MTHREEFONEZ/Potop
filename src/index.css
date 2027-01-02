@@ -997,6 +997,11 @@ button.slot:enabled:hover {
   height: calc(var(--px) * 58);
 }
 
+/* „Ozdrowienia” jest dłuższe niż karta łupu. */
+.window--swap .card--loot {
+  width: calc(var(--px) * 58);
+}
+
 .card--loot:disabled {
   opacity: 0.4;
   cursor: default;
@@ -1491,6 +1496,18 @@ button.slot:enabled:hover {
   align-content: start;
   gap: calc(var(--px) * 7);
   padding: 0 calc(var(--px) * 9);
+}
+
+/* Mapę można chwycić myszą i przesunąć. */
+.map__drag {
+  align-self: start;
+  background: #000;
+  cursor: grab;
+  touch-action: none;
+}
+
+.map__drag:active {
+  cursor: grabbing;
 }
 
 /* Pod mapą jest na to wolne miejsce, więc nic się nie przesuwa. */

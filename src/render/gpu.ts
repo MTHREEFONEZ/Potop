@@ -1,5 +1,6 @@
 import { SHADOW_BINS, type ShadowMap } from './lights.ts'
 import { bakeFloor, bakeSmoke, bakeWall, MAT, MAT_LEVELS, SMOKE_SIDE, type Texture } from './masonry.ts'
+import type { Panel } from './geometry.ts'
 import { tones } from './palette.ts'
 import type { Eye, Face, VisibleTile } from './raycast.ts'
 import { COVER_VERTEX, DATA, MAX_HALOS, PRESENT_FRAGMENT, PUFF_FRAGMENT, PUFF_VERTEX, RAMP_STEPS, WORLD_FRAGMENT } from './shaders.ts'
@@ -135,6 +136,9 @@ export function canDraw(): boolean {
   gl?.getExtension('WEBGL_lose_context')?.loseContext()
   return gl !== null
 }
+
+/** Ziarno wzoru, a od 128 w górę – zasłona, za którą jest znana droga. */
+const seedOf = ({ seed, known }: Panel): number => (seed & 127) + (known ? 128 : 0)
 
 /** Cała rozmowa z kartą graficzną: tekstury, opis sceny i kolejne przebiegi rysowania. */
 export class Gpu {
@@ -314,7 +318,7 @@ export class Gpu {
       }
       veils.forEach(({ border }, i) => {
         put(row, DATA.veils + i * 2, (border.ax + border.bx) / 2, (border.ay + border.by) / 2, border.nx, border.ny)
-        put(row, DATA.veils + i * 2 + 1, border.seed & 127)
+        put(row, DATA.veils + i * 2 + 1, seedOf(border))
       })
       shades.forEach(({ x, y, r }, i) => put(row, DATA.shades + i, x, y, r))
     })
@@ -329,7 +333,7 @@ export class Gpu {
       put(row, column + 1, panel.nx, panel.ny, kind, tile)
       // Początek wzoru zależy od płaszczyzny, a nie od kawałka muru, który na niej leży.
       const plane = Math.round((panel.ax * panel.nx + panel.ay * panel.ny) * 1000)
-      put(row, column + 2, hash2(plane, panel.nx + panel.ny * 3) * 8, panel.seed & 127)
+      put(row, column + 2, hash2(plane, panel.nx + panel.ny * 3) * 8, seedOf(panel))
     }
     gl.activeTexture(gl.TEXTURE0 + UNIT.data)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, DATA.faceRow + Math.ceil(count / DATA.facesPerRow), gl.RGBA, gl.FLOAT, data)

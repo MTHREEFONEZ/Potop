@@ -45,19 +45,19 @@ Okno pojawia się po wyborze postaci. Ustawienia obowiązują do końca gry; dom
 | mysz | rozglądanie się; pierwsze kliknięcie chwyta kursor (bez chwytania: przytrzymaj przycisk i przesuń) |
 | `A` `D` / `←` `→` | przytrzymaj, żeby się obrócić |
 | `W` `S` / `↑` `↓` | przytrzymaj, żeby iść w przód lub w tył; `W` prowadzi też przez przejścia na sąsiednie płytki i w teleport |
-| `E` albo kliknięcie rzeczy na środku ekranu | podnieś przedmiot, zamień albo zespawaj broń, otwórz skrzynię, zapal świecę, uzdrów się |
-| `F` | u Łowcy Bestii przemiana, a po niej łowy; u Papuga zaglądanie do ciemnego przejścia; u Wernyhory róg, czyli wsiadanie i zsiadanie; u psa spawacza maska; u krasnala księga klątw |
-| `R` | Papug leci na ramię innego gracza (cała tura); Wernyhora z siodła zasypuje pole za sobą |
+| `E` albo kliknięcie rzeczy na środku ekranu | podnieś przedmiot, zamień broń lub zwój, zespawaj broń, otwórz skrzynię, zapal świecę, uzdrów się |
+| `F` | u Łowcy Bestii przemiana, a po niej łowy; u Papuga zaglądanie do ciemnego przejścia; u Wernyhory róg, czyli wsiadanie i zsiadanie; u krasnala księga klątw |
+| `R` | Papug leci na ramię innego gracza; Wernyhora z siodła zasypuje pole za sobą |
 | `G` | wyrzuć rzecz na ziemię, bez utraty ruchu |
 | `E` po rzucie Łowcy | gwóźdź: cofnij czas i rzuć jeszcze raz (`Spacja` przyjmuje wynik) |
 | `Z` `X` `C` `V` `B` | unik: wciśnij klawisz z ekranu, a gdy świeci się kilka, wszystkie naraz; w wykończeniówce: wciśnij klawisz, gdy przelatuje przez pole na środku |
 | `Spacja` / `Enter` / kliknięcie | rzut kostką |
 | `E` / kliknięcie / `1`–`4` | zaklęcie z plecaka, gdy potwór jest ogłuszony (u krasnala `4`–`6` to echa); gdy masz różne zwoje, `A` `D` wskazuje, który rzucisz; `T` rezygnuje |
-| `1`–`4` albo kliknięcie zwoju poza walką | czar śmierci albo zwój ozdrowienia, za 1 ruch |
+| `1`–`4` albo kliknięcie zwoju poza walką | czar śmierci za 1 ruch albo zwój ozdrowienia, także wtedy, gdy nie masz już ruchów (u krasnala `6` to echo ozdrowienia) |
 | `T` | oddaj turę (gdy zostały ruchy, naciśnij dwa razy) |
 | `P` albo przycisk na dole | w turze bota: przejdź na swoją postać albo wróć na podgląd |
 | `H` | karta z nazwami i opisami rzeczy oraz sterowaniem: naciśnij, żeby ją rozwinąć lub zwinąć, albo przytrzymaj, żeby tylko zajrzeć |
-| `M` | mapa lochu; gdy jest za duża na okno, `W` `A` `S` `D` ją przesuwa |
+| `M` | mapa lochu: `W` `A` `S` `D` albo mysz przesuwa, `+` `-` albo kółko przybliża, spacja wraca do aktywnego gracza |
 | `Esc` | pauza, a w niej opcje: czułość myszy, szybkość obrotu `A` `D` i głośność; przeglądarka pamięta je na tym komputerze |
 | `+` `−` | przybliż lub oddal małą mapę |
 
@@ -112,7 +112,7 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 
 **Kmicic**
 
-- *Czołganie.* Gdy padnie, może przeczołgać się po odkrytych płytkach o 4 pola, nawet pod potworem, a w następnej turze znowu o 4. Musi tylko spod niego wyjść. Na polu uzdrowienia od razu wstaje z pełnym życiem i w następnej turze gra normalnie. Jeśli nie dojdzie, odzyskuje siły jak każdy.
+- *Czołganie.* Gdy padnie, może przeczołgać się po odkrytych płytkach o 4 pola, nawet pod potworem, a w następnej turze znowu o 4. Musi tylko spod niego wyjść. Na polu uzdrowienia od razu wstaje z pełnym życiem i ma jeszcze 2 ruchy, ale tylko raz na turę. Jeśli nie dojdzie, odzyskuje siły jak każdy.
 - *Fechmistrz.* Gdy ma miecz, odkłada świecę i w drugiej ręce trzyma drugi miecz. Do każdego ataku dorzuca kostkę czworościenną (1–4). Bez miecza wraca do niego świeca, ale zgaszona.
 
 **Szamanka**
@@ -133,48 +133,49 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 - *Łowy.* Gdy inny gracz ma 1 życie albo gdy Łowca pokona 3 przeciwników, może zmienić się w bestię (`F`), także w walce przed swoim rzutem. Bestia dorzuca do ataku kostkę sześciościenną (✕ ✕ 2 2 3 3) i widzi w ciemności, ale nie używa egzorcyzmu ani premii z broni.
 - *Pasy krwi.* Bestia widzi je na podłodze i na mapie: prowadzą do gracza z 1 życiem i do każdego ujawnionego potwora, do którego jest droga. Wybiera jeden i biegnie nim do końca za 1 ruch. Potwory po drodze omija, a gdy się nie da, przeskakuje. Gracza powala bez walki i zabiera mu jedną rzecz; jeśli nie ma na nią miejsca, rzecz zostaje na ziemi. Tego samego gracza nie zaatakuje drugi raz, a jego krew nie budzi bestii, dopóki się nie uzdrowi przy źródle, na płytce startowej albo zwojem ozdrowienia. Samo wstanie z 1 życiem nie wystarcza. Z potworem walczy jak zwykle.
 - *Powrót.* Po powaleniu gracza albo po walce, wygranej lub przegranej, wraca do ludzkiej postaci. Gdy bestię obudziły trzy zwycięstwa, liczą się od nowa od chwili, w której znów jest człowiekiem. Przeciwnicy pokonani jako bestia się nie liczą. Przemiana, którą obudziła krew gracza z 1 życiem, licznika nie zeruje.
-- *Kac bestii.* Po powrocie do ludzkiej postaci nie zmieni się znowu do końca tej tury ani w trzech następnych, choćby ktoś ledwie żył. W tym czasie zatacza się na boki, a licznik przy świecy jest zielony.
+- *Kac bestii.* Po powrocie do ludzkiej postaci nie zmieni się znowu do końca tej tury ani w następnej, choćby ktoś ledwie żył. Uzdrowienie od razu usuwa kaca. W tym czasie zatacza się na boki, a licznik przy świecy jest zielony.
 
 **Papug**
 
 - *Bagnet.* Zawsze ma w rękach pistolet z bagnetem i jedno miejsce na broń, którą na nim osadza. Jej premia liczy się podwójnie: sztylety dają 2, miecz 4, a topór 6.
 - *Strzał w nogę.* Po bezbłędnej sekwencji uników strzela i zabiera potworowi 1 życie. Potem leci druga, błyskawiczna sekwencja: bezbłędna to drugi strzał za 1 życie, a pomyłka nic nie kosztuje.
 - *Wabienie.* Raz na turę (`F`) odkrywa płytkę bez wchodzenia na nią: macha w progu skrzydłami i ćwierka. Nie traci na to ruchu. Potwór, który tam siedział, wychodzi zdezorientowany i w najbliższej turze potworów stoi w miejscu.
-- *Na ramię.* `R` przenosi go na ramię innego gracza, na jego pole, i leczy tego gracza o 1. Zajmuje to całą turę, więc trzeba mieć wszystkie ruchy.
+- *Na ramię.* `R` przenosi go na ramię innego gracza, na jego pole, i leczy tego gracza o 1. Trzeba mieć wszystkie ruchy, a po lądowaniu zostaje mu 1.
 
 **Wernyhora**
 
-- *Jazda na zeberopodobnym.* Na początku tury dmie w róg (`F`) i wskakuje na wierzchowca. Ma wtedy 8 ruchów, ale tylko po odkrytych płytkach. Rzeczy zbiera z siodła bez utraty ruchu. `F` drugi raz to zejście: w tej turze zostają mu najwyżej 2 ruchy, a pieszo zawsze ma 2 na turę. Wierzchowiec ucieka, gdy pojawi się potwór albo zjawa.
+- *Jazda na zeberopodobnym.* Dmie w róg (`F`) i wskakuje na wierzchowca, najwyżej 2 razy na turę, także gdy sam nie ma już ruchów. Wierzchowiec ma własne 8 ruchów, ale tylko po odkrytych płytkach, a zawały przebija z rozpędu za 1 ruch. Rzeczy zbiera z siodła bez utraty ruchu. `F` w siodle to zejście: pieszo ma osobne 3 ruchy na turę. Wierzchowiec ucieka, gdy pojawi się potwór albo zjawa.
 - *Gruz.* Raz na turę, z siodła, może zasypać pole, z którego przyjechał (`R`). Nie kosztuje to ruchu. Kto tam stoi, traci 1 życie i przesuwa się na najbliższe wolne pole, w miarę możliwości nie na to z Wernyhorą. Nie da się zasypać płytki startowej, źródła, teleportu ani pola z potworem.
-- *Kopanie.* Kto chce przejść przez gruz, idzie na niego i kopie kilofem. Każda próba kosztuje ruch i udaje się, gdy na kostce wypadnie co najmniej 3. Trzeba dwóch udanych.
+- *Kopanie.* Każdy gracz może przebić się przez zawał albo zasypane pole. Wystarczy na nie iść: kopanie kilofem kosztuje 2 ruchy i zawsze się udaje. Nie da się przekopać ściany, za którą jest teleport, ani brzegu lochu, gdy wszystkie płytki są już odkryte. Gruz na swojej drodze rozbijają też potwory.
 
 **Pies spawacz**
 
-- *Spawanie.* Ma jedno miejsce na broń. Gdy na ziemi leży taka sama, `E` spawa obie w mocniejszą: sztylety w miecz, miecze w topór, a topory w miecz rozpierdolu, który dodaje do rzutu 5. Nie kosztuje to ruchu.
-- *Magiczna spawarka.* W ogóle nie zna strachu, więc nie ma zwidów, paniki ani zjaw. Gdy jest ciemno, a jego świeca zgasła, sam opuszcza maskę i widzi wszystko na zielono. `F` zakłada ją i zdejmuje, kiedy indziej też.
+- *Spawanie.* Ma jedno miejsce na broń. Gdy na ziemi leży taka sama, `E` spawa obie w mocniejszą: sztylety w miecz, miecze w topór, a topory w miecz rozpierdolu, który dodaje do rzutu 5. Z miecza i sztyletów też robi topór. Nie kosztuje to ruchu.
+- *Magiczna spawarka.* W ogóle nie zna strachu, więc nie ma zwidów, paniki ani zjaw. Nie nosi świecy: maskę ma zawsze na pysku i widzi przez nią wszystko na zielono, a drogę oświetla mu spawarka.
 - *Podpalenie.* Potwora, którego odkryje w ciemnej komnacie, na początku walki podpala. Potwór traci 1 życie na początku każdej ze swoich trzech najbliższych tur. Ogień gaśnie, gdy walka się kończy.
 
 **Krasnal**
 
 - *Niezdara.* Ma 5 ruchów na turę, ale na początku walki nie robi uników: potyka się o własną brodę, a potwór zawsze trafia pierwszy. Przed zjawami ucieka jak każdy.
-- *Echo zaklęć.* Każde zaklęcie rzucone w tej grze przez kogokolwiek zostawia jedno echo. Gdy krasnal ogłuszy potwora we własnej turze, może za 1 ruch rzucić zaklęcie z tej puli, także gdy nie ma żadnego zwoju. Użyte echo znika z puli i nie zostawia nowego.
-- *Księga klątw.* Poza walką `F` otwiera księgę. Raz na turę, za 1 ruch, rysuje jedną z klątw.
+- *Echo zaklęć.* Każde zaklęcie rzucone w tej grze przez kogokolwiek zostawia jedno echo. Gdy krasnal ogłuszy potwora we własnej turze, może za 1 ruch rzucić zaklęcie z tej puli, także gdy nie ma żadnego zwoju. Echo ozdrowienia rzuci też poza walką. Użyte echo znika z puli i nie zostawia nowego.
+- *Księga klątw.* Poza walką `F` otwiera księgę. Każda klątwa spala wybrany zwój z plecaka i kosztuje 1 ruch (opętanie samego ruchu nie zabiera). Ofiarę zawsze wybiera krasnal. Każda klątwa jest w grze jedna i przechodzi na nową ofiarę, ale ktoś może mieć naraz kilka różnych.
 
-| Klątwa | Co robi | Kto obrywa |
-| --- | --- | --- |
-| spowolnienie | zabiera 2 ruchy w następnej turze (zostaje co najmniej 1) | losowy gracz, im bliżej, tym chętniej |
-| rozbrojenie: broń | w następnej turze broń nic nie dodaje | wybiera krasnal |
-| rozbrojenie: zwoje | w następnej turze nie można czytać zwojów | wybiera krasnal |
-| opętanie | krasnal od razu gra całą turę w cudzym ciele. W walce zawsze pudłuje, a po pierwszych obrażeniach ucieka i wraca do siebie | wybiera krasnal |
+| Klątwa | Co robi |
+| --- | --- |
+| spowolnienie | zabiera 2 ruchy w następnej turze (zostaje co najmniej 1) |
+| rozbrojenie: broń | w następnej turze broń nic nie dodaje |
+| rozbrojenie: zwoje | w następnej turze nie można czytać zwojów |
+| opętanie | krasnal robi do 2 ze swoich ruchów w cudzym ciele, a potem wraca do siebie i gra dalej. W walce zawsze pudłuje, a po pierwszych obrażeniach ucieka i wraca |
 
 ### Plecak
 
 - Każdy ma 3 miejsca na zaklęcia, 2 na broń i osobne miejsce na 1 klucz. Czarna dama ma 4 na zaklęcia i 1 na broń, a Papug i pies spawacz po 1 na broń.
+- Gdy miejsca na zwoje są zajęte, `E` nad zwojem otwiera okno zamiany, tak jak przy broni.
 - `G` wyrzuca wybraną rzecz na ziemię. Nie kosztuje to ruchu, a podnieść może ją każdy.
 
 ### Tura i loch
 
-- Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy (Łowca 3, a Wernyhora 2 pieszo i 8 w siodle).
+- Po płytce chodzisz swobodnie i za darmo. Ruch kosztuje dopiero przejście na sąsiednią płytkę, a w turze masz 4 ruchy (Łowca 3, a Wernyhora 3 pieszo i osobne 8 w siodle).
 - Na sąsiednią płytkę wychodzi się tylko przodem. Na odkrytą płytkę wchodzisz, schylając się pod łukiem. Przy wejściu w nieznane mrok zamyka się na progu i rozstępuje za nim.
 - Wejście w ciemność losuje płytkę. Ty decydujesz, jak ją obrócić, byle dało się do niej wejść. Podgląd pokazuje, jak łączy się z sąsiednimi.
 - Zwykły loch ma 128 płytek i startową: 64 zwykłe komnaty i 64 miejsca na korytarze. Z tych drugich 8 zajmują komnaty ze źródłem, 8 komnaty z teleportem, a 48 prawdziwe korytarze. Kształt mapy zależy od was. Gdy odkryjecie ostatnią płytkę, wszystkie pozostałe wyjścia okazują się zawalone. Ile już znacie, widać nad dużą mapą (`M`).
@@ -184,7 +185,7 @@ Przed grą wybierasz postać, a bot bierze jedną z pozostałych. W grze lokalne
 
 ### Uzdrowienie i teleporty
 
-- Na płytce startowej i przy źródle `E` przywraca całe życie i zdejmuje udrękę oraz wszystkie klątwy. Nie kosztuje to ruchu.
+- Na płytce startowej i przy źródle `E` przywraca całe życie i zdejmuje udrękę, kaca oraz wszystkie klątwy. Nie kosztuje to ruchu.
 - Teleport jest w ścianie komnaty. Budzi się, gdy w lochu są co najmniej dwa.
 - Wejście w teleport otwiera mapę z wyborem celu. Podróż kosztuje 1 ruch.
 
@@ -246,7 +247,7 @@ Każdy zwój zajmuje miejsce w plecaku i działa raz (tylko Czarna dama zachowuj
 - *Udręka* zabiera 1 punkt życia na początku każdej tury przeklętego gracza. Zdejmuje ją źródło, płytka startowa, zwój ozdrowienia albo omdlenie. Mała czaszka przy życiu i punktach pokazuje, kogo dręczy.
 - Przemianę i początek lotu widzisz z zewnątrz, a potem kamera wlatuje w nietoperza i dalej lecisz jego oczami.
 - Nietoperz ląduje przy źródle i wraca do własnej postaci: ma pełne życie, a strach, panika i udręka znikają.
-- Celny cios ogłusza potwora: kręci mu się w głowie i skacze z nogi na nogę. Kto ma zaklęcie, ma wtedy 10 sekund, żeby je dorzucić. Bez zaklęcia potwór od razu oddaje cios.
+- Celny cios ogłusza potwora: kręci mu się w głowie i skacze z nogi na nogę. Kto ma zaklęcie, ma wtedy 10 sekund, żeby je dorzucić. Gdy wybierze zwój, czas na rysowanie liczy się od nowa, ale tylko raz na każdy zwój. Bez zaklęcia potwór od razu oddaje cios.
 - Na pergaminie trzeba jedną kreską narysować znak, od S do K. Kto oderwie rękę przed K, zaczyna od nowa. Gdy pokryje się w co najmniej 50%, pergamin płonie, a zaklęcie działa. Liczy się kierunek, a zbędne kreski obniżają wynik.
 - Nieudany znak nie zużywa ani zaklęcia, ani ruchu. W walce można próbować, dopóki nie minie czas, a poza nią bez pośpiechu.
 
@@ -278,7 +279,9 @@ Loch wygląda jak wielkie gniazdo: ceglany i omszały, ale leżą w nim siano, g
 
 ### Mapa
 
-Jasne płytki to miejsca z pochodniami, ciemne to miejsca bez światła, niebieskie to komnaty, w których wieje, a turkusowe to pola rozświetlone przez Szamankę. Na mapie widać też graczy, żywe potwory, skrzynie, leżące przedmioty, źródła i teleporty. Legenda jest w dużej mapie pod `M`.
+Jasne płytki to miejsca z pochodniami, ciemne to miejsca bez światła, niebieskie to komnaty, w których wieje, a turkusowe to pola rozświetlone przez Szamankę. Na mapie widać też graczy, żywe potwory, skrzynie, leżące przedmioty, źródła i teleporty. Legenda jest w dużej mapie pod `M`. Otwiera się ona zawsze na aktywnym graczu, którego pole ma żółtą ramkę.
+
+W samym lochu przejścia też się różnią: nieodkryte okala fioletowy wir iskier, zawalone jest zabite deskami i sypie się z niego pył, a przez wolne prowadzą ślady butów. Tak samo jest ze znakiem na podłodze: fioletowa strzałka, czerwony krzyżyk i zielona strzałka. Na mapie nieodkryte przejście jest fioletowe, a zawał czerwony.
 
 ## Strojenie
 
@@ -306,6 +309,7 @@ Wszystkie liczby są w `src/game/config.ts`. Najczęściej przydadzą się:
 | `GHOST_DIE`, `SPELL_TIME_BONUS` | kostka Czarnej damy i dodatkowy czas za każde jej udane zaklęcie |
 | `HERO_RULES`, `HANGOVER` | ruchy i miejsca w plecaku każdej postaci oraz długość kaca bestii |
 | `RIDE`, `RUBBLE` | jazda Wernyhory, gruz i kopanie |
+| `POSSESSION`, `REVIVAL`, `AFTER_FLIGHT` | ruchy w opętanym ciele, po wstaniu Kmicica i po locie Papuga |
 | `WELDS`, `BURN` | co z czego spawa pies spawacz i jak długo płonie potwór |
 | `LOCK_TIME`, `SLOWNESS` | czas na kłódkę i ile ruchów zabiera spowolnienie |
 | `PARADE` | długość intra |

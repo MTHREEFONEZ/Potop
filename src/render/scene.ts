@@ -1,4 +1,4 @@
-import { DURATION, FEAR_MAX, RUBBLE } from '../game/config.ts'
+import { DURATION, FEAR_MAX } from '../game/config.ts'
 import { cellKey, inGlow, neighbour, passageAt, portalsAwake, sameCell, tileAt, turnDir } from '../game/dungeon.ts'
 import {
   bodyOf,
@@ -73,7 +73,7 @@ import { drawBurst, drawTag, drawEmber, drawGale, drawSparkle, drawWick } from '
 import { drawFlyingEye, EYE_UNIT } from './eye.ts'
 import { candleOf, drawFigure, FIGURE_UNIT } from './figures.ts'
 import { BURST, CUT, filmOf, finaleOf, gloomOf, HIT, isBloody, isFilmed, poolsOf, ripOf, sliceOf, type Film, type Finale, type Rip } from './finisher.ts'
-import { ARCH_TOP, CEILING, DOOR, geometryOf, ROOM, type Door, type Panel, type Prop, type Slab } from './geometry.ts'
+import { ARCH_SPRING, ARCH_TOP, CEILING, DOOR, geometryOf, ROOM, type Door, type Panel, type Prop, type Slab } from './geometry.ts'
 import { DEBUT, debutKind, debutOf, isBossDebut, overheadAt, SCARS } from './entrance.ts'
 import { drawWriting, sizeOf, writingOn } from './graffiti.ts'
 import { drawNest, NEST_UNIT } from './nest.ts'
@@ -193,11 +193,20 @@ const WRITTEN = { chamber: 0.085, corridor: 0.05 } as const
 /** Tyle kłębów czarnej mgły jest na płytce gracza i na coraz dalszych. */
 const MIST = [26, 18, 12, 8, 6] as const
 
-const WAY_INK: Record<'dark' | 'open' | 'portal', Ink> = {
-  dark: { ramp: tones(3, '#8f6a2c', '#d9a066', '#fbf236'), glows: true, grain: 0.3 },
+const WAY_INK: Record<'dark' | 'open' | 'portal' | 'rubble', Ink> = {
+  dark: { ramp: tones(3, '#5b3a9a', '#9a6cf0', '#dcc4ff'), glows: true, grain: 0.3 },
+  rubble: { ramp: tones(3, '#7a1f1c', '#c8452f', '#ff8a4a'), glows: true, grain: 0.3 },
   open: { ramp: tones(3, '#4b692f', '#6abe30', '#99e550'), glows: true, grain: 0.3 },
   portal: { ramp: tones(3, '#1d6f63', '#34bd98', '#9ff2dc'), glows: true, grain: 0.3 },
 }
+
+/** Nieznane przejście okala wir fioletowych iskier, a ze stropu nad zawałem sypie się pył. */
+const UNKNOWN_MOTES = tones(3, '#5a2fb0', '#9a5cff', '#c49bff')
+const GRIT = tones(3, '#3d332c', '#85705a', '#c9b08a')
+const PLANK: Ink = { ramp: tones(5, '#1f130d', '#4d2f1c', '#85552f', '#b98248'), edge: pack('#120a07'), grain: 1.1 }
+const NAIL: Ink = { ramp: tones(3, '#3b3f4a', '#9badb7', '#e8eef2'), grain: 0.2 }
+/** Ślady butów prowadzą przez przejścia, którymi da się po prostu przejść. */
+const STEP: Ink = { ramp: tones(3, '#6b4a1e', '#b9832f', '#f2c25a'), glows: true, grain: 1, alpha: 0.72 }
 
 const WISP = {
   outer: { ramp: tones(4, '#157a6c', '#34bd98', '#8ff0d8'), glows: true, grain: 1.2 },
@@ -408,7 +417,7 @@ export class SceneRenderer {
       this.dread = fear
       this.night = night
     }
-    const veiled = own && !isIntro(state.phase) && state.phase.name !== 'wake' && state.phase.name !== 'handover' && (isMasked(own) || own.phase.name === 'weld' || own.phase.name === 'ignite') ? 1 : 0
+    const veiled = own && !isIntro(state.phase) && state.phase.name !== 'handover' && (isMasked(own) || own.phase.name === 'weld' || own.phase.name === 'ignite') ? 1 : 0
     this.visor = this.owner === owner ? this.visor + Math.sign(veiled - this.visor) * Math.min(Math.abs(veiled - this.visor), dt * 3.2) : veiled
     if (fear === 1 && this.dread > 0.985) this.dread = 1
     this.owner = owner
@@ -775,7 +784,7 @@ export class SceneRenderer {
         }
         const next = tileAt(tiles, cell)!
         firesOf(next)
-        if (!before.has(cellKey(cell)) && !after.has(cellKey(cell))) veils.push(door)
+        if (!before.has(cellKey(cell)) && !after.has(cellKey(cell))) veils.push({ ...door, border: { ...door.border, known: true } })
       }
       if (tile.monster || (sameCell(tile, goal) && phase.name === 'foeDead')) shades.push({ x: tile.x + Math.sin(this.camera.front) * 0.1, y: tile.y - Math.cos(this.camera.front) * 0.1, r: 0.2 })
       if (tile.chest || (tile.healing && !isStart(tile))) shades.push({ x: tile.x, y: tile.y, r: 0.19 })
@@ -876,6 +885,7 @@ export class SceneRenderer {
   private auraAt(visible: VisibleTile, x: number, y: number): number {
     let most = 0
     for (const { border } of visible.veils) {
+      if (border.known) continue
       const d = Math.hypot(x - (border.ax + border.bx) / 2, y - (border.ay + border.by) / 2)
       most = Math.max(most, clamp01(1.25 - d / 0.3))
     }
@@ -921,6 +931,7 @@ export class SceneRenderer {
           add(visible, stone.x, stone.y, stone.height, stone.size, (o) => drawStone(view, o, stone.seed), { bias: 0.04 })
         }
         for (const item of geometry.props) this.addProp(add, visible, item, time)
+        if (!isIntro(phase)) this.addSigns(queue, visible, state, time)
         if (!isIntro(phase)) for (const slab of geometry.slabs) this.addWriting(queue, visible, slab, state)
       }
       if (tile.chest) this.addChest(add, visible, phase, active, elapsed, time)
@@ -1016,21 +1027,27 @@ export class SceneRenderer {
   private addCaveIn(add: Add, state: GameState, tiles: readonly VisibleTile[], elapsed: number): void {
     const { view, front } = this
     const { phase, tiles: map } = state
-    if (phase.name !== 'bury' && phase.name !== 'dig') return
-    const { cell } = currentPlayer(state)
+    const smashes = phase.name === 'walk' && phase.smash
+    if (phase.name !== 'bury' && phase.name !== 'dig' && !smashes) return
+    const cell = phase.name === 'walk' ? phase.from : currentPlayer(state).cell
     const into = vectorOf(phase.dir)
     const near = tiles.find(({ tile }) => sameCell(tile, cell))
     if (!near) return
     const dust = (x: number, y: number, h: number, t: number, seed: number, count: number, reach: number, colors: readonly Color[]) => {
       if (t > 0 && t < 1) add(near, x, y, h, SPLINTER, (o) => drawBurst(view, o.x, o.y, t, seed, { count, reach: front.height * reach, fall: front.height * 0.12, colors, size: Math.min(o.scale, front.height / 90) * 2.6 }), { glow: 0.7, bias: 0.1 })
     }
+    if (phase.name === 'walk') {
+      // Zeberopodobny wpada w zawał z rozpędu: gruz pryska na wszystkie strony.
+      for (let i = 0; i < 5; i++) dust(cell.x + into.x * 0.5, cell.y + into.y * 0.5, 0.1 + i * 0.06, (elapsed - i * 35) / 760, 280 + i, 120, 0.62, i % 2 ? [C.greyDark, C.grey, C.tan, C.white] : DUST)
+      return
+    }
     if (phase.name === 'dig') {
       PICKS.forEach((at, i) => dust(cell.x + into.x * 0.46, cell.y + into.y * 0.46, 0.17 - i * 0.02, (elapsed - at) / 620, 260 + i, 46, 0.3, i % 2 ? [C.yellow, C.orange, C.white, C.grey] : DUST))
-      if (phase.face >= RUBBLE.face) for (const late of [0, 120, 260]) dust(cell.x + into.x * 0.45, cell.y + into.y * 0.45, 0.2, (elapsed - PICKS[2] - late) / 900, 266 + late, 110, 0.5, DUST)
+      for (const late of [0, 120, 260]) dust(cell.x + into.x * 0.45, cell.y + into.y * 0.45, 0.2, (elapsed - PICKS[2] - late) / 900, 266 + late, 110, 0.5, DUST)
       return
     }
     if (elapsed < BURY.kicks) return
-    const buried = { ...map, [cellKey(phase.target)]: { ...tileAt(map, phase.target)!, rubble: RUBBLE.digs } }
+    const buried = { ...map, [cellKey(phase.target)]: { ...tileAt(map, phase.target)!, rubble: true } }
     const { stones } = geometryOf(buried, near.tile)
     for (const stone of stones) {
       if ((stone.x - cell.x) * into.x + (stone.y - cell.y) * into.y < 0.4) continue
@@ -1221,13 +1238,90 @@ export class SceneRenderer {
     }
   }
 
-  /** Strzałka na podłodze przed przejściem, na które patrzy gracz. */
+  /**
+   * Znaki, po których z daleka widać, dokąd prowadzi przejście: nieodkryte okala wir fioletowych iskier,
+   * zawalone zabijają deski i sypie się z niego pył, a przez wolne prowadzą ślady butów.
+   */
+  private addSigns(queue: Queue, visible: VisibleTile, state: GameState, time: number): void {
+    const { eye, rays, view } = this
+    const { tile, geometry } = visible
+    for (const { dir, arch, border } of geometry.doors) {
+      const passage = passageAt(state.tiles, tile, dir)
+      const from = passage === 'rubble' ? arch : border
+      const [mx, my] = [(from.ax + from.bx) / 2, (from.ay + from.by) / 2]
+      // Zza muru i zza pleców nic nie widać.
+      if ((eye.x - mx) * from.nx + (eye.y - my) * from.ny < 0.03) continue
+      /** Punkt przed przejściem: w bok, w górę i w głąb komnaty. */
+      const spot = (side: number, h: number, out: number): readonly [number, number, number] => [mx - from.ny * side + from.nx * out, my + from.nx * side + from.ny * out, h]
+      const flat = ([x, y, h]: readonly [number, number, number]): readonly [number, number] | null => {
+        const z = rays.depthOf(x, y)
+        return z < 0.08 ? null : [eye.center + (eye.focal * rays.sideOf(x, y)) / z, -(eye.horizon + (eye.focal * (eye.h - h)) / z)]
+      }
+      const depth = rays.depthOf(mx, my)
+      if (depth < 0.1) continue
+      if (passage === 'dark') {
+        this.addMotes(queue, { x: mx, y: my }, 64, 0.22, time, (i, luck, age) => {
+          // Iskry pełzną w górę po łuku i wciąga je ciemność.
+          const turn = (luck + age * 0.35) % 1
+          const wide = DOOR * (1 - age * 0.45)
+          const along = turn * 2.4 - 1.2
+          return Math.abs(along) > 1
+            ? spot(Math.sign(along) * wide, ARCH_SPRING * hash2(i, 94), 0.03)
+            : spot(Math.sin((along * Math.PI) / 2) * wide, ARCH_SPRING + Math.cos((along * Math.PI) / 2) * (ARCH_TOP - ARCH_SPRING) * (1 - age * 0.45), 0.03)
+        }, UNKNOWN_MOTES, 1.45)
+        continue
+      }
+      if (passage === 'open') {
+        // Każdą parę śladów rysuje ta płytka, po której stronie stoi patrzący.
+        queue.push({
+          z: depth + 0.1,
+          draw: () => {
+            const brush = new Brush(view, { x: 0, y: 0, scale: 1, seed: 19, visible: (px, py) => view.isOpen(px, py, rays.depthOf(mx, my) - 0.3) })
+            for (let i = 0; i < 4; i++) {
+              const way = i % 2 ? 1 : -1
+              const sole = (out: number, long: number, wide: number) => {
+                const corners = [[-wide, 0], [-wide * 0.9, long], [wide * 0.7, long], [wide, 0]].map(([side, more]) => flat(spot(way * 0.042 + side, 0.002, out - more)))
+                if (corners.every((corner) => corner !== null)) brush.poly(corners, STEP, 0.6)
+              }
+              const out = 0.2 - i * 0.075
+              sole(out, 0.036, 0.015)
+              sole(out + 0.022, 0.014, 0.012)
+            }
+          },
+        })
+        continue
+      }
+      if (passage !== 'rubble') continue
+      this.addMotes(queue, { x: mx, y: my }, 16, 0.3, time, (i, luck, age) => spot((luck - 0.5) * 2 * DOOR * 0.9, mix(ARCH_TOP - 0.03, 0.01, age * age), 0.01 + hash2(i, 95) * 0.05), GRIT)
+      const [cx, cy] = [mx + from.nx * 0.04, my + from.ny * 0.04]
+      const light = clamp01(Math.max(0.1, rays.glowAt(visible, cx, cy, 0.25) * 1.9))
+      queue.push({
+        z: depth - 0.03,
+        draw: () => {
+          const brush = new Brush(view, { x: 0, y: 0, scale: 1, seed: 23 + dir, light, visible: (px, py) => view.isOpen(px, py, depth - 0.08) })
+          const wide = DOOR + 0.045
+          const lean = (hash2(border.seed, 96) - 0.5) * 0.05
+          // Dwie deski na krzyż i jedna w poprzek, przybite do muru.
+          for (const [low, high] of [[0.1, 0.34 + lean], [0.36 - lean, 0.12], [0.235, 0.215]] as const) {
+            const corners = [spot(-wide, low - 0.024, 0.02), spot(-wide, low + 0.024, 0.02), spot(wide, high + 0.024, 0.02), spot(wide, high - 0.024, 0.02)].map(flat)
+            if (corners.every((corner) => corner !== null)) brush.poly(corners, PLANK, 0.5)
+            for (const end of [-1, 1]) {
+              const nail = flat(spot(end * (wide - 0.018), end < 0 ? low : high, 0.02))
+              if (nail) brush.ellipse(nail[0], nail[1], (0.006 * eye.focal) / depth, (0.006 * eye.focal) / depth, NAIL, 0.2)
+            }
+          }
+        },
+      })
+    }
+  }
+
+  /** Strzałka na podłodze przed przejściem, na które patrzy gracz; przed zawałem jest to krzyżyk. */
   private addWay(state: GameState, queue: Queue, time: number): void {
     const { eye, rays, view } = this
     const { cell, dir } = currentPlayer(state)
     const passage = passageAt(state.tiles, cell, dir)
     const portal = currentTile(state).portal === dir
-    const kind = passage === 'dark' || passage === 'open' ? passage : portal && portalsAwake(state.tiles) ? 'portal' : null
+    const kind = passage === 'dark' || passage === 'open' || passage === 'rubble' ? passage : portal && portalsAwake(state.tiles) ? 'portal' : null
     // Czołgać się można tylko po odkrytych polach.
     if (!kind || (kind !== 'open' && canCrawl(state))) return
     const { x: fx, y: fy } = vectorOf(dir)
@@ -1246,6 +1340,13 @@ export class SceneRenderer {
       z: depth + 0.2,
       draw: () => {
         const brush = new Brush(view, { x: 0, y: 0, scale: 1, seed: 17, visible: (px, py) => view.isOpen(px, py, depth - 0.12) })
+        if (kind === 'rubble') {
+          for (const s of [-1, 1]) {
+            const corners = [point(-0.06, s * -0.065), point(-0.045, s * -0.085), point(0.08, s * 0.065), point(0.065, s * 0.085)]
+            if (corners.every((corner) => corner !== null)) brush.poly([corners[0], corners[1], corners[2], corners[3]], WAY_INK.rubble, 0.3)
+          }
+          return
+        }
         for (const s of [-1, 1]) {
           const corners = [point(0.08, 0), point(-0.06, s * 0.08), point(-0.025, 0)]
           if (corners.every((corner) => corner !== null)) brush.poly(corners, WAY_INK[kind], 0.3)
@@ -1830,7 +1931,7 @@ export class SceneRenderer {
   }
 
   /** Drobiny unoszące się w lochu. `place` mówi, gdzie jest dana drobina w swoim wieku (0–1). */
-  private addMotes(queue: Queue, at: Cell, count: number, speed: number, time: number, place: (i: number, luck: number, age: number) => readonly [number, number, number], colors?: readonly Color[]): void {
+  private addMotes(queue: Queue, at: Cell, count: number, speed: number, time: number, place: (i: number, luck: number, age: number) => readonly [number, number, number], colors?: readonly Color[], bulk = 1): void {
     const { view, rays, eye, front } = this
     queue.push({
       z: Math.max(0.1, rays.depthOf(at.x, at.y)),
@@ -1844,7 +1945,7 @@ export class SceneRenderer {
           const px = eye.center + (eye.focal * rays.sideOf(x, y)) / z
           const py = eye.horizon + (eye.focal * (eye.h - h)) / z
           // Iskry tuż przy oku nie rosną w nieskończoność.
-          const size = Math.min((0.007 * eye.focal) / z, front.height * 0.011)
+          const size = Math.min((0.007 * eye.focal) / z, front.height * 0.011) * bulk
           if (view.isOpen(Math.floor(px), Math.floor(py), z - 0.03)) drawEmber(view, px, py, size, age, colors)
         }
       },
@@ -1929,7 +2030,7 @@ export class SceneRenderer {
     const { eye, rays } = this
     const mx = (border.ax + border.bx) / 2
     const my = (border.ay + border.by) / 2
-    if (rays.depthOf(mx, my) < 0.1) return []
+    if (border.known || rays.depthOf(mx, my) < 0.1) return []
     const out: Puff[] = []
     const count = 7 + Math.round(this.dread * 6)
     for (let i = 0; i < count; i++) {
@@ -2491,8 +2592,8 @@ export class SceneRenderer {
     }
   }
 
-  /** Spawanie z bliska: dwie takie same bronie w lewej garści, spawarka jedzie wzdłuż nich, błysk i jest jedna, mocniejsza. */
-  private drawWelding({ from, into }: Extract<Phase, { name: 'weld' }>, outfit: Outfit, elapsed: number, time: number, scale: number): void {
+  /** Spawanie z bliska: dwie bronie w lewej garści, spawarka jedzie wzdłuż nich, błysk i jest jedna, mocniejsza. */
+  private drawWelding({ from, own, into }: Extract<Phase, { name: 'weld' }>, outfit: Outfit, elapsed: number, time: number, scale: number): void {
     const { front } = this
     const { width, height } = front
     const rise = smooth(elapsed / 380)
@@ -2504,7 +2605,7 @@ export class SceneRenderer {
     if (done) drawWeaponHand(front, { ...hand, turn: mix(-0.95, -0.5, lift) }, outfit, into)
     else {
       const gap = 0.16 * (1 - smooth((elapsed - 200) / 500))
-      drawWeaponHand(front, { ...hand, turn: -1.02 - gap + shiver }, outfit, from)
+      drawWeaponHand(front, { ...hand, turn: -1.02 - gap + shiver }, outfit, own)
       drawWeaponHand(front, { ...hand, turn: -0.9 + gap - shiver }, outfit, from)
     }
     const slide = clamp01((elapsed - WELD.sparks) / (WELD.done - WELD.sparks))

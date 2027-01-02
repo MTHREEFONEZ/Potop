@@ -298,6 +298,8 @@ vec3 auraColor(float level, float spray) { return ramp(MAT_AURA, level / (level 
 
 /** Czarna gardziel przejścia, a przy ramie kłęby fioletowego dymu. */
 vec3 veilAt(float side, float h, float seed, float grain) {
+  // Za tym progiem droga jest znana: zwykła ciemność, a przy samej ziemi ciepły poblask.
+  if (seed > 127.5) return ramp(MAT_STONE, 0.34 * smoothstep(0.24, 0.0, h + abs(side) * 0.5) * (0.6 + 0.4 * smoke(vec2(side * 70.0, h * 90.0 - time * 3.0))), true, grain);
   float r = h > SPRING ? length(vec2(side, h - SPRING)) : max(abs(side), (0.12 - h) * 1.1);
   float rim = clamp(r / DOOR, 0.0, 1.0);
   float swirl = smoke(vec2(side * 110.0 + sin(time * 0.7 + h * 9.0) * 9.0, h * 90.0 - time * 9.0)) * 0.6
@@ -313,6 +315,7 @@ vec3 creep(vec3 base, int row, vec3 at, float grain) {
   for (int i = 0; i < count; i++) {
     vec4 door = dataAt(row, ${DATA.veils} + i * 2);
     float seed = dataAt(row, ${DATA.veils} + i * 2 + 1).x;
+    if (seed > 127.5) continue;
     vec2 d = at.xy - door.xy;
     float ahead = dot(d, door.zw);
     float side = d.y * door.z - d.x * door.w;

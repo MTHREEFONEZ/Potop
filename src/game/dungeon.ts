@@ -92,10 +92,18 @@ export function passageAt(tiles: Tiles, cell: Cell, dir: Dir): Passage {
   return next.exits[turnDir(dir, 2)] && !next.rubble && !tile.rubble ? 'open' : 'rubble'
 }
 
-/** Czy za tym wyjściem leży zasypane pole, które da się odkopać. */
+/** Czy to zawał, przez który da się przebić: leży za nim odkryte pole, a po drugiej stronie muru nie ma teleportu. */
 export const canDig = (tiles: Tiles, cell: Cell, dir: Dir): boolean => {
   const next = tileAt(tiles, neighbour(cell, dir))
-  return tileAt(tiles, cell)?.exits[dir] === true && next !== undefined && next.exits[turnDir(dir, 2)] && !!next.rubble
+  return next !== undefined && next.portal !== turnDir(dir, 2) && passageAt(tiles, cell, dir) === 'rubble'
+}
+
+/** Zawał przebity: gruz znika, a w murze sąsiedniego pola, jeśli nie miało tu wyjścia, zostaje wybite przejście. */
+export function dugOut(tiles: Tiles, cell: Cell, dir: Dir): Tiles {
+  const back = turnDir(dir, 2)
+  const [here, there] = [tileAt(tiles, cell)!, tileAt(tiles, neighbour(cell, dir))!]
+  const opened = there.exits.map((open, side) => open || side === back) as unknown as Exits
+  return { ...tiles, [cellKey(here)]: { ...here, rubble: undefined }, [cellKey(there)]: { ...there, rubble: undefined, exits: opened } }
 }
 
 /** Czy przez tę ścianę albo zawał przejdzie duch: po drugiej stronie musi leżeć odkryta płytka. */
@@ -215,7 +223,8 @@ export function distanceToLight(tiles: Tiles, from: Cell, glow: Cell | null): nu
 /**
  * Drogi, którymi niespokojny potwór może pójść z pola `from`: najwyżej `most` kroków, bez zawracania,
  * tylko po odkrytych korytarzach bez pochodni i innego potwora. Pole ze stojącym
- * graczem kończy drogę (będzie walka), a przez pole z leżącym można tylko przejść.
+ * graczem kończy drogę (będzie walka), a przez pole z leżącym można tylko przejść. Może też wejść w gruz
+ * Wernyhory: rozwala go, ale dalej tej nocy już nie pójdzie.
  */
 export function prowlPaths(tiles: Tiles, from: Cell, most: number, standing: ReadonlySet<string>, lying: ReadonlySet<string>): Cell[][] {
   const out: Cell[][] = []
@@ -223,13 +232,13 @@ export function prowlPaths(tiles: Tiles, from: Cell, most: number, standing: Rea
     const here = path[path.length - 1]
     for (const dir of DIRS) {
       const next = neighbour(here, dir)
-      if (passageAt(tiles, here, dir) !== 'open' || path.some((cell) => sameCell(cell, next))) continue
+      if (!breaksInto(tiles, here, dir) || path.some((cell) => sameCell(cell, next))) continue
       const tile = tileAt(tiles, next)!
       if (tile.kind !== 'corridor' || tile.lit || tile.monster) continue
       const longer = [...path, next]
       const key = cellKey(next)
       if (!lying.has(key)) out.push(longer)
-      if (!standing.has(key) && longer.length <= most) walk(longer)
+      if (!standing.has(key) && !tile.rubble && longer.length <= most) walk(longer)
     }
   }
   walk([{ x: from.x, y: from.y }])
@@ -238,28 +247,29 @@ export function prowlPaths(tiles: Tiles, from: Cell, most: number, standing: Rea
 
 /**
  * Droga potwora żądnego krwi: najwyżej `most` kroków ku najbliższemu stojącemu graczowi, także przez światło.
- * Innych potworów nie wyminie, więc gdy zagrodzą mu drogę, podchodzi tak blisko, jak się da. Zatrzymuje się na polu
+ * Gruz Wernyhory rozwala, ale na nim kończy drogę. Innych potworów nie wyminie, więc gdy zagrodzą mu drogę, podchodzi tak blisko, jak się da. Zatrzymuje się na polu
  * gracza albo na zwykłym: nie na skrzyni, na źródle ani na kimś, kto leży. Null – nie ma kogo gonić albo bliżej się nie da.
  */
 export function huntPath(tiles: Tiles, from: Cell, most: number, standing: ReadonlySet<string>, lying: ReadonlySet<string>): Cell[] | null {
-  const spread = (starts: readonly Cell[], enters: (tile: Tile) => boolean) => {
+  const spread = (starts: readonly Cell[], enters: (tile: Tile) => boolean, halts: boolean) => {
     const routes = new Map<string, Cell[]>(starts.map((cell) => [cellKey(cell), [cell]]))
     for (const route of routes.values()) {
       const here = route[route.length - 1]
+      if (halts && route.length > 1 && tileAt(tiles, here)!.rubble) continue
       for (const dir of DIRS) {
         const next = neighbour(here, dir)
-        if (routes.has(cellKey(next)) || passageAt(tiles, here, dir) !== 'open' || !enters(tileAt(tiles, next)!)) continue
+        if (routes.has(cellKey(next)) || !breaksInto(tiles, here, dir) || !enters(tileAt(tiles, next)!)) continue
         routes.set(cellKey(next), [...route, next])
       }
     }
     return routes
   }
   const prey = Object.values(tiles).filter((tile) => standing.has(cellKey(tile)))
-  const away = new Map([...spread(prey, () => true)].map(([key, route]) => [key, route.length - 1]))
+  const away = new Map([...spread(prey, () => true, false)].map(([key, route]) => [key, route.length - 1]))
   let best: { path: Cell[]; left: number } | null = null
   const here = away.get(cellKey(from))
   if (here === undefined || here === 0) return null
-  for (const [key, path] of spread([{ x: from.x, y: from.y }], (tile) => !tile.monster && tile.visited)) {
+  for (const [key, path] of spread([{ x: from.x, y: from.y }], (tile) => !tile.monster && tile.visited, true)) {
     const { chest, healing } = tiles[key]
     const left = away.get(key)!
     if (path.length < 2 || path.length - 1 > most || left >= (best?.left ?? here)) continue
@@ -303,6 +313,9 @@ const isCrack = (tiles: Tiles, cell: Cell, dir: Dir): boolean => {
   const [tile, next] = [tileAt(tiles, cell), tileAt(tiles, neighbour(cell, dir))]
   return !!tile?.exits[dir] && !!next?.exits[turnDir(dir, 2)] && !!(tile.rubble || next.rubble)
 }
+
+/** Czy potwór przejdzie tędy sam albo rozwalając gruz Wernyhory. */
+const breaksInto = (tiles: Tiles, cell: Cell, dir: Dir): boolean => passageAt(tiles, cell, dir) === 'open' || isCrack(tiles, cell, dir)
 
 /** Droga wolnymi przejściami, a gdy wszystkie są zasypane – szczelinami w gruzie. */
 function wayWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile) => boolean): Cell[] {

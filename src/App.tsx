@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { DODGE_KEYS, GNOME_HEXES } from './game/config.ts'
-import { belongingsOf, canCrawl, currentPlayer, HEROES, idleState, isBotTurn, isCombat, isIntro, nextHero, readySpells, slotOfKey } from './game/reducer.ts'
+import { belongingsOf, canCrawl, currentPlayer, HEROES, idleState, isBotTurn, isCombat, isIntro, isSpell, nextHero, readySpells, slotOfKey } from './game/reducer.ts'
 import type { HeroKind } from './game/types.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
@@ -10,7 +10,7 @@ import { FinaleWindow } from './ui/FinaleWindow.tsx'
 import { FinishLane } from './ui/FinishLane.tsx'
 import { HandoverWindow } from './ui/HandoverWindow.tsx'
 import { HeroChoice } from './ui/HeroChoice.tsx'
-import { isKey, turnOf, useBot, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
+import { isKey, turnOf, walkOf, useBot, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale, zoomStep } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
 import { Grimoire, HexTarget, LockTimer } from './ui/HexWindow.tsx'
 import { HuntPanel } from './ui/HuntPanel.tsx'
@@ -31,10 +31,6 @@ import { TitleScreen, Vista } from './ui/TitleScreen.tsx'
 import { WeaponSwap } from './ui/WeaponSwap.tsx'
 import { WorldChoice } from './ui/WorldChoice.tsx'
 
-/** Klawisze + i −, także te z klawiatury numerycznej i bez Shifta. */
-const zoomStep = (event: KeyboardEvent): 1 | -1 | 0 =>
-  event.key === '+' || event.key === '=' ? 1 : event.key === '-' || event.key === '_' ? -1 : 0
-
 /** Klawisz uniku; reszta klawiatury w tym czasie się nie liczy, więc trzymane W nie psuje uniku. */
 const dodgeKeyOf = (event: KeyboardEvent): string | undefined => DODGE_KEYS.find((key) => isKey(event, key))
 
@@ -45,7 +41,7 @@ const SAME_ESC = 250
 const PEEK = 400
 
 /** Co robią klawisze F i R u tych postaci, które mają na nich swoje umiejętności. */
-const SKILL_KEYS: Partial<Record<HeroKind, { F: 'scout' | 'horn' | 'mask' | 'grimoire'; R: 'fly' | 'bury' | 'mask' | 'grimoire' }>> = { papug: { F: 'scout', R: 'fly' }, wernyhora: { F: 'horn', R: 'bury' }, spawacz: { F: 'mask', R: 'mask' }, krasnal: { F: 'grimoire', R: 'grimoire' } }
+const SKILL_KEYS: Partial<Record<HeroKind, { F: 'scout' | 'horn' | 'grimoire'; R: 'fly' | 'bury' | 'grimoire' }>> = { papug: { F: 'scout', R: 'fly' }, wernyhora: { F: 'horn', R: 'bury' }, krasnal: { F: 'grimoire', R: 'grimoire' } }
 
 const isConfirm = (event: KeyboardEvent): boolean => event.key === 'Enter' || event.code === 'Space'
 
@@ -132,7 +128,8 @@ export default function App() {
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.code === 'Space' || event.key.startsWith('Arrow')) event.preventDefault()
     if (event.repeat) return
-    changeZoom(zoomStep(event))
+    // Duża mapa ma własne powiększenie.
+    if (!mapVisible) changeZoom(zoomStep(event))
 
     if (mapVisible) {
       if (isKey(event, 'M') || event.key === 'Escape') setMapOpen(false)
@@ -180,7 +177,7 @@ export default function App() {
         else if (isKey(event, 'G')) dispatch({ type: 'openPack' })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (isKey(event, 'M')) setMapOpen(true)
-        else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
+        else if (/^[1-6]$/.test(event.key)) dispatch({ type: 'useItem', slot: slotOfKey(currentPlayer(state), Number(event.key)) })
         break
       case 'choose':
         if (left || right) dispatch({ type: 'rotate', step: right ? 1 : -1 })
@@ -196,7 +193,11 @@ export default function App() {
         const { length } = phase.name === 'grimoire' ? GNOME_HEXES : phase.options
         const back = left || isKey(event, 'W') || event.key === 'ArrowUp'
         const next = right || isKey(event, 'S') || event.key === 'ArrowDown'
-        if (back || next) dispatch({ type: 'aimPortal', index: (choice + (next ? 1 : length - 1)) % length })
+        // W księdze W i S wybierają zwój, który pójdzie z dymem.
+        if (phase.name === 'grimoire' && walkOf(event) !== 0) {
+          const count = currentPlayer(state).items.length
+          dispatch({ type: 'switchCard', card: (phase.slot - walkOf(event) + count) % count })
+        } else if (back || next) dispatch({ type: 'aimPortal', index: (choice + (next ? 1 : length - 1)) % length })
         else if (/^[1-9]$/.test(event.key)) dispatch({ type: 'aimPortal', index: Number(event.key) - 1 })
         else if (isConfirm(event)) dispatch({ type: 'travel' })
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
@@ -218,8 +219,11 @@ export default function App() {
         break
       }
       case 'swap':
-        if (event.key === '1' || event.key === '2') dispatch({ type: 'swapWeapon', slot: Number(event.key) - 1 })
-        else if (left || right) focusCard(right ? 1 : 0)
+        if (/^[1-4]$/.test(event.key)) dispatch({ type: 'swapWeapon', slot: Number(event.key) - 1 })
+        else if (left || right) {
+          const count = currentPlayer(state)[isSpell(phase.item) ? 'items' : 'weapons'].length
+          focusCard((focused + (right ? 1 : count - 1)) % count)
+        }
         else if (isConfirm(event)) dispatch({ type: 'swapWeapon', slot: focused })
         else if (event.key === 'Escape' || isKey(event, 'E')) dispatch({ type: 'cancel' })
         break
@@ -329,7 +333,7 @@ export default function App() {
           />
         )}
         {!watching && phase.name === 'grimoire' && (
-          <Grimoire choice={phase.choice} onAim={(index) => dispatch({ type: 'aimPortal', index })} onOpen={() => dispatch({ type: 'travel' })} onCancel={() => dispatch({ type: 'cancel' })} />
+          <Grimoire scrolls={currentPlayer(state).items} slot={phase.slot} choice={phase.choice} onBurn={(card) => dispatch({ type: 'switchCard', card })} onAim={(index) => dispatch({ type: 'aimPortal', index })} onOpen={() => dispatch({ type: 'travel' })} onCancel={() => dispatch({ type: 'cancel' })} />
         )}
         {!watching && phase.name === 'hex' && <HexTarget state={state} phase={phase} onAim={(index) => dispatch({ type: 'aimPortal', index })} onCast={() => dispatch({ type: 'travel' })} />}
         {!watching && phase.name === 'incant' && phase.ms !== null && <LockTimer key={phaseId} ms={phase.ms} />}

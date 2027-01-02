@@ -1,4 +1,4 @@
-import { DURATION, PARADE, paradeTimes, RUBBLE } from '../game/config.ts'
+import { DURATION, PARADE, paradeTimes } from '../game/config.ts'
 import { bodyOf, currentPlayer, glideTime, isGhost, isScare } from '../game/reducer.ts'
 import type { Attacker, GameState, ItemKind, MonsterKind, NoticeCode } from '../game/types.ts'
 import { BOSS, BURY, CAST, DISMOUNT, HORN, IGNITE, PICKS, WELD, GUST, HOARD_RISES, MAUL, MORPH, PERCH, PICKUP, RELIGHT, SIP, TURNING, UNLOCK_REACH } from '../render/camera.ts'
@@ -24,8 +24,8 @@ const voiceOf = (who: Attacker): SoundName => (isScare(who) ? 'dread' : VOICES[w
 const REFUSALS: ReadonlySet<NoticeCode> = new Set<NoticeCode>([
   'rubble', 'mapEnd', 'noMoves', 'inventoryFull', 'needKey', 'keyNeedsChest', 'spellNeedsFoe', 'noVictim', 'alreadyHealing', 'noGrip', 'portalAsleep',
   'nothingToDrop', 'scoutSpent', 'scoutWhere', 'flyTired', 'flyAlone', 'crawlSpent', 'crawlBlocked', 'crawlUnder', 'crawlStay', 'notHungry', 'hungover', 'noPrey', 'spared',
-  'lockedOut', 'silenced', 'hexSpent', 'noHexVictim', 'lockLost',
-  'hornSpent', 'hornTired', 'rideDark', 'rideRubble', 'buryWhere', 'buryHoly', 'buryFoe', 'burySpent',
+  'lockedOut', 'silenced', 'hexNeedsScroll', 'echoEmpty', 'echoNeedsFoe', 'noHexVictim', 'lockLost',
+  'hornSpent', 'hornTired', 'rideDark', 'digTired', 'buryWhere', 'buryHoly', 'buryFoe', 'burySpent',
 ])
 
 const grabbed = (item: ItemKind): SoundName => (item === 'key' ? 'keys' : item === 'pain' || item === 'death' || item === 'healing' ? 'parchment' : 'metal')
@@ -124,6 +124,7 @@ export function phaseCues(state: GameState): readonly Cue[] {
       return [['stone', 0]]
     case 'walk':
       if (phase.breach) return [['ghostWall', 0], ...(phase.placed ? ([['reveal', 350]] as const) : [])]
+      if (phase.smash) return [['crunch', 0], ['caveIn', 60]]
       return phase.placed ? [['reveal', 150]] : []
     case 'event':
       if (phase.event === 'chest') return [['light', 100]]
@@ -159,7 +160,7 @@ export function phaseCues(state: GameState): readonly Cue[] {
     case 'crushed':
       return [['hurt', 0]]
     case 'dig':
-      return [...PICKS.map((at) => ['pick', at] as const), ['dice', 200], [phase.face >= RUBBLE.face ? 'caveIn' : 'refuse', PICKS[2] + 200]]
+      return [...PICKS.map((at) => ['pick', at] as const), ['caveIn', PICKS[2] + 200]]
     case 'perch':
       return [['chirp', 150], ['heal', 450], ['flap', PERCH.hops], ['step', PERCH.lands]]
     case 'finish':

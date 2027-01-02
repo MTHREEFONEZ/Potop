@@ -1,14 +1,14 @@
 import { useCallback, useMemo } from 'react'
 import { GNOME_HEXES, PLAYER_MAX_HP } from '../game/config.ts'
 import { currentPlayer } from '../game/reducer.ts'
-import type { GameState, HexKind, Phase } from '../game/types.ts'
+import type { GameState, HexKind, Phase, Player, SpellKind } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { playerMark } from '../render/plan.ts'
 import { drawSigilIcon } from '../render/spells.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { drawFrame } from './icons.ts'
 import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
-import { HERO_TEXT, HEX_TEXT, wayTo } from './text.ts'
+import { HERO_TEXT, HEX_TEXT, ITEM_NAMES, wayTo } from './text.ts'
 
 const BOOK = { width: 322, height: 128 }
 const CARD = { width: 72, height: 76 }
@@ -29,6 +29,10 @@ const SIGIL_PAINT: Record<HexKind, Paint> = {
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
 
 interface BookProps {
+  /** Zwoje z plecaka i ten, który spłonie za klątwę. */
+  scrolls: readonly SpellKind[]
+  slot: number
+  onBurn: (slot: number) => void
   choice: number
   onAim: (index: number) => void
   onOpen: () => void
@@ -36,7 +40,7 @@ interface BookProps {
 }
 
 /** Księga klątw krasnala. Opis ma stałe miejsce pod kartami, więc przy wyborze nic się nie przesuwa. */
-export function Grimoire({ choice, onAim, onOpen, onCancel }: BookProps) {
+export function Grimoire({ scrolls, slot, onBurn, choice, onAim, onOpen, onCancel }: BookProps) {
   return (
     <div className="shade shade--clear">
       <div role="dialog" aria-modal="true" aria-labelledby="ksiega-tytul" className="window window--book" data-testid="ksiega" data-choice={GNOME_HEXES[choice]}>
@@ -45,7 +49,9 @@ export function Grimoire({ choice, onAim, onOpen, onCancel }: BookProps) {
           <h2 id="ksiega-tytul" className="label">
             Księga klątw
           </h2>
-          <span>1 klątwa na turę, kosztuje 1 ruch</span>
+          <span data-testid="ksiega-zwoj">
+            spłonie: <strong>{ITEM_NAMES[scrolls[slot]].take}</strong>
+          </span>
         </header>
         <div className="window__body cards">
           {GNOME_HEXES.map((hex, index) => (
@@ -74,8 +80,11 @@ export function Grimoire({ choice, onAim, onOpen, onCancel }: BookProps) {
         </p>
         <footer className="window__footer" data-testid="okno-stopka">
           <span className="hint">
-            <kbd>A</kbd> <kbd>D</kbd> wybierz
+            <kbd>A</kbd> <kbd>D</kbd> klątwa
           </span>
+          <button type="button" tabIndex={-1} className="hint hint--button" disabled={scrolls.length < 2} data-testid="klatwa-zwoj" onMouseDown={keepFocus} onClick={() => onBurn((slot + 1) % scrolls.length)}>
+            <kbd>W</kbd> <kbd>S</kbd> inny zwój
+          </button>
           <button type="button" tabIndex={-1} className="hint hint--strong hint--button" data-testid="klatwa-rysuj" onMouseDown={keepFocus} onClick={onOpen}>
             <kbd>Enter</kbd> rysuj znak
           </button>
@@ -99,12 +108,15 @@ interface AimProps {
 export function HexTarget({ state, phase, onAim, onCast }: AimProps) {
   const { options, choice, hex } = phase
   const victim = options[choice]
-  const { hero, hp, cell, locked } = state.players[victim]
+  const target = state.players[victim]
+  const { hero, hp, cell } = target
   const from = currentPlayer(state).cell
   const mark = useMemo(() => playerMark(victim), [victim])
   const paint = useCallback((buffer: PixelBuffer) => mark(buffer), [mark])
   const step = (way: number) => onAim((choice + way + options.length) % options.length)
-  const held = state.players.findIndex((player) => player.locked)
+  // Każda klątwa jest w grze jedna: z poprzedniego gracza spada.
+  const has = ({ locked, slowed, disarmed, silenced }: Player) => ({ lock: locked, slow: slowed, disarm: disarmed, silence: silenced, possess: false })[hex]
+  const held = state.players.findIndex(has)
   return (
     <div role="dialog" aria-labelledby="ofiara-tytul" className="window window--combat window--hunt" data-testid="okno-ofiary" data-hex={hex} data-choice={choice} data-options={options.length} data-victim={victim}>
       <PixelCanvas width={212} height={72} draw={aimFrame} className="window__frame" />
@@ -128,7 +140,7 @@ export function HexTarget({ state, phase, onAim, onCast }: AimProps) {
           <span>
             Życie {hp} z {PLAYER_MAX_HP}. {cell.x === from.x && cell.y === from.y ? 'Tuż obok' : wayTo(from, cell)}
           </span>
-          <span>{hex !== 'lock' ? HEX_TEXT[hex].short : locked ? 'Ma już kłódkę: zostanie na miejscu.' : held >= 0 ? `Spadnie z: ${PLAYER_LOOKS[held].name}.` : HEX_TEXT.lock.short}</span>
+          <span>{has(target) ? 'Ma już tę klątwę: nic się nie zmieni.' : held >= 0 ? `Spadnie z: ${PLAYER_LOOKS[held].name}.` : HEX_TEXT[hex].short}</span>
         </div>
         <button type="button" tabIndex={-1} className="hint hint--button" data-testid="ofiara-prawo" onMouseDown={keepFocus} onClick={() => step(1)}>
           <kbd>D</kbd>

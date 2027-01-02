@@ -28,6 +28,8 @@ export interface Panel {
   nx: number
   ny: number
   seed: number
+  /** Za tą zasłoną mroku jest odkryta już płytka. */
+  known?: boolean
 }
 
 export interface Wall extends Panel {
@@ -165,11 +167,9 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
       if (passageAt(tiles, tile, dir) === 'rubble') {
         out.walls.push({ ...door.border, kind: 'rubble' })
         // Od góry: im niżej, tym więcej kamieni i tym są większe.
-        // Nadkopany gruz sięga już tylko do połowy przejścia.
-        const dug = Math.max(tile.rubble ?? 0, tileAt(tiles, neighbour(tile, dir))?.rubble ?? 0) === 1
-        for (let row = dug ? 2 : 0; row < 5; row++) {
+        for (let row = 0; row < 5; row++) {
           for (let i = 0; i < row + 2; i++) {
-            const size = 0.036 + row * 0.005
+            const size = 0.04 + row * 0.008
             const spread = (i / (row + 1) - 0.5) * 2 * Math.min(DOOR - size, 0.07 + row * 0.03)
             const [x, y] = at(dir, 0.485 - row * 0.014, spread)
             out.stones.push({ x, y, height: 0.33 - row * 0.075 + hash2(seed, i) * 0.02, size, seed: seed++ })

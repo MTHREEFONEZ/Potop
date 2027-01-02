@@ -1,5 +1,5 @@
 import { HELD } from './armory.ts'
-import { accentOf, arm, band, blade, candleIn, cutAt, eye, FIGURE_FLAME, fist, handOf, SIDES } from './body.ts'
+import { accentOf, arm, band, blade, cutAt, eye, fist, handOf, SIDES } from './body.ts'
 import type { Posed } from './figures.ts'
 import { add, between, dye, flat, glow, onFront, type Dye, type Model, type Ring, type Vec } from './model.ts'
 import { pack } from './palette.ts'
@@ -82,7 +82,8 @@ function head(m: Model, t: number, awake: boolean, mask: number, talk: number): 
     const root: Vec = [side * 7.2, 14.4, -0.6]
     m.tube([root, [side * 10.8, 11.6, 0.4], [side * 12.2 + sway, 5, 1.2], [side * 11 + sway, -1.4, 1.8]], [[2.4, 2], [3.9, 1.2], [4.2, 1.1], [1.4, 0.6]], DARK_FUR, { sides: 6, front: [0, 0, 1] })
   }
-  visor(m, mask, mask > 0.9 && awake)
+  // Maski nie zdejmuje nigdy; kiedy gada, tylko podskakuje mu na pysku.
+  visor(m, mask - talk * 0.1, mask > 0.9 && awake)
 }
 
 /** Spawarka w garści i kabel, który biegnie od niej do butli na plecach. */
@@ -97,7 +98,7 @@ function torchIn(m: Model, hand: Vec, way: Vec, arc: number, sway: number): void
   m.shine(tip, 9 + arc * 9, ARC_LIGHT)
 }
 
-export function buildWelder(m: Model, { look, stance, candle, gaze = 0, stride = 0, blade: held, pose, mask = 0, arc = 0, talk = 0 }: Posed, t: number): void {
+export function buildWelder(m: Model, { look, stance, gaze = 0, stride = 0, blade: held, pose, mask = 0, arc = 0, talk = 0 }: Posed, t: number): void {
   const accent = accentOf(look)
   const awake = pose.shut <= 0.5
   const show = stance === 'show'
@@ -195,8 +196,7 @@ export function buildWelder(m: Model, { look, stance, candle, gaze = 0, stride =
     if (held && held.kind !== 'torch') blade(m, hand, held)
     else torchIn(m, hand, held ? between([-0.2, 0.9, 0.5], [0.2, 0.1, 1], held.swing) : show ? [0.1, 1, 0.4] : arc > 0 ? [0.25, 0.5, 1] : [-0.1, 0.1, 1], show ? 0.5 + Math.sin(t * 31) * 0.3 : held ? held.swing : arc, sway)
     reach(-1, hand)
-    const other = posed(1, candle || show ? [FIGURE_FLAME[0], FIGURE_FLAME[1] - 15.5, FIGURE_FLAME[2]] : [14.6, 45 + up * 0.5, 5 + stride * 5])
-    if (candle || show) candleIn(m, other)
+    const other = posed(1, [14.6, 45 + up * 0.5, 5 + stride * 5])
     reach(1, other)
   }
   m.within([0, 64 + up * 1.1, 0.8], [awake ? pose.head + 0.04 : -0.1, awake ? -gaze : 0, awake ? Math.sin(t * 1.2) * 0.04 + talk * Math.sin(t * 2.7) * 0.07 : 0.16], () => head(m, t, awake, mask, talk * (0.5 + 0.5 * Math.sin(t * 17))))

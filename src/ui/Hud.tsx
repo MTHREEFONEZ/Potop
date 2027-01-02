@@ -7,18 +7,19 @@ import {
   FEAR_PENALTY,
   PANIC_MAX,
   PLAYER_MAX_HP,
+  RIDE,
   RUBBLE,
   SCARE_DAMAGE,
   SPELL_ACCURACY,
 } from '../game/config.ts'
 import { canDig, isBreach, passageAt, portalsAwake } from '../game/dungeon.ts'
-import { bonusOf, buryBar, canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHotseat, isHungry, isMasked, lenderOf, movesOf, readySpells, POOL_SLOT, spellRoom, victimsOf, weaponBonus, weaponRoom, keyOfSlot, SPELL_KINDS } from '../game/reducer.ts'
+import { bonusOf, buryBar, canCrawl, isSpell, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHotseat, isHungry, isMasked, lenderOf, movesOf, readySpells, POOL_SLOT, spellRoom, victimsOf, weaponBonus, weaponRoom, keyOfSlot, SPELL_KINDS } from '../game/reducer.ts'
 import type { GameState, HexKind, ItemKind, Phase, Player } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap, ZOOM_LEVELS } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { BOOT, CANDLE_SIZE, CURSE_MARK, HEX_MARKS, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostKey, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
+import { BOOT, CANDLE_SIZE, CURSE_MARK, HEX_MARKS, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostKey, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawMask, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
 import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
 import { fearText, HERO_TEXT, HEX_TEXT, ITEM_NAMES, itemUse, NOTICES, pointsText } from './text.ts'
 
@@ -139,7 +140,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
   const { beast, kills, hangover } = player
   const wakes = !watching && (exploring || phase.name === 'playerRoll') && isHungry(state)
   // Zwoje, które można teraz rzucić klawiszem z ich numerem.
-  const castable = watching ? [] : exploring && state.movesLeft > 0 ? chantSpells(state) : phase.name === 'stunned' && !phase.spell ? readySpells(state) : []
+  const castable = watching ? [] : exploring ? chantSpells(state) : phase.name === 'stunned' && !phase.spell ? readySpells(state) : []
   const unlocking = exploring && interactionOf(state)?.name === 'unlock'
   // Powalony Kmicic zamiast ruchów liczy pola, o które może się jeszcze przeczołgać.
   const crawling = player.downed && player.hero === 'kmicic'
@@ -150,8 +151,8 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
   const mustEnd = canEnd && (lying ? !canCrawl(state) : state.movesLeft === 0)
   const candleText = beast
     ? 'Bestia widzi w ciemności'
-    : !watching && isMasked(state)
-    ? 'Spawarka świeci, a przez maskę widać wszystko'
+    : isMasked(state)
+    ? 'Zamiast świecy świeci spawarka, a przez maskę widać wszystko'
     : fencing
     ? 'Drugi miecz zajmuje rękę, w której była świeca'
     : candle
@@ -316,7 +317,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
           <PixelCanvas
             width={CANDLE_SIZE[0]}
             height={CANDLE_SIZE[1]}
-            draw={beast ? drawBeastEye : fencing ? drawSecondSword : candle ? burningCandle : deadCandle}
+            draw={isMasked(state) ? drawMask : beast ? drawBeastEye : fencing ? drawSecondSword : candle ? burningCandle : deadCandle}
             fps={fencing ? 0 : 9}
             label={candleText}
           />
@@ -463,7 +464,7 @@ function describeInteraction(state: GameState): { text: string; strong: boolean 
     case 'take':
       return { text: `podnieś ${ITEM_NAMES[interaction.item].take}`, strong: true }
     case 'swap':
-      return { text: `zamień broń na ${ITEM_NAMES[interaction.item].take}`, strong: true }
+      return { text: `zamień ${isSpell(interaction.item) ? 'zwój' : 'broń'} na ${ITEM_NAMES[interaction.item].take}`, strong: true }
     case 'weld':
       return { text: `zespawaj w ${ITEM_NAMES[interaction.into].take}`, strong: true }
     case 'unlock':
@@ -518,7 +519,7 @@ export function HintBar({ state, grabbed }: HintBarProps) {
       <footer className="hints" data-testid="podpowiedzi">
         <p className="hints__message">
           {score === null
-            ? 'Narysuj znak jednym ruchem, od S do K. Zaklęcie kosztuje 1 ruch.'
+            ? `Narysuj znak jednym ruchem, od S do K. ${state.movesLeft > 0 ? 'Zaklęcie kosztuje 1 ruch.' : 'Ozdrowienie zadziała nawet bez ruchów.'}`
             : lifted
               ? 'Ręka oderwana przed końcem! Zacznij od nowa od S.'
               : `Za mało: ${Math.floor(score * 100)}% z ${SPELL_ACCURACY * 100}%. Spróbuj jeszcze raz.`}
@@ -541,7 +542,7 @@ export function HintBar({ state, grabbed }: HintBarProps) {
           {score === null
             ? lock
               ? 'Utopiec zostawia po sobie kłódkę. Narysuj ją jednym ruchem, od S do K, a zamkniesz nią innego gracza.'
-              : `${HEX_TEXT[hex].name}: narysuj znak jednym ruchem, od S do K. Klątwa kosztuje 1 ruch.`
+              : `${HEX_TEXT[hex].name}: narysuj znak jednym ruchem, od S do K. Spłonie przy tym zwój z plecaka.`
             : lifted
               ? 'Ręka oderwana przed końcem! Zacznij od nowa od S.'
               : `Za mało: ${Math.floor(score * 100)}% z ${SPELL_ACCURACY * 100}%. Spróbuj jeszcze raz.`}
@@ -567,15 +568,15 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   const beast = exploring && player.beast
   const parrot = exploring && player.hero === 'papug'
   const rider = exploring && player.hero === 'wernyhora'
-  const welder = exploring && player.hero === 'spawacz'
-  const curses = exploring && player.hero === 'krasnal' && !player.locked && !state.hexed && !spent && state.possessed === null && victimsOf(state).length > 0
-  const digs = exploring && !player.riding && !spent && canDig(state.tiles, player.cell, player.dir)
+  const curses = exploring && player.hero === 'krasnal' && !player.locked && !player.silenced && player.items.length > 0 && !spent && state.possessed === null && victimsOf(state).length > 0
+  const blocked = exploring && !breach && canDig(state.tiles, player.cell, player.dir)
+  const digs = blocked && (player.riding ? !spent : state.movesLeft >= RUBBLE.moves)
 
   let message = notice ? NOTICES[notice.code] : ''
   if (!message && crawling) message = `Doczołgaj się do źródła albo na start, a wstaniesz zdrowy. Zostało sił na pola: ${player.crawl}.`
   if (!message && phase.name === 'downed') message = 'Padasz na ziemię. Następną turę poświęcisz na odzyskanie 1 punktu życia.'
   if (!message && phase.name === 'rest') message = 'Leżysz i odzyskujesz 1 punkt życia. Wstaniesz w swojej następnej turze.'
-  if (!message && exploring && state.possessed !== null) message = `Siedzisz w ciele: ${PLAYER_LOOKS[state.current].name}. Kiedy skończysz turę, duch krasnala wróci do siebie.`
+  if (!message && exploring && state.possessed !== null) message = `Siedzisz w ciele: ${PLAYER_LOOKS[state.current].name}. Potem duch krasnala wróci do siebie.`
   if (!message && spent && !action?.strong) message = 'Koniec ruchów w tej turze.'
   if (!message && player.locked && !lying) message = 'Kłódka trzyma: żadnych zwojów ani umiejętności. Zdejmie ją uzdrowienie.'
   if (!message && player.silenced && !lying) message = 'Litery na zwojach tańczą: w tej turze żadnego nie odczytasz.'
@@ -585,11 +586,9 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   if (!message && hungry) message = 'Czujesz krew. Bestia chce się wydostać.'
   if (!message && exploring && player.hangover > 0 && player.kills >= BEAST_KILLS) message = `Kac bestii: zmienisz się najwcześniej za ${player.hangover} ${player.hangover === 1 ? 'turę' : 'tury'}.`
   if (!message && beast) message = 'Pasy krwi prowadzą do ofiar. Wybierz, za kim pobiegniesz.'
-  if (!message && exploring && !player.candle && !beast && !isFencing(player)) {
+  if (!message && exploring && !player.candle && !beast && !isFencing(player) && !isMasked(state)) {
     const fire = fireNearby(state)
-    message = welder && isMasked(state)
-      ? 'Przez maskę widzisz wszystko, a niczego się nie boisz.'
-      : !canRelight(state)
+    message = !canRelight(state)
       ? 'Świeca zgasła. Zapalisz ją na starcie, od każdej pochodni na murze albo od świecy innego gracza.'
       : fire === 'player'
         ? `${PLAYER_LOOKS[lenderOf(state)!].name} stoi obok z płonącą świecą. Możesz odpalić od niej swoją.`
@@ -598,8 +597,8 @@ export function HintBar({ state, grabbed }: HintBarProps) {
           : 'Jest tu ogień. Możesz zapalić świecę.'
   }
 
-  if (!message && digs) message = `Drogę zasypał gruz. Każde uderzenie kilofem kosztuje ruch, a ustąpi, gdy na kostce wypadnie co najmniej ${RUBBLE.face}.`
-  const step = digs ? 'kop kilofem' : facingPortal && !spent && awake ? 'wejdź w teleport' : breach && !spent ? 'przeniknij przez mur' : crawling && ahead === 'open' ? 'czołgaj się' : null
+  if (!message && blocked) message = player.riding ? 'Zawał? Zeberopodobny przebije go z rozpędu.' : digs ? `Przejście jest zawalone. Przebijesz się kilofem za ${RUBBLE.moves} ruchy.` : NOTICES.digTired
+  const step = digs ? (player.riding ? 'przebij zawał' : `kop kilofem (${RUBBLE.moves} ruchy)`) : facingPortal && !spent && awake ? 'wejdź w teleport' : breach && !spent ? 'przeniknij przez mur' : crawling && ahead === 'open' ? 'czołgaj się' : null
 
   return (
     <>
@@ -624,12 +623,11 @@ export function HintBar({ state, grabbed }: HintBarProps) {
             zasyp pole za sobą
           </Hint>
         )}
-        {rider && (player.riding || (!state.rode && state.movesLeft === movesOf(player))) && (
+        {rider && !player.locked && (player.riding || (state.horns < RIDE.calls && state.spare > 0)) && (
           <Hint keyName="F" strong={!player.riding}>
-            {player.riding ? 'zsiądź' : 'zadmij w róg'}
+            {player.riding ? `zsiądź (pieszo: ${state.spare})` : `zadmij w róg (ruchy: ${state.spare})`}
           </Hint>
         )}
-        {welder && (player.mask || !isMasked(state)) && <Hint keyName="F">{player.mask ? 'podnieś maskę' : 'opuść maskę'}</Hint>}
         {curses && <Hint keyName="F">księga klątw</Hint>}
         {parrot && !state.scouted && ahead === 'dark' && (
           <Hint keyName="F" strong>

@@ -222,6 +222,10 @@ export interface MapView {
   /** Bok płytki razem z odstępem, w pikselach (parzysty). */
   cell: number
   center: Cell
+  /** O tyle pikseli obraz jest odsunięty od środka. */
+  shift?: readonly [number, number]
+  /** Czy zaznaczyć pole aktywnego gracza. */
+  spotlight?: boolean
   /** Czas w sekundach – miga nim znacznik aktywnego gracza. */
   time: number
 }
@@ -245,7 +249,11 @@ function marksOf(tile: Tile, marks: MarkSet): Bitmap | null {
 /** Czym jest sama płytka: miejscem uzdrowienia albo teleportem. */
 const placeOf = (tile: Tile, marks: MarkSet): Bitmap | null => (tile.healing ? marks.heart : tile.portal !== null ? marks.portal : null)
 
-/** Szczeliny między płytkami: przejście je zamyka, zawał jest szary, a nieznane wejście świeci. */
+/** Nieodkryte przejście i zawał. */
+const UNKNOWN = pack('#b48cff')
+const BLOCKED = pack('#e0563a')
+
+/** Szczeliny między płytkami: przejście je zamyka, zawał jest czerwony i kruchy, a nieznane wejście świeci fioletem. */
 function drawGaps(buffer: PixelBuffer, tiles: Tiles, tile: Tile, heading: Dir, midX: number, midY: number, side: number, ink: TileColors): void {
   const middle = (side - 1) / 2
   const lane = laneOf(side)
@@ -257,7 +265,7 @@ function drawGaps(buffer: PixelBuffer, tiles: Tiles, tile: Tile, heading: Dir, m
     for (let across = -lane; across <= lane; across++) {
       const x = midX + step.x * reach + (step.x === 0 ? across : 0)
       const y = midY + step.y * reach + (step.y === 0 ? across : 0)
-      buffer.set(x, y, passage === 'open' ? ink.seam : passage === 'rubble' ? C.grey : C.pale)
+      buffer.set(x, y, passage === 'open' ? ink.seam : passage === 'rubble' ? (across % 2 ? BLOCKED : C.brownDark) : UNKNOWN)
     }
   }
 }
@@ -267,12 +275,12 @@ const ROOMY = 16
 
 /** Mapa lochu z lotu ptaka. */
 export function drawMap(buffer: PixelBuffer, state: GameState, view: MapView, choice?: MapChoice): void {
-  const { cell, center, time } = view
+  const { cell, center, time, shift: [pushX, pushY] = [0, 0], spotlight = false } = view
   const side = cell - 1
   const middle = (side - 1) / 2
   const marks = cell >= ROOMY ? LARGE : SMALL
-  const originX = Math.floor(buffer.width / 2) - middle
-  const originY = Math.floor(buffer.height / 2) - middle
+  const originX = Math.floor(buffer.width / 2) - middle + pushX
+  const originY = Math.floor(buffer.height / 2) - middle + pushY
   const awake = portalsAwake(state.tiles)
   const moves = state.phase.name === 'prowl' ? state.phase.moves : []
   const away = new Set(moves.map(({ path }) => cellKey(path[0])))
@@ -315,6 +323,21 @@ export function drawMap(buffer: PixelBuffer, state: GameState, view: MapView, ch
       const color = wave < 2.5 ? (bright ? C.pink : C.rose) : bright ? C.red : BLOOD_DRY
       buffer.set(x, y, color)
       if (bright && cell >= ROOMY) buffer.set(x + (a.x === b.x ? 1 : 0), y + (a.x === b.x ? 0 : 1), color)
+    }
+  }
+
+  if (spotlight) {
+    // Pole aktywnego gracza ma ramkę w jego kolorze, a co chwilę rozchodzi się od niego fala.
+    const { cell: here } = currentPlayer(state)
+    const [left, top] = [originX + (here.x - center.x) * cell, originY + (here.y - center.y) * cell]
+    const wave = (time % 1.5) / 0.9
+    drawOutline(buffer, left - 2, top - 2, side + 4, C.yellow)
+    if (wave < 1) {
+      const reach = side * 0.7 + wave * cell * 1.6
+      for (let i = 0; i < 64; i++) {
+        const turn = (i / 64) * Math.PI * 2
+        if (hash2(i, 7) > wave) buffer.set(Math.round(left + middle + Math.cos(turn) * reach), Math.round(top + middle + Math.sin(turn) * reach), i % 2 ? C.yellow : C.white)
+      }
     }
   }
 
@@ -408,7 +431,7 @@ export const ZOOM_LEVELS = [8, 12, 16, 22] as const
 export const DEFAULT_ZOOM = 1
 
 /** Dobiera bok płytki tak, żeby cała mapa zmieściła się w okienku. Jeśli się nie da, pokazuje okolice pola `focus`. */
-export function fitMap(state: GameState, width: number, height: number, focus: Cell = currentPlayer(state).cell): Omit<MapView, 'time'> & { whole: boolean } {
+export function fitMap(state: GameState, width: number, height: number, focus: Cell = currentPlayer(state).cell): Omit<MapView, 'time'> {
   const all = Object.values(state.tiles)
   const minX = Math.min(...all.map((t) => t.x))
   const maxX = Math.max(...all.map((t) => t.x))
@@ -424,9 +447,9 @@ export function fitMap(state: GameState, width: number, height: number, focus: C
       const [low, high] = [min + half - 1, max - half + 1]
       return low > high ? Math.round((min + max) / 2) : Math.max(low, Math.min(high, at))
     }
-    return { whole: false, cell: side, center: { x: within(focus.x, minX, maxX, width), y: within(focus.y, minY, maxY, height) } }
+    return { cell: side, center: { x: within(focus.x, minX, maxX, width), y: within(focus.y, minY, maxY, height) } }
   }
-  return { whole: true, cell, center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) } }
+  return { cell, center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) } }
 }
 
 const BLOOD_DRY = pack('#7c1620')
@@ -489,6 +512,6 @@ export const LEGEND: readonly { name: string; draw: (buffer: PixelBuffer) => voi
   { name: 'czary', draw: swatch(GLOW) },
   { name: 'ciemność', draw: swatch(DARK) },
   { name: 'wiatr', draw: swatch(WINDY) },
-  { name: 'nieodkryte', draw: strip(C.pale) },
-  { name: 'zawał', draw: strip(C.grey) },
+  { name: 'nieodkryte', draw: strip(UNKNOWN) },
+  { name: 'zawał', draw: strip(BLOCKED) },
 ]

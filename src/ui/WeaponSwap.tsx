@@ -1,5 +1,6 @@
-import { bonusOf } from '../game/reducer.ts'
-import type { Player, WeaponKind } from '../game/types.ts'
+import type { CSSProperties } from 'react'
+import { bonusOf, isSpell } from '../game/reducer.ts'
+import type { Player, SpellKind, WeaponKind } from '../game/types.ts'
 import { C } from '../render/palette.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { drawFrame, drawItemIcon } from './icons.ts'
@@ -13,7 +14,11 @@ const windowFrame = (b: PixelBuffer) => drawFrame(b, C.orange, 60)
 const newFrame = (b: PixelBuffer) => drawFrame(b, C.green, 71)
 const idleFrame = (b: PixelBuffer) => drawFrame(b, C.brown, 70)
 const focusFrame = (b: PixelBuffer) => drawFrame(b, C.yellow, 70)
-const WEAPON_PAINT: Record<WeaponKind, Paint> = {
+type Goods = WeaponKind | SpellKind
+const ITEM_PAINT: Record<Goods, Paint> = {
+  pain: drawItemIcon('pain'),
+  death: drawItemIcon('death'),
+  healing: drawItemIcon('healing'),
   daggers: drawItemIcon('daggers'),
   sword: drawItemIcon('sword'),
   axe: drawItemIcon('axe'),
@@ -21,7 +26,7 @@ const WEAPON_PAINT: Record<WeaponKind, Paint> = {
 }
 
 interface Props {
-  found: WeaponKind
+  found: Goods
   player: Player
   focused: number
   onFocus: (slot: number) => void
@@ -29,35 +34,38 @@ interface Props {
   onCancel: () => void
 }
 
-/** Oba miejsca na broń są zajęte: gracz wskazuje, co wyrzuca na ziemię. Okno ma stały rozmiar. */
+/** Na broń albo zwój z ziemi nie ma miejsca: gracz wskazuje, co za nie wyrzuca. Okno ma od razu miejsce na wszystkie karty. */
 export function WeaponSwap({ found, player, focused, onFocus, onSwap, onCancel }: Props) {
+  const scrolls = isSpell(found)
+  const goods: readonly Goods[] = scrolls ? player.items : player.weapons
+  const width = Math.max(222, 94 + goods.length * 62 + (scrolls ? 8 : 0))
   return (
     <div className="shade">
-      <div role="dialog" aria-modal="true" aria-labelledby="zamiana-tytul" className="window window--swap" data-testid="okno">
-        <PixelCanvas width={222} height={112} draw={windowFrame} className="window__frame" />
+      <div role="dialog" aria-modal="true" aria-labelledby="zamiana-tytul" className="window window--swap" style={{ '--w': width } as CSSProperties} data-testid="okno">
+        <PixelCanvas width={width} height={112} draw={windowFrame} className="window__frame" />
         <header className="window__header" data-testid="okno-naglowek">
           <h2 id="zamiana-tytul" className="label label--weapons">
-            Którą broń wyrzucasz?
+            {scrolls ? 'Który zwój wyrzucasz?' : 'Którą broń wyrzucasz?'}
           </h2>
         </header>
         <div className="window__body cards">
-          <div className="card" data-testid="nowa-bron" data-item={found}>
+          <div className={scrolls ? 'card card--loot' : 'card'} data-testid="nowa-bron" data-item={found}>
             <PixelCanvas width={CARD.width} height={CARD.height} draw={newFrame} className="card__frame" />
             <span className="card__note">na ziemi</span>
-            <WeaponFace player={player} weapon={found} />
+            <Face player={player} item={found} />
           </div>
           <span className="cards__arrow" aria-hidden="true">
             &gt;
           </span>
-          {player.weapons.map((weapon, slot) => (
+          {goods.map((item, slot) => (
             <button
               key={slot}
               type="button"
               tabIndex={-1}
-              className="card"
+              className={scrolls ? 'card card--loot' : 'card'}
               data-focused={focused === slot}
               data-testid={`przelacz-${slot + 1}`}
-              data-item={weapon}
+              data-item={item}
               onMouseEnter={() => onFocus(slot)}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onSwap(slot)}
@@ -66,13 +74,13 @@ export function WeaponSwap({ found, player, focused, onFocus, onSwap, onCancel }
               <span className="card__note">
                 <kbd>{slot + 1}</kbd>
               </span>
-              <WeaponFace player={player} weapon={weapon} />
+              <Face player={player} item={item} />
             </button>
           ))}
         </div>
         <footer className="window__footer" data-testid="okno-stopka">
           <span className="hint">
-            <kbd>1</kbd> <kbd>2</kbd> wyrzuć i weź nową
+            <kbd>1</kbd>-<kbd>{goods.length}</kbd> wyrzuć i weź z ziemi
           </span>
           <button type="button" tabIndex={-1} className="hint hint--button" data-testid="zostaw" onMouseDown={(event) => event.preventDefault()} onClick={onCancel}>
             <kbd>Esc</kbd> zostaw
@@ -83,12 +91,12 @@ export function WeaponSwap({ found, player, focused, onFocus, onSwap, onCancel }
   )
 }
 
-function WeaponFace({ player, weapon }: { player: Player; weapon: WeaponKind }) {
+function Face({ player, item }: { player: Player; item: Goods }) {
   return (
     <>
-      <PixelCanvas width={ICON} height={ICON} draw={WEAPON_PAINT[weapon]} />
-      <span className="card__kind">{ITEM_NAMES[weapon].name}</span>
-      <span className="card__bonus">+{bonusOf(player, weapon)}</span>
+      <PixelCanvas width={ICON} height={ICON} draw={ITEM_PAINT[item]} />
+      <span className="card__kind">{ITEM_NAMES[item].name}</span>
+      {!isSpell(item) && <span className="card__bonus">+{bonusOf(player, item)}</span>}
     </>
   )
 }

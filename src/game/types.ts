@@ -83,8 +83,8 @@ export interface Tile extends Cell {
   items: readonly ItemKind[]
   /** Kałuża, w której pływa albo pływał utopiec. */
   puddle?: boolean
-  /** Zasypana przez Wernyhorę: tyle udanych machnięć kilofem trzeba, żeby znów dało się tędy przejść. */
-  rubble?: number
+  /** Zasypana przez Wernyhorę: nie da się tędy przejść, dopóki ktoś jej nie odkopie. */
+  rubble?: boolean
   /** Tylko płytka startowa: ile razy większy od zwykłego jest ten loch. */
   scale?: number
 }
@@ -153,8 +153,6 @@ export interface Player {
   riding: boolean
   /** Pole, z którego właśnie przyjechał: tylko to może zasypać. */
   behind: Cell | null
-  /** Pies spawacz sam opuścił maskę; w ciemności i tak ją nosi (patrz `isMasked`). */
-  mask: boolean
   /** Klątwa kłódki: nie rzuci żadnego zaklęcia i nie użyje umiejętności postaci. Zdejmuje ją uzdrowienie; nosi ją najwyżej jeden gracz. */
   locked: boolean
   /** Klątwy krasnala, do końca najbliższej tury ofiary: mniej ruchów, broń bez premii i zwoje nie do odczytania. */
@@ -177,6 +175,8 @@ export type PlayerIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
 export interface Prowl {
   monster: Monster
   path: readonly Cell[]
+  /** Na końcu drogi rozwala gruz Wernyhory. */
+  breaks?: boolean
 }
 
 export type DodgeOutcome = 'dodged' | 'wrongKey' | 'tooSlow'
@@ -210,7 +210,7 @@ export type Phase =
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
   | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number; /** Papug tylko zagląda: nie wejdzie tam i nie straci ruchu. */ scout?: boolean }
   /** `placed` – na płytkę odkrytą w tym ruchu, `breach` – przez wyrwę w murze, a nie przejściem. */
-  | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean; /** Wierzchem idzie się szybciej. */ riding?: boolean }
+  | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean; /** Wierzchem idzie się szybciej. */ riding?: boolean; /** Zeberopodobny właśnie rozbija na progu zawał. */ smash?: boolean }
   /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów, czy bestia jego. */
   | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' | 'hunt'; /** Boss rzuca się graczowi prosto w twarz. */ boss?: boolean }
   /** Krasnal plącze się o własną brodę, więc zamiast uników od razu obrywa. */
@@ -246,7 +246,7 @@ export type Phase =
    * zaklęcie, które właśnie rysuje, `slot` – jego miejsce w plecaku, `score` – pokrycie (0–1)
    * ostatniej nieudanej próby, a `lifted` mówi, czy przepadła, bo ręka oderwała się przed końcem znaku.
    */
-  | { name: 'stunned'; ms: number; spell: SpellKind | null; slot: number; score: number | null; lifted: boolean }
+  | { name: 'stunned'; ms: number; spell: SpellKind | null; slot: number; score: number | null; lifted: boolean; /** Zwoje, które już rozwinął: każdy tylko za pierwszym razem daje czas od nowa. */ opened: readonly number[] }
   /** Pergamin spala się, a znak leci w potwora; obrażenia wchodzą na końcu. */
   | { name: 'spellCast'; spell: SpellKind }
   | { name: 'spellHit'; spell: SpellKind }
@@ -255,10 +255,10 @@ export type Phase =
   | { name: 'ritualCast'; spell: SpellKind }
   /** Czar śmierci znalazł ofiarę: stracone życie i udręka są już wpisane. */
   | { name: 'curseStrike'; victim: PlayerIndex }
-  /** Krasnal wertuje księgę klątw: `choice` to numer w `GNOME_HEXES`. */
-  | { name: 'grimoire'; choice: number }
+  /** Krasnal wertuje księgę klątw: `choice` to numer w `GNOME_HEXES`, a `slot` – miejsce w plecaku ze zwojem, który za nią spłonie. */
+  | { name: 'grimoire'; choice: number; slot: number }
   /** Rysowanie klątwy, `score` i `lifted` jak w `stunned`. Na kłódkę utopca jest tylko `ms` milisekund; null – bez pośpiechu. */
-  | { name: 'incant'; hex: HexKind; ms: number | null; score: number | null; lifted: boolean }
+  | { name: 'incant'; hex: HexKind; ms: number | null; score: number | null; lifted: boolean; slot: number }
   /** Gracz wybiera, kogo dosięgnie klątwa. */
   | { name: 'hex'; hex: HexKind; options: readonly PlayerIndex[]; choice: number }
   /** Znak klątwy leci do ofiary, a potem się na niej wypala; skutek jest wtedy już wpisany. */
@@ -295,12 +295,12 @@ export type Phase =
   | { name: 'rest' }
   /** Powalony Kmicic czołga się na sąsiednie pole; `resting` mówi, czy to już tura odpoczynku. */
   | { name: 'crawl'; from: Cell; to: Cell; dir: Dir; resting: boolean }
-  /** Gracz podnosi przedmiot wolną ręką i go chowa; `slot` to miejsce, w które trafi broń. */
-  | { name: 'pickup'; item: ItemKind; slot: number; dropped: WeaponKind | null }
+  /** Gracz podnosi przedmiot wolną ręką i go chowa; `slot` to miejsce, w które trafi broń albo zwój. */
+  | { name: 'pickup'; item: ItemKind; slot: number; dropped: ItemKind | null }
   /** Gracz wybiera, co wyrzucić na ziemię. */
   | { name: 'drop' }
-  /** Oba miejsca na broń są zajęte: gracz wybiera, którą wyrzuca. */
-  | { name: 'swap'; item: WeaponKind }
+  /** Na broń albo zwój z ziemi nie ma miejsca: gracz wybiera, co za nie wyrzuca. */
+  | { name: 'swap'; item: WeaponKind | SpellKind }
   /** Klucz przekręca się w zamku skrzyni. */
   | { name: 'unlock' }
   | { name: 'chestOpen' }
@@ -327,10 +327,10 @@ export type Phase =
   /** Zeberopodobny kopie w strop i pole `target` się wali; kto tam był (`victims`), obrywa i ucieka. */
   | { name: 'bury'; target: Cell; dir: Dir; victims: readonly PlayerIndex[] }
   | { name: 'crushed'; victims: readonly PlayerIndex[] }
-  /** Gracz kopie kilofem w gruzie; `face` to wynik kostki. */
-  | { name: 'dig'; target: Cell; dir: Dir; face: number }
-  /** Pies spawacz spawa swoją broń z taką samą, leżącą na ziemi: z dwóch `from` powstaje `into`. */
-  | { name: 'weld'; from: WeaponKind; into: WeaponKind }
+  /** Gracz przebija się kilofem przez zawał. */
+  | { name: 'dig'; target: Cell; dir: Dir }
+  /** Pies spawacz spawa swoją broń (`own`) z leżącą na ziemi (`from`): powstaje `into`. */
+  | { name: 'weld'; own: WeaponKind; from: WeaponKind; into: WeaponKind }
   /** Na początku walki w ciemności podpala potwora, a ten na początku każdej swojej tury płonie. */
   | { name: 'ignite' }
   | { name: 'burn' }
@@ -403,22 +403,19 @@ export type NoticeCode =
   | 'hornSpent'
   | 'hornTired'
   | 'rideDark'
-  | 'rideRubble'
   | 'buried'
   | 'buryWhere'
   | 'buryHoly'
   | 'buryFoe'
   | 'burySpent'
-  | 'digFailed'
-  | 'digMore'
+  | 'digTired'
   | 'dugOut'
   | 'welded'
-  | 'masked'
-  | 'unmasked'
-  | 'maskStays'
   | 'lockedOut'
   | 'silenced'
-  | 'hexSpent'
+  | 'hexNeedsScroll'
+  | 'echoEmpty'
+  | 'echoNeedsFoe'
   | 'noHexVictim'
   | 'lockLost'
   | 'lockLaid'
@@ -454,15 +451,19 @@ export interface GameState {
   blinded: boolean
   /** Czy Papug zaglądał już w tej turze w ciemność. */
   scouted: boolean
-  /** Czy Wernyhora siedział już w tej turze na zeberopodobnym i czy już coś zasypał. */
-  rode: boolean
+  /** Druga pula ruchów Wernyhory: z siodła – te, które zostały mu na piechotę, a pieszo – ruchy zeberopodobnego. */
+  spare: number
+  /** Ile razy w tej turze zadął w róg i czy już coś zasypał. */
+  horns: number
   buried: boolean
-  /** Czy krasnal rzucił już w tej turze klątwę. */
-  hexed: boolean
+  /** Czy Kmicic w tej turze już się doczołgał do zdrowia: drugi raz ruchów za to nie dostanie. */
+  revived: boolean
   /** Zaklęcia, których ktoś użył w tej grze: z tej puli krasnal wyciąga je w walce. */
   used: Readonly<Record<SpellKind, number>>
   /** Gracz, który siedzi teraz w cudzym ciele: turę ma ofiara (`current`), ale kieruje nią on. */
   possessed: PlayerIndex | null
+  /** Ruchy, które czekają na krasnala w jego własnym ciele. */
+  reserve: number
   phase: Phase
   /** Rośnie przy każdej zmianie etapu – po nim poznajemy spóźnione odliczania. */
   phaseId: number
@@ -507,8 +508,6 @@ export type Action =
   /** Wernyhora dmie w róg albo zsiada, a z siodła zasypuje pole za sobą. */
   | { type: 'horn' }
   | { type: 'bury' }
-  /** Pies spawacz opuszcza albo podnosi maskę. */
-  | { type: 'mask' }
   /** Krasnal otwiera księgę klątw. */
   | { type: 'grimoire' }
   /** Klawisz wykończeniówki; `overlap` (0–1) – jaka jego część była w polu na środku. */
