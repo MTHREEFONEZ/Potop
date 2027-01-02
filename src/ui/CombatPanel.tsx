@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 import { BEAST_DIE, DODGE_KEYS, MONSTERS, SPELL_ACCURACY, SHOT_DAMAGE, SPELL_TIME_BONUS, SPELLS } from '../game/config.ts'
-import { currentPlayer, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isHungry, isScare, nailOf, readySpells, weaponBonus, wieldedBy } from '../game/reducer.ts'
+import { currentPlayer, blowOf, currentTile, damageOf, extraDieOf, fearPenalty, isFencing, isGhost, isHungry, isHelpless, isScare, nailOf, POOL_SLOT, readySpells, spellAt, weaponBonus, wieldedBy } from '../game/reducer.ts'
 import type { GameState, MonsterKind, SpellKind } from '../game/types.ts'
 import { C, type Color } from '../render/palette.ts'
 import { hash2, type PixelBuffer } from '../render/spray.ts'
@@ -93,7 +93,10 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
   const extras = [bonus > 0 && `+${bonus} z broni`, penalty > 0 && `−${penalty} ze strachu`, player.wounds > 0 && `−${player.wounds} z ran dłoni`].filter(Boolean).join(', ')
   const promise = extras ? `Do wyniku: ${extras}.` : 'Ile wypadnie, tyle zadasz obrażeń.'
   switch (phase.name) {
+    case 'trip':
+      return { symbol: <Die owner={kind} face={MONSTERS[kind].die.findLast((face) => face > 0)!} />, title: 'Krasnal depcze własną brodę!', detail: `Z uników nici. Pierwszy cios należy do ${foe.of}.`, tone: 'bad' }
     case 'event':
+      if (player.hero === 'krasnal') return { symbol: <Die owner={kind} face={MONSTERS[kind].die.findLast((face) => face > 0)!} />, title: foe[phase.meeting], detail: 'Nogi, broda, księga… wszystko się plącze.', tone: 'bad' }
       return {
         keys: () => 'idle',
         title: foe[phase.meeting],
@@ -103,8 +106,13 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
     case 'playerRoll':
       return {
         symbol: <Die owner="player" face={6} />,
-        title: 'Twój atak',
-        detail: (
+        title: isHelpless(state) ? 'Cudze ręce, twój atak' : 'Twój atak',
+        detail: isHelpless(state) ? (
+          <>
+            <kbd>Spacja</kbd> machnij
+            <br />W cudzym ciele zawsze pudłujesz.
+          </>
+        ) : (
           <>
             <kbd>Spacja</kbd> rzuć {paired ? 'kośćmi' : 'kością'}
             {isHungry(state) ? (
@@ -149,7 +157,8 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
       return { symbol: <Die owner="player" face={phase.face} />, title: fencing ? 'Tniesz dwoma mieczami!' : player.beast ? BEAST_STRIKE : held === 'claws' ? GHOST_STRIKE : STRIKE_NAMES[held], detail: promise, tone: 'plain' }
     case 'playerHit': {
       const { face, extra } = phase
-      const damage = damageOf(player, phase)
+      const damage = blowOf(state, phase)
+      if (isHelpless(state)) return { symbol: <Die owner="player" face={phase.face} />, title: 'Pudło: cudze ręce!', detail: `Opętane ciało trafia tylko w powietrze. Teraz kolej ${foe.of}.`, tone: 'bad' }
       const dice = extra === null ? `Kostka ${face}` : `Kostki ${face} + ${extra || 'pudło'}`
       const stunned = damage > 0 && readySpells(state).length > 0
       const sum = extras ? `${dice}${penalty > 0 ? ` − strach ${penalty}` : ''}${player.wounds > 0 ? ` − rany ${player.wounds}` : ''}${bonus > 0 ? ` + broń ${bonus}` : ''}. ` : ''
@@ -161,7 +170,8 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
       }
     }
     case 'stunned': {
-      const spell = phase.spell ?? (player.items[aimed] as SpellKind)
+      const spell = phase.spell ?? spellAt(state, aimed) ?? 'pain'
+      const echoed = aimed >= POOL_SLOT
       const symbol = <SpellIcon spell={spell} />
       if (phase.spell && phase.lifted) {
         return { symbol, title: 'Ręka oderwana!', detail: 'Rysuj bez przerwy aż do K. Zacznij od nowa od S!', tone: 'bad' }
@@ -175,7 +185,7 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
         title: 'Potwór jest ogłuszony!',
         detail: (
           <>
-            <kbd>E</kbd> {ITEM_NAMES[spell].take} ({spellEffect(spell)})
+            <kbd>E</kbd> {ITEM_NAMES[spell].take} ({spellEffect(spell)}{echoed && ', −1 ruch'})
             <br />
             <kbd>T</kbd> nie rzucaj
           </>
@@ -214,7 +224,7 @@ function describe(state: GameState, kind: MonsterKind, aimed: number, { onNail, 
     case 'foeHit':
       return phase.face === 0
         ? { symbol: <Die owner={kind} face={0} />, title: 'Pudło!', detail: phase.blind ? 'Oślepiony potwór nie trafia. Wzrok mu wraca.' : foe.missDetail, tone: 'good' }
-        : { symbol: <Die owner={kind} face={phase.face} />, title: `Tracisz ${phase.face} HP!`, detail: `${foe.hitDetail} Dostajesz ${damageText(phase.face)}.`, tone: 'bad' }
+        : { symbol: <Die owner={kind} face={phase.face} />, title: `Tracisz ${phase.face} HP!`, detail: isHelpless(state) ? `${foe.hitDetail} Opętane ciało bierze nogi za pas!` : `${foe.hitDetail} Dostajesz ${damageText(phase.face)}.`, tone: 'bad' }
     default:
       return { title: '', detail: '', tone: 'plain' }
   }
@@ -246,7 +256,7 @@ export function CombatPanel({ state, aimed, onRoll, onCast, onNail, onBeast }: P
   const view = dodging ? describeDodge(phase) : describe(state, kind, aimed, { onNail, onBeast })
   const waiting = phase.name === 'playerRoll'
   const click = waiting || phase.name === 'fate' ? onRoll : phase.name === 'stunned' && !phase.spell ? onCast : undefined
-  const lost = phase.name === 'playerHit' ? damageOf(currentPlayer(state), phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : phase.name === 'shot' ? SHOT_DAMAGE : 0
+  const lost = phase.name === 'playerHit' ? blowOf(state, phase) : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : phase.name === 'shot' ? SHOT_DAMAGE : 0
   // Miejsce na drugą kostkę czeka przez całą walkę, więc tekst nigdy się nie przesuwa.
   const player = currentPlayer(state)
   const extraDie = haunted || phase.name === 'morph' ? null : extraDieOf(player)
@@ -258,6 +268,7 @@ export function CombatPanel({ state, aimed, onRoll, onCast, onNail, onBeast }: P
       aria-labelledby="walka-tytul"
       className={click ? 'window window--combat window--click' : 'window window--combat'}
       data-late={phase.name === 'event' && phase.boss}
+      data-debut={phase.name === 'event' && phase.event === 'monster' && phase.meeting === 'first' ? (phase.boss ? 'boss' : 'foe') : undefined}
       data-testid="panel-walki"
       data-foe={haunted ? phase.by : kind}
       onClick={click}

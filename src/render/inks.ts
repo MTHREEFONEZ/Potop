@@ -21,6 +21,13 @@ export const FIRE = {
   coals: { ramp: tones(5, '#5e130d', '#c93c1a', '#fbb040'), glows: true, grain: 1.4 },
 } satisfies Record<string, Ink>
 
+/** Widmowy ogień krasnala. */
+export const GHOST_FIRE = {
+  outer: { ramp: tones(6, '#0f5c52', '#1f9a8a', '#3fd0b4'), glows: true, grain: 1 },
+  inner: { ramp: tones(6, '#3fd0b4', '#8ff0d8', '#c8fff0'), glows: true, grain: 0.8 },
+  core: { ramp: tones(4, '#d8fff4', '#ffffff'), glows: true, grain: 0.5 },
+} satisfies Record<string, Ink>
+
 export const EYE = {
   red: { ramp: tones(5, '#5e0f17', '#c2282d', '#ff6a3d'), glows: true, grain: 0.5 },
   ember: { ramp: tones(4, '#ff6a2d', '#fbb040', '#ffe27a'), glows: true, grain: 0.4 },

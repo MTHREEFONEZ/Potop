@@ -9,7 +9,7 @@ import { Brush, hash2, wave, type BrushOptions, type Ink, type Surface } from '.
 const INNER_GLOW = [0, -0.25, 0.97] as const
 
 /** Płomień. `bend` od -1 do 1 kładzie go na wietrze, `size` 0 oznacza, że zgasł. */
-export function drawFlame(buffer: Surface, options: BrushOptions, x: number, y: number, size: number, time: number, seed: number, bend = 0): void {
+export function drawFlame(buffer: Surface, options: BrushOptions, x: number, y: number, size: number, time: number, seed: number, bend = 0, fire: { outer: Ink; inner: Ink; core: Ink } = FIRE): void {
   if (size <= 0.2) return
   const b = new Brush(buffer, { ...options, sun: INNER_GLOW, seed: options.seed + Math.floor(time * 9) * 13 })
   const lean = (wave(time * 4, seed) - 0.5) * size * 0.45 + bend * size * 1.7
@@ -21,9 +21,9 @@ export function drawFlame(buffer: Surface, options: BrushOptions, x: number, y: 
     b.line(x, y + size * 0.3 * part, midX, midY, size * 0.48 * wide, size * 0.36 * wide, ink, 0.6)
     b.line(midX, midY, x + lean * part, y + tall * part, size * 0.36 * wide, size * 0.04, ink, 0.6)
   }
-  lick(1, 1, FIRE.outer)
-  lick(0.76, 0.7, FIRE.inner)
-  lick(0.46, 0.42, FIRE.core)
+  lick(1, 1, fire.outer)
+  lick(0.76, 0.7, fire.inner)
+  lick(0.46, 0.42, fire.core)
 }
 
 export function drawTorch(buffer: Surface, options: BrushOptions, time: number, seed: number): void {

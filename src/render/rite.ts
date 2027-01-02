@@ -3,6 +3,7 @@ import type { HeroKind, Phase, Player } from '../game/types.ts'
 import { drawBurst } from './effects.ts'
 import { drawFigure } from './figures.ts'
 import { dye, dyeOf, flat, FRINGE, glow, Model, type Dye, type RenderOptions, type Vec } from './model.ts'
+import { ParadeView } from './parade.ts'
 import { blend, dim, pack, PLAYER_LOOKS, sheer, tones, type Color } from './palette.ts'
 import { hash2, PixelBuffer, wave } from './spray.ts'
 
@@ -11,7 +12,7 @@ import { hash2, PixelBuffer, wave } from './spray.ts'
 // a gdy wszyscy wybiorą, worki zamieniają się w postacie. Miejsca liczą się w jednostkach modelu:
 // w prawo od środka ekranu i w górę od ziemi.
 
-export type RitePhase = Extract<Phase, { name: 'sack' | 'heroes' | 'possess' | 'world' | 'rouse' | 'wake' }>
+export type RitePhase = Extract<Phase, { name: 'sack' | 'heroes' | 'possess' | 'world' | 'rouse' | 'parade' | 'wake' }>
 
 /** Kolejne chwile, w ms od początku etapu. */
 export const RITE = {
@@ -33,12 +34,19 @@ export const RITE = {
   dusk: 3100,
 } as const
 
-/** Środek leżącego worka: pierwszy na ziemi, a drugi na nim. Gdy graczy jest więcej, dwa pierwsze odsuwają się na boki, a stos z pozostałych leży pośrodku. */
+/**
+ * Środek leżącego worka: pierwszy na ziemi, a drugi na nim. Gdy graczy jest więcej, pierwsze worki (dwa, od pięciu graczy
+ * cztery, a od siedmiu sześć) odsuwają się na boki, a stos z pozostałych leży pośrodku. `lands` – wysokość, na której worek spada na środek.
+ */
 const ASIDE = 92
-function restOf(index: number, players: number): { side: number; y: number } {
-  const spread = players > 2
-  return { side: !spread || index > 1 ? 0 : index === 0 ? -ASIDE : ASIDE, y: (spread ? index > 2 : index > 0) ? 27 : 10 }
+function restOf(index: number, players: number): { side: number; y: number; lands: number } {
+  const aside = players > 6 ? 6 : players > 4 ? 4 : players > 2 ? 2 : 0
+  if (index < aside) return { side: index % 2 ? ASIDE : -ASIDE, y: 10 + 17 * Math.floor(index / 2), lands: 10 }
+  const y = index > aside ? 27 : 10
+  return { side: 0, y, lands: y }
 }
+/** Odstęp między postaciami, które wyszły z worków. */
+const gapOf = (count: number): number => Math.min(84, 270 / Math.max(1, count - 1))
 
 /** Miejsce na opis nad postacią i na klawisze pod workiem, w pikselach gry. */
 const TEXT = 61
@@ -185,6 +193,7 @@ export class RiteView {
   private readonly layout: RiteLayout
   private readonly backdrop: PixelBuffer
   private readonly model = new Model()
+  private readonly parade: ParadeView
   /** Obrót koła z postaciami, w radianach: kręci się płynnie za wyborem. */
   private turn = 0
   private last = -1
@@ -194,6 +203,7 @@ export class RiteView {
     this.height = height
     this.layout = riteLayout(width, height)
     this.backdrop = this.paintBackdrop()
+    this.parade = new ParadeView(width, height)
   }
 
   // ---------- Loch ----------
@@ -259,6 +269,10 @@ export class RiteView {
       this.drawEyelids(out, elapsed, still)
       return
     }
+    if (phase.name === 'parade') {
+      this.parade.draw(out, { ...frame, heroes: phase.heroes, joke: phase.joke })
+      return
+    }
     const time = still ? 0 : frame.time
     const step = this.last < 0 ? 1 : 1 - Math.exp(-Math.min(0.1, Math.max(0, frame.time - this.last)) * 7)
     out.pixels.set(this.backdrop.pixels)
@@ -298,9 +312,11 @@ export class RiteView {
 
   /** Jak leży, wisi albo stoi worek numer `index`. */
   private poseOf(index: number, count: number, { phase, elapsed, players }: RiteFrame, time: number): SackPose {
-    const { side, y: rest } = restOf(index, players.length)
+    const { side, y: settled, lands: landed } = restOf(index, players.length)
+    const waiting = index === count - 1 && phase.name !== 'world' && phase.name !== 'rouse'
+    const rest = waiting ? landed : settled
     const pose: SackPose = { x: index % 2 ? 3 : 0, y: rest, upright: 0, limp: 0, tilt: index % 2 ? 0.06 : -0.03, eyes: glow(PLAYER_LOOKS[index].hex), solid: 1 }
-    const active = index === count - 1 && phase.name !== 'world'
+    const active = waiting
     const lift = index === 0 ? 14 : 8
     const hover = (power: number) => {
       pose.y = rest + (lift + Math.sin(time * 1.5) * 1.8) * power
@@ -310,7 +326,7 @@ export class RiteView {
     if (phase.name === 'rouse') {
       // Worki rozchodzą się na boki i stają na nogach.
       const go = smooth((elapsed - RITE.parts) / 1000)
-      pose.x = mix(pose.x, (index - (count - 1) / 2) * 84, go)
+      pose.x = mix(pose.x, (index - (count - 1) / 2) * gapOf(count), go)
       pose.y = mix(rest, 62, go) + Math.sin(time * 1.4 + index * 2) * 1.6 * go
       pose.upright = go
       pose.limp = Math.sin(go * Math.PI) * 0.5
@@ -322,7 +338,9 @@ export class RiteView {
     }
     if (!active) {
       // Świeżo zajęty worek robi miejsce następnemu.
-      pose.x += side * (phase.name === 'sack' && index === count - 2 ? smooth(elapsed / RITE.lands) : 1)
+      const moved = phase.name === 'sack' && index === count - 2 ? smooth(elapsed / RITE.lands) : 1
+      pose.x += side * moved
+      pose.y = mix(landed, settled, moved) + Math.sin(moved * Math.PI) * (settled - landed) * 0.8
       // Cały stos przysiada, gdy spadnie na niego następny worek.
       if (phase.name === 'sack' && elapsed > RITE.lands) pose.y -= Math.exp(-(elapsed - RITE.lands) / 110) * 3
       return pose
@@ -481,7 +499,7 @@ export class RiteView {
     if (solid <= 0) return
     const { scale } = this.layout
     players.forEach(({ hero }, i) => {
-      const [x, y] = this.spot((i - (players.length - 1) / 2) * 84, 60 - smooth((elapsed - RITE.bursts) / 900) * 12)
+      const [x, y] = this.spot((i - (players.length - 1) / 2) * gapOf(players.length), 60 - smooth((elapsed - RITE.bursts) / 900) * 12)
       this.figure(out, hero, i, x, y, scale * 0.95, 0, Math.PI + (i % 2 ? 0.3 : -0.3), false, time, { light: 1, solid })
     })
   }
@@ -496,7 +514,7 @@ export class RiteView {
     }
     const top = poses[poses.length - 1]
     const index = poses.length - 1
-    const floor = restOf(index, players.length).y - 10
+    const floor = restOf(index, players.length).lands - 10
     const { light, main, dark } = PLAYER_LOOKS[index]
     if (phase.name === 'sack') {
       if (index > 0) {

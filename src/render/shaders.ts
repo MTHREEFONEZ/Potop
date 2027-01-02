@@ -83,6 +83,7 @@ uniform vec2 uGrid;    // pierwsze pole siatki płytek
 uniform vec4 uMood;    // czas, strach, blask kręgu, wzrok nawykły do ciemności
 uniform vec4 uHalos[${MAX_HALOS}];
 uniform int uHaloCount;
+uniform float uFlood;  // 0–1: rzeka krwi, gdy po lochu krąży Zeber
 out vec4 color;
 ${SMOKE}
 ${constants('MAT', MAT)}
@@ -232,6 +233,63 @@ Skin ringAt(float side, float h) {
   skin.mat = tone > 0.45 ? MAT_STONE : MAT_SANDSTONE;
   skin.shade = 0.62 + tone * 0.34 + rough * 0.25;
   return skin;
+}
+
+// ---------- Gniazdo i krew ----------
+
+/** Źdźbła rozrzuconego siana: jasność źdźbła w punkcie albo 0. 'thick' mówi, jak gęsto leżą. */
+float strawAt(vec2 at, float thick) {
+  if (thick <= 0.0) return 0.0;
+  float best = 0.0;
+  vec2 grid = at * 8.5;
+  ivec2 home = ivec2(floor(grid));
+  for (int i = 0; i < 9; i++) {
+    ivec2 cell = home + ivec2(i % 3 - 1, i / 3 - 1);
+    vec4 luck = noiseOf(cell + 3301);
+    if (luck.x > thick) continue;
+    vec2 d = grid - vec2(cell) - 0.5 - (luck.yz - 0.5) * 0.9;
+    float turn = luck.w * 6.2831853;
+    vec2 way = vec2(cos(turn), sin(turn));
+    float along = dot(d, way);
+    float off = abs(dot(d, vec2(-way.y, way.x)) + along * along * (luck.y - 0.5) * 0.5);
+    if (abs(along) < 0.95 && off < 0.095) best = max(best, 1.0 + luck.z * 0.9);
+  }
+  return best;
+}
+/** Ptasie odchody na podłodze: biały rozbryzg z ciemnym środkiem. */
+float lumpAt(vec2 at) {
+  vec2 grid = at * 4.6;
+  ivec2 home = ivec2(floor(grid));
+  float best = 0.0;
+  for (int i = 0; i < 9; i++) {
+    ivec2 cell = home + ivec2(i % 3 - 1, i / 3 - 1);
+    vec4 luck = noiseOf(cell + 911);
+    if (luck.x > 0.3) continue;
+    vec2 d = grid - vec2(cell) - 0.5 - (luck.yz - 0.5) * 0.8;
+    float r = length(d) / (0.1 + luck.w * 0.17);
+    float ragged = smoke(at * 210.0 + luck.x * 90.0) - 0.5;
+    if (r + ragged * 0.9 < 1.0) best = max(best, r < 0.3 ? 0.5 : 1.5);
+    else if (r < 2.3 && noiseOf(ivec2(floor(at * GRID)) + 77).y > 0.86) best = max(best, 1.2);
+  }
+  return best;
+}
+/** Zacieki na murze: 'grow' to długość strużek, a 'odds' – jak często się zdarzają. */
+float streakAt(vec2 at, int seed, float odds, float grow) {
+  float best = 0.0;
+  float grid = at.x * 9.0;
+  for (int i = -1; i <= 1; i++) {
+    int cell = int(floor(grid)) + i;
+    vec4 luck = noiseOf(ivec2(cell, seed));
+    if (luck.x > odds) continue;
+    float top = 0.28 + luck.y * 0.66;
+    float size = (0.1 + luck.z * 0.34) * grow;
+    float t = (top - at.y) / max(size, 0.001);
+    if (t < -0.06 || t > 1.0) continue;
+    float side = abs(grid - float(cell) - 0.5 - (luck.w - 0.5) * 0.6 + sin(at.y * 40.0 + luck.w * 9.0) * 0.05);
+    float wide = t < 0.14 ? 0.3 : t > 0.93 ? 0.17 : 0.14 - t * 0.05;
+    if (side < wide) best = max(best, 1.0 - t * 0.35);
+  }
+  return best;
 }
 
 // ---------- Mrok ----------
@@ -417,6 +475,23 @@ void main() {
         skin.mat = MAT_GORE;
         skin.wet = 0.8;
       }
+      if (!ringed && skin.mat != MAT_HOLE) {
+        // Mury gniazda: siano wciśnięte w szpary przy ziemi i strużki odchodów spod stropu.
+        float straw = strawAt(spot + extra.x * 3.0, smoothstep(0.1, 0.0, at.z) * 0.5 + smoothstep(0.6, 0.8, patches) * 0.34);
+        float dung = streakAt(spot, 41, 0.15, 0.8);
+        if (straw > 0.0) { skin.mat = MAT_STRAW; skin.shade = straw; skin.slope = vec2(0.0); skin.wet = 0.0; }
+        else if (dung > 0.0) { skin.mat = MAT_LIME; skin.shade = dung * 1.25; skin.slope *= 0.4; skin.wet = 0.25; }
+      }
+      if (uFlood > 0.0 && kind != FACE_RUBBLE) {
+        // Krew cieknie po murach i zbiera się u ich podnóża.
+        float foot = 0.05 * uFlood + (smoke(vec2(spot.x * 90.0, time * 2.0)) - 0.5) * 0.05;
+        float blood = max(streakAt(spot, 97, 0.44 * uFlood, uFlood * 1.7), at.z < foot ? 1.0 : 0.0);
+        if (blood > 0.0) {
+          skin.mat = MAT_GORE;
+          skin.shade = 0.62 + 0.38 * smoke(vec2(spot.x * 130.0, at.z * 34.0 + time * 9.0));
+          skin.wet = 1.3;
+        }
+      }
       cover = (0.42 + 0.58 * smoothstep(0.0, 0.13, corner)) * (0.45 + 0.55 * smoothstep(0.0, 0.1, at.z)) * (0.62 + 0.38 * smoothstep(0.0, 0.12, tall - at.z));
       if (kind == FACE_JAMB) cover *= 0.85;
       if (kind == FACE_RUBBLE) { skin.mat = MAT_MORTAR; cover = 0.35; }
@@ -468,6 +543,26 @@ void main() {
           skin.wet = 0.2;
         }
       }
+      if (skin.mat != MAT_WATER) {
+        float heap = smoke(at.xy * 17.0 + 53.0);
+        float straw = strawAt(at.xy, clamp((heap - 0.42) * 2.4, 0.0, 0.7) + smoothstep(0.1, 0.0, gap) * 0.24);
+        float dung = lumpAt(at.xy);
+        if (straw > 0.0) { skin.mat = MAT_STRAW; skin.shade = straw; skin.slope = vec2(0.0); skin.wet = 0.0; }
+        else if (dung > 0.0) { skin.mat = MAT_LIME; skin.shade = dung; skin.slope *= 0.3; skin.wet = 0.3; }
+      }
+      if (uFlood > 0.0) {
+        // Rzeka krwi: płynie środkiem i liże mury, a z nurtu wystają tylko najwyższe kamienie.
+        float isle = smoke(at.xy * 46.0 + 11.0) * 0.72 + smoke(at.xy * 130.0) * 0.28;
+        float deep = uFlood * 1.02 - isle - smoothstep(0.07, 0.0, gap) * 0.06 - (1.0 - uFlood) * length(at.xy - head.xy) * 0.9;
+        if (deep > 0.0) {
+          vec2 flow = at.xy * vec2(70.0, 120.0) + vec2(sin(at.y * 9.0 + time * 0.3) * 6.0, -time * 7.0);
+          float crest = smoke(flow);
+          skin.mat = MAT_GORE;
+          skin.slope = vec2(crest - smoke(flow + vec2(2.0, 0.0)), crest - smoke(flow + vec2(0.0, 2.0))) * 2.2;
+          skin.shade = 0.5 + crest * 0.62 + (crest > 0.66 ? 0.35 : 0.0) + (deep < 0.05 ? 0.3 : 0.0);
+          skin.wet = 1.9;
+        }
+      }
       int shades = int(dataAt(row, 1).w);
       for (int i = 0; i < shades; i++) {
         vec4 spot = dataAt(row, ${DATA.shades} + i);
@@ -513,6 +608,8 @@ void main() {
     base += vec3(0.15, 0.19, 0.36) * steps(seen, 8.0, grain.x);
   }
 
+  // Krew ledwo się żarzy, więc rzekę widać nawet w zupełnym mroku.
+  if (skin.mat == MAT_GORE && uFlood > 0.0) base += vec3(0.085, 0.006, 0.012) * uFlood * steps(skin.shade / (1.0 + z * 0.8), 5.0, grain.y);
   base = creep(base, row, at, grain.x);
   if (murk > grain.z) base = auraColor(max(0.0, smoke(screen * 0.8 - vec2(0.0, time * 14.0)) - 0.35) * 0.8, grain.x);
 
@@ -545,6 +642,7 @@ void main() {
 export const PUFF_FRAGMENT = `${HEAD}
 uniform sampler2D uSurface;
 uniform vec2 uCorner;
+uniform float uBlack;
 flat in vec4 vPlace;
 flat in vec2 vBody;
 out vec4 color;
@@ -564,6 +662,8 @@ void main() {
   float roll = smoke(d * 21.0 + vec2(-vBody.y * 1.3, vBody.y * 0.9));
   float tone = roll * 0.75 + curl * 0.35 - 0.3 - d.y * 0.3 - d.x * 0.1 + (grain.y - 0.5) * 0.3;
   color = vec4(tone > 0.62 ? vec3(0.44, 0.25, 0.52) : tone > 0.44 ? vec3(0.26, 0.13, 0.35) : tone > 0.26 ? vec3(0.13, 0.065, 0.19) : tone > 0.12 ? vec3(0.055, 0.028, 0.085) : vec3(0.012, 0.006, 0.02), 1.0);
+  // Przy Zeberze dym jest czarny jak sadza, a na zwojach odbija się tylko krew.
+  if (uBlack > grain.z) color.rgb = tone > 0.66 ? vec3(0.17, 0.03, 0.045) : tone > 0.5 ? vec3(0.075, 0.05, 0.06) : tone > 0.3 ? vec3(0.032, 0.026, 0.034) : vec3(0.006, 0.004, 0.008);
 }`
 
 /** Składa warstwy: mury, obiekty, dłonie; dodaje przechył, falowanie i strach. */
@@ -579,6 +679,7 @@ uniform float uGale;   // siła wiatru
 uniform vec3 uLurk;    // skąd wlewa się mrok i jak mocno
 uniform float uWarp;   // wir teleportu na całym ekranie
 uniform float uPass;   // przejście między płytkami: do 1 ciemnieje, do 2 się rozjaśnia
+uniform float uVisor;  // 0–1: maska spawacza na oczach, świat na zielono
 uniform vec2 uDaze;   // rozmyty wzrok (0–1 razy wysokość ekranu) i powieki
 out vec4 color;
 ${SMOKE}
@@ -671,6 +772,20 @@ void main() {
 
   vec4 front = texelFetch(uFront, pixel, 0);
   c = mix(c, front.rgb, front.a);
+
+  // Maska spawacza: przez szybkę widać wszystko, tylko że na zielono, a dookoła jest czarna stal.
+  if (uVisor > 0.0) {
+    float tone = dot(c, vec3(0.38, 0.5, 0.3));
+    tone = pow(tone, 0.95) * 0.98 * (1.08 - rim * 0.34) + (grain.y - 0.5) * 0.09;
+    // Ogień świeci przez szybkę swoim kolorem.
+    float heat = smoothstep(0.42, 0.68, c.r - c.b) * smoothstep(0.7, 0.9, c.r) * 0.6;
+    tone = floor(tone * 9.0 + grain.x * 0.9) / 9.0 * (pixel.y % 3 == 0 ? 0.86 : 1.0);
+    vec3 green = tone < 0.5 ? mix(vec3(0.006, 0.035, 0.012), vec3(0.1, 0.5, 0.13), tone * 2.0) : mix(vec3(0.1, 0.5, 0.13), vec3(0.78, 1.0, 0.6), min(1.0, tone * 2.0 - 1.0));
+    c = mix(c, green, smoothstep(0.35, 0.8, uVisor) * (1.0 - heat));
+    vec2 pane = abs(vec2(q.x, q.y + (1.0 - uVisor) * 2.3)) - vec2(0.93, 0.86) + 0.16;
+    float steel = length(max(pane, 0.0)) - 0.16;
+    if (steel > 0.0) c = steel < 0.018 ? vec3(0.34, 0.38, 0.36) : steel < 0.03 ? vec3(0.02) : vec3(0.06, 0.065, 0.07) + (grain.w > 0.8 ? 0.03 : 0.0);
+  }
 
   // Rozbryzgi na brzegach: krew po ciosie, fiolet w panice.
   float splash = smoke(q * vec2(40.0, 26.0) + 11.0) * 0.55 + smoke(q * vec2(150.0, 96.0)) * 0.3 + grain.x * 0.15;

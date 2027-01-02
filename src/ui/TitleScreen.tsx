@@ -199,7 +199,7 @@ export function TitleScreen({ falling, covered, onStart, onOptions, playSound }:
     if (event.repeat) return
     if (step) select((focused + step + entries.length) % entries.length)
     else if (confirm) activate(focused)
-    else if (page === 'local' && /^[1-4]$/.test(event.key)) activate(Number(event.key) - 1)
+    else if (page === 'local' && /^[1-8]$/.test(event.key)) activate(Number(event.key) - 1)
     else if (event.key === 'Escape' && page !== 'main') {
       playSound()
       back()
@@ -219,7 +219,7 @@ export function TitleScreen({ falling, covered, onStart, onOptions, playSound }:
         </svg>
       </h1>
       {!falling && !covered && (
-        <nav className="title__menu" aria-label="Menu główne">
+        <nav className="title__menu" data-page={page} aria-label="Menu główne">
           <div className="title__info" aria-live="polite">
             {page === 'local' && 'Ilu graczy? Gracie na zmianę.'}
             {page === 'credits' && <>Autor gry<strong>MTHREEFONEZ</strong></>}

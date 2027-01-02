@@ -119,6 +119,17 @@ export const SOUNDS = {
     m.noise({ at, long: 0.6, from: 480, to: 1500, q: 0.7, gain: 0.36, attack: 0.08 })
     for (let i = 0; i < 6; i++) m.noise({ at: at + 0.15 + i * vary(0.09, 0.5), long: 0.025, from: vary(3200, 0.4), q: 3, gain: 0.16, attack: 0.001 })
   },
+  // Spawarka: brzęczący łuk i sypiące się iskry.
+  weld: (m, at) => {
+    m.tone({ at, long: 0.34, from: 100, to: 104, wave: 'sawtooth', gain: 0.1, attack: 0.01 })
+    m.noise({ at, long: 0.34, from: 5200, to: 4300, q: 1.2, gain: 0.2, attack: 0.004 })
+    for (let i = 0; i < 8; i++) m.noise({ at: at + i * vary(0.045, 0.6), long: 0.018, from: vary(6400, 0.4), q: 4, gain: 0.2, attack: 0.001 })
+  },
+  // Krótkie, niskie szczeknięcie.
+  bark: (m, at) => {
+    m.tone({ at, long: 0.13, from: vary(330, 0.12), to: 150, wave: 'sawtooth', gain: 0.16, attack: 0.008, echo: 0.3 })
+    m.noise({ at, long: 0.11, from: 900, to: 420, q: 1.4, gain: 0.26, attack: 0.006, echo: 0.3 })
+  },
   water: (m, at) => {
     for (let i = 0; i < 6; i++) m.tone({ at: at + i * vary(0.08, 0.5), long: 0.1, from: vary(480, 0.35), to: vary(980, 0.3), gain: 0.14, attack: 0.01, echo: 0.5 })
     m.noise({ at, long: 0.5, from: 1300, to: 800, gain: 0.12, attack: 0.06, echo: 0.4 })
@@ -198,6 +209,17 @@ export const SOUNDS = {
   vampire: (m, at) => {
     m.noise({ at, long: 0.9, from: 5200, to: 2200, q: 1.1, gain: 0.26, attack: 0.12, echo: 0.6 })
     growl(m, at + 0.05, 78, 0.8, 0.17)
+  },
+  /** Utopiec: bulgot spod wody, który przechodzi w ryk. */
+  drowned: (m, at) => {
+    for (let i = 0; i < 7; i++) m.tone({ at: at + i * vary(0.07, 0.4), long: 0.12, from: vary(120, 0.3), to: vary(330, 0.3), gain: 0.2, attack: 0.01, echo: 0.5 })
+    growl(m, at + 0.18, 64, 0.95, 0.26)
+    m.noise({ at: at + 0.2, long: 0.8, from: 700, to: 260, q: 2, gain: 0.24, attack: 0.15, echo: 0.6 })
+  },
+  splash: (m, at) => {
+    m.noise({ at, long: 0.75, from: 2600, to: 420, gain: 0.5, attack: 0.02, echo: 0.5 })
+    m.noise({ at: at + 0.04, long: 0.3, from: 500, to: 140, filter: 'lowpass', gain: 0.6, attack: 0.01 })
+    for (let i = 0; i < 7; i++) m.tone({ at: at + 0.3 + i * vary(0.09, 0.5), long: 0.08, from: vary(700, 0.4), to: vary(1300, 0.3), gain: 0.07, attack: 0.005, echo: 0.7 })
   },
   // Wrona wielkości konia: trzy chrapliwe skrzeknięcia, a pod nimi głuchy pomruk.
   caw: (m, at) => {
@@ -303,8 +325,59 @@ export const SOUNDS = {
     m.tone({ at, long: 0.35, from: 170, to: 34, gain: 1, attack: 0.001 })
   },
 
+  // ---------- Wernyhora ----------
+  /** Róg: niski ton, który wspina się o kwintę i długo wraca z korytarzy. */
+  horn: (m, at) => {
+    for (const [late, long, note] of [[0, 0.5, 147], [0.45, 1.1, 220]] as const) {
+      for (const [ratio, part] of [[1, 1], [2, 0.5], [3, 0.3], [1.005, 0.7]]) m.tone({ at: at + late, long, from: note * ratio * 0.97, to: note * ratio, wave: 'sawtooth', dull: 900 + late * 900, shake: [5, 2.5], gain: 0.2 * part, attack: 0.09, echo: 1 })
+      m.noise({ at: at + late, long, from: 420, q: 2, gain: 0.08, attack: 0.1, echo: 0.8 })
+    }
+  },
+  gallop: (m, at) => {
+    m.tone({ at, long: 0.1, from: vary(92), to: 44, gain: 0.6 })
+    for (const late of [0.012, 0.03]) m.noise({ at: at + late, long: 0.03, from: vary(2600, 0.2), q: 4, gain: 0.2, attack: 0.001, echo: 0.4 })
+  },
+  /** Zeberka: nosowe trąbienie, jak z zabawkowej trąbki, tylko że wielkości konia. */
+  finch: (m, at) => {
+    for (const late of [0, 0.13, 0.25, 0.44]) {
+      const pitch = vary(late === 0.44 ? 560 : 690, 0.06)
+      for (const ratio of [1, 2.02, 3.01]) m.tone({ at: at + late, long: 0.1, from: pitch * ratio * 1.1, to: pitch * ratio * 0.86, wave: 'square', dull: 2600, shake: [40, 30], gain: 0.07 / ratio + 0.03, attack: 0.008, echo: 0.5 })
+    }
+  },
+  caveIn: (m, at) => {
+    m.noise({ at, long: 1.8, from: 700, to: 80, filter: 'lowpass', gain: 1, attack: 0.05, echo: 0.6 })
+    m.tone({ at, long: 1.2, from: 70, to: 28, gain: 0.8, attack: 0.02 })
+    for (let i = 0; i < 11; i++) blow(m, at + 0.05 + i * vary(0.11, 0.5), vary(0.5, 0.5))
+  },
+  pick: (m, at) => {
+    clink(m, at, 1500, 0.24, 0.3)
+    m.noise({ at, long: 0.14, from: 2600, to: 500, q: 1, gain: 0.5, attack: 0.001, echo: 0.4 })
+    rattle(m, at + 0.06, 4, 0.05, 0.3)
+  },
+
   // ---------- Wykończeniówki ----------
   /** Świat gaśnie: uderzenie w głębi i cisza, w której coś brzęczy. */
+  /** Głos spod ziemi: „fa-ta-li-ty", cztery charczące sylaby i uderzenie dzwonu. */
+  fatality: (m, at) => {
+    blow(m, at, 1.4)
+    for (const [late, long, pitch, mouth] of [[0.02, 0.3, 92, 820], [0.36, 0.34, 86, 1150], [0.74, 0.26, 80, 420], [1.02, 0.75, 66, 380]] as const) {
+      m.noise({ at: at + late, long: 0.07, from: 3600, to: 1800, q: 1, gain: 0.3, attack: 0.004, echo: 0.6 })
+      m.tone({ at: at + late, long, from: pitch * 1.1, to: pitch * 0.82, wave: 'sawtooth', dull: mouth * 1.5, shake: [33, pitch * 0.16], gain: 0.44, attack: 0.03, echo: 0.7 })
+      m.noise({ at: at + late, long, from: mouth, to: mouth * 0.8, q: 5, gain: 0.5, attack: 0.03, echo: 0.7 })
+      growl(m, at + late, pitch * 0.5, long, 0.2)
+    }
+    bells(m, at, [55, 82.4], 0.02, 0.26, 2.6)
+  },
+  /** Kłódka zatrzaskuje się na ofierze. */
+  padlock: (m, at) => {
+    clink(m, at, 520, 0.22, 0.4)
+    blow(m, at + 0.02, 0.5)
+    clink(m, at + 0.16, 310, 0.3, 0.7)
+  },
+  /** Krasnal chichocze pod nosem. */
+  giggle: (m, at) => {
+    for (let i = 0; i < 5; i++) m.tone({ at: at + i * 0.12, long: 0.1, from: vary(430 - i * 18, 0.06), to: vary(330 - i * 14, 0.06), wave: 'triangle', gain: 0.24, attack: 0.012, echo: 0.3 })
+  },
   doom: (m, at) => {
     m.tone({ at, long: 2, from: 74, to: 24, gain: 1, attack: 0.01, echo: 0.6 })
     m.noise({ at, long: 1.6, from: 800, to: 60, filter: 'lowpass', gain: 0.5, attack: 0.02, echo: 0.9 })

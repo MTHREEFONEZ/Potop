@@ -25,6 +25,7 @@ const PAINT: Record<ItemKind, Paint> = {
   daggers: drawItemIcon('daggers'),
   sword: drawItemIcon('sword'),
   axe: drawItemIcon('axe'),
+  wrecker: drawItemIcon('wrecker'),
 }
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
 

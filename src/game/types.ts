@@ -34,13 +34,20 @@ export interface Card {
   options: readonly Placement[]
 }
 
-export type WeaponKind = 'daggers' | 'sword' | 'axe'
+export type WeaponKind = 'daggers' | 'sword' | 'axe' | 'wrecker'
 /** Jednorazowe zaklęcia spisane na pergaminie. */
 export type SpellKind = 'pain' | 'death' | 'healing'
+/**
+ * Klątwy: kłódka utopca i cztery krasnala – spowolnienie, rozbrojenie z broni (`disarm`) albo ze zwojów (`silence`) i opętanie.
+ * Oba rozbrojenia mają ten sam znak.
+ */
+export type HexKind = 'lock' | 'slow' | 'disarm' | 'silence' | 'possess'
+/** Wszystko, co rysuje się na pergaminie. */
+export type SigilKind = SpellKind | HexKind
 export type ItemKind = 'key' | SpellKind | WeaponKind
 
-/** Szczur, szkielet klucznik, szkielet z mieczem, topornik, młody bies, licho, wąpierz i Zeber – boss. */
-export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman' | 'bies' | 'licho' | 'wapierz' | 'zeber'
+/** Szczur, szkielet klucznik, szkielet z mieczem, topornik, młody bies, licho, wąpierz, utopiec i Zeber – boss. */
+export type MonsterKind = 'rat' | 'keeper' | 'swordsman' | 'axeman' | 'bies' | 'licho' | 'wapierz' | 'utopiec' | 'zeber'
 /** Co czeka w nowej komnacie. */
 export type Encounter = MonsterKind | 'chest'
 /** Zjawy totalnego lęku: blada twarz, las rąk i wielka paszcza. */
@@ -52,6 +59,8 @@ export interface Monster {
   hp: number
   /** Papug zbił go z tropu: swoją najbliższą turę przestoi. */
   dazed?: boolean
+  /** Pies spawacz go podpalił: przez tyle swoich tur w tej walce straci jeszcze po jednym życiu. */
+  burning?: number
 }
 
 export interface Tile extends Cell {
@@ -72,6 +81,12 @@ export interface Tile extends Cell {
   chest: 'closed' | 'open' | null
   /** Przedmioty leżące na podłodze – może je podnieść każdy gracz. */
   items: readonly ItemKind[]
+  /** Kałuża, w której pływa albo pływał utopiec. */
+  puddle?: boolean
+  /** Zasypana przez Wernyhorę: tyle udanych machnięć kilofem trzeba, żeby znów dało się tędy przejść. */
+  rubble?: number
+  /** Tylko płytka startowa: ile razy większy od zwykłego jest ten loch. */
+  scale?: number
 }
 
 export type Tiles = Readonly<Record<string, Tile>>
@@ -81,16 +96,20 @@ export type Prowling = 'still' | 'restless' | 'bloodthirsty'
 /** Ile jest pochodni: żadnych, zwyczajnie, dużo albo wszędzie. */
 export type Lighting = 'dark' | 'dungeon' | 'tour' | 'exhibition'
 
+/** Jak duży jest loch: zwykły albo z dwa razy większą liczbą płytek, potworów i skrzyń. */
+export type DungeonSize = 'normal' | 'double'
+
 /** Ustawienia świata, wybierane przed grą. */
 export interface World {
   prowling: Prowling
   /** Potwory, które mogą się pojawić. */
   monsters: readonly MonsterKind[]
   lighting: Lighting
+  size: DungeonSize
 }
 
 /** Postacie do wyboru przed grą. */
-export type HeroKind = 'kmicic' | 'szamanka' | 'dama' | 'lowca' | 'papug'
+export type HeroKind = 'kmicic' | 'szamanka' | 'dama' | 'lowca' | 'papug' | 'wernyhora' | 'spawacz' | 'krasnal'
 /** Ciało, które widać: postać albo bestia, w którą zmienia się Łowca. */
 export type BodyKind = HeroKind | 'bestia'
 
@@ -130,6 +149,18 @@ export interface Player {
   kills: number
   /** Kac bestii: przez tyle końców swojej tury Łowca nie może się znów zmienić. */
   hangover: number
+  /** Czy Wernyhora siedzi na zeberopodobnym. */
+  riding: boolean
+  /** Pole, z którego właśnie przyjechał: tylko to może zasypać. */
+  behind: Cell | null
+  /** Pies spawacz sam opuścił maskę; w ciemności i tak ją nosi (patrz `isMasked`). */
+  mask: boolean
+  /** Klątwa kłódki: nie rzuci żadnego zaklęcia i nie użyje umiejętności postaci. Zdejmuje ją uzdrowienie; nosi ją najwyżej jeden gracz. */
+  locked: boolean
+  /** Klątwy krasnala, do końca najbliższej tury ofiary: mniej ruchów, broń bez premii i zwoje nie do odczytania. */
+  slowed: boolean
+  disarmed: boolean
+  silenced: boolean
 }
 
 /** Cel łowów: potwór albo ranny gracz i droga do niego, po której biegnie pas krwi. */
@@ -140,7 +171,7 @@ export interface Prey {
 }
 
 /** Numer gracza; kolory graczy są w `PLAYER_LOOKS`. */
-export type PlayerIndex = 0 | 1 | 2 | 3
+export type PlayerIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
 
 /** Wędrówka jednego potwora: pola po kolei, od tego, na którym stał. */
 export interface Prowl {
@@ -167,6 +198,8 @@ export type Phase =
   | { name: 'world' }
   /** Świat gotowy: worki zamieniają się w postacie. */
   | { name: 'rouse' }
+  /** Przedstawienie postaci: patrzą w dziurę w suficie, idą ze świecami przez mrok i stają nad grobem, a tam zapada się ziemia. `joke` – jest z nimi pies spawacz. */
+  | { name: 'parade'; heroes: number; joke: boolean }
   /** Postacie budzą się na płytce startowej. */
   | { name: 'wake' }
   /** `awake` – gracz dopiero co otworzył oczy, więc obraz nie wyłania się drugi raz z mroku. */
@@ -177,9 +210,11 @@ export type Phase =
   /** Gracz obraca wylosowaną płytkę: `card` to jej numer (Szamanka wróży dwie), a `turn` – numer ustawienia. */
   | { name: 'choose'; target: Cell; dir: Dir; cards: readonly Card[]; card: number; turn: number; /** Papug tylko zagląda: nie wejdzie tam i nie straci ruchu. */ scout?: boolean }
   /** `placed` – na płytkę odkrytą w tym ruchu, `breach` – przez wyrwę w murze, a nie przejściem. */
-  | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean }
+  | { name: 'walk'; from: Cell; to: Cell; dir: Dir; placed: boolean; breach: boolean; /** Wierzchem idzie się szybciej. */ riding?: boolean }
   /** `meeting` mówi, czy potwora widać pierwszy raz, czy znowu, czy to on dopadł gracza w turze potworów, czy bestia jego. */
   | { name: 'event'; event: 'monster' | 'chest'; meeting: 'first' | 'again' | 'ambush' | 'hunt'; /** Boss rzuca się graczowi prosto w twarz. */ boss?: boolean }
+  /** Krasnal plącze się o własną brodę, więc zamiast uników od razu obrywa. */
+  | { name: 'trip' }
   /** Trzeba przytrzymać naraz wszystkie klawisze z `keys`; `held` to te, które już są wciśnięte. */
   | { name: 'dodge'; by: Attacker; attack: number; total: number; keys: readonly string[]; held: readonly string[]; ms: number; /** Błyskawiczna sekwencja Papuga: stawką jest drugi strzał, a pomyłka nic nie kosztuje. */ rapid?: boolean }
   | { name: 'dodgeResult'; by: Attacker; attack: number; total: number; keys: readonly string[]; outcome: DodgeOutcome; rapid?: boolean }
@@ -220,6 +255,15 @@ export type Phase =
   | { name: 'ritualCast'; spell: SpellKind }
   /** Czar śmierci znalazł ofiarę: stracone życie i udręka są już wpisane. */
   | { name: 'curseStrike'; victim: PlayerIndex }
+  /** Krasnal wertuje księgę klątw: `choice` to numer w `GNOME_HEXES`. */
+  | { name: 'grimoire'; choice: number }
+  /** Rysowanie klątwy, `score` i `lifted` jak w `stunned`. Na kłódkę utopca jest tylko `ms` milisekund; null – bez pośpiechu. */
+  | { name: 'incant'; hex: HexKind; ms: number | null; score: number | null; lifted: boolean }
+  /** Gracz wybiera, kogo dosięgnie klątwa. */
+  | { name: 'hex'; hex: HexKind; options: readonly PlayerIndex[]; choice: number }
+  /** Znak klątwy leci do ofiary, a potem się na niej wypala; skutek jest wtedy już wpisany. */
+  | { name: 'hexCast'; hex: HexKind; victim: PlayerIndex }
+  | { name: 'hexStrike'; hex: HexKind; victim: PlayerIndex }
   /** Udręka na początku tury zabiera życie. */
   | { name: 'curseBite' }
   /** Gracz jako nietoperz leci do uzdrowienia; `path` to pola po kolei, od tego, na którym stał. */
@@ -235,12 +279,12 @@ export type Phase =
    * Wykończeniówka: potwór bez życia ledwie stoi, robi się ciemno, a z lewej na prawą leci klawisz `keys[step]`.
    * Przed startem czeka `lead` ms, a przez ekran leci `ms`.
    */
-  | { name: 'finish'; kind: MonsterKind; keys: readonly string[]; step: number; lead: number; ms: number }
+  | { name: 'finish'; kind: MonsterKind; /** Która z trzech wykończeniówek tego potwora: 0–2. */ style: number; keys: readonly string[]; step: number; lead: number; ms: number }
   /** Cios wykończeniówki; po ostatnim potwór rozpada się na kawałki. */
-  | { name: 'blow'; kind: MonsterKind; keys: readonly string[]; step: number }
-  | { name: 'gore'; kind: MonsterKind }
+  | { name: 'blow'; kind: MonsterKind; style: number; keys: readonly string[]; step: number }
+  | { name: 'gore'; kind: MonsterKind; style: number }
   /** `torn` – po wykończeniówce nie ma już czego kłaść na ziemi. */
-  | { name: 'foeDead'; kind: MonsterKind; torn?: boolean }
+  | { name: 'foeDead'; kind: MonsterKind; torn?: boolean; style?: number }
   /** Pogromca bossa bierze jego skarb; punkty są już wpisane. */
   | { name: 'trophy' }
   /** Koniec gry: liczenie punktów. Pogromca bossa to gracz, który ma turę. */
@@ -277,6 +321,19 @@ export type Phase =
   | { name: 'roost'; options: readonly PlayerIndex[]; choice: number }
   | { name: 'glide'; path: readonly Cell[]; host: PlayerIndex }
   | { name: 'perch'; host: PlayerIndex }
+  /** Wernyhora dmie w róg i z mroku przybiega zeberopodobny; potem może z niego zejść. */
+  | { name: 'horn' }
+  | { name: 'dismount' }
+  /** Zeberopodobny kopie w strop i pole `target` się wali; kto tam był (`victims`), obrywa i ucieka. */
+  | { name: 'bury'; target: Cell; dir: Dir; victims: readonly PlayerIndex[] }
+  | { name: 'crushed'; victims: readonly PlayerIndex[] }
+  /** Gracz kopie kilofem w gruzie; `face` to wynik kostki. */
+  | { name: 'dig'; target: Cell; dir: Dir; face: number }
+  /** Pies spawacz spawa swoją broń z taką samą, leżącą na ziemi: z dwóch `from` powstaje `into`. */
+  | { name: 'weld'; from: WeaponKind; into: WeaponKind }
+  /** Na początku walki w ciemności podpala potwora, a ten na początku każdej swojej tury płonie. */
+  | { name: 'ignite' }
+  | { name: 'burn' }
   /** Gracz zapala świecę od kręgu na starcie, od pochodni, od świecy innego gracza albo czarami. */
   | { name: 'relight' }
   /** Gracz odzyskuje życie przy źródle albo na starcie; kto się tam doczołgał, wstaje. */
@@ -341,12 +398,43 @@ export type NoticeCode =
   | 'spared'
   | 'looted'
   | 'calmed'
+  | 'mounted'
+  | 'dismounted'
+  | 'hornSpent'
+  | 'hornTired'
+  | 'rideDark'
+  | 'rideRubble'
+  | 'buried'
+  | 'buryWhere'
+  | 'buryHoly'
+  | 'buryFoe'
+  | 'burySpent'
+  | 'digFailed'
+  | 'digMore'
+  | 'dugOut'
+  | 'welded'
+  | 'masked'
+  | 'unmasked'
+  | 'maskStays'
+  | 'lockedOut'
+  | 'silenced'
+  | 'hexSpent'
+  | 'noHexVictim'
+  | 'lockLost'
+  | 'lockLaid'
+  | 'slowLaid'
+  | 'disarmLaid'
+  | 'silenceLaid'
+  | 'possessing'
+  | 'unpossessed'
 
 export interface GameState {
   rng: number
+  /** Stała liczba tej rozgrywki: rozmieszcza w lochu to, co nie wpływa na zasady. */
+  salt: number
   world: World
   tiles: Tiles
-  /** Od jednego do czterech graczy, w kolejności tur. */
+  /** Od jednego do ośmiu graczy, w kolejności tur. */
   players: readonly Player[]
   /** Którym graczem kieruje komputer; null, gdy wszystkimi kierują ludzie przy tym samym komputerze. */
   bot: PlayerIndex | null
@@ -366,6 +454,15 @@ export interface GameState {
   blinded: boolean
   /** Czy Papug zaglądał już w tej turze w ciemność. */
   scouted: boolean
+  /** Czy Wernyhora siedział już w tej turze na zeberopodobnym i czy już coś zasypał. */
+  rode: boolean
+  buried: boolean
+  /** Czy krasnal rzucił już w tej turze klątwę. */
+  hexed: boolean
+  /** Zaklęcia, których ktoś użył w tej grze: z tej puli krasnal wyciąga je w walce. */
+  used: Readonly<Record<SpellKind, number>>
+  /** Gracz, który siedzi teraz w cudzym ciele: turę ma ofiara (`current`), ale kieruje nią on. */
+  possessed: PlayerIndex | null
   phase: Phase
   /** Rośnie przy każdej zmianie etapu – po nim poznajemy spóźnione odliczania. */
   phaseId: number
@@ -384,6 +481,8 @@ export type Action =
   | { type: 'setWorld'; world: World }
   /** Świat ustawiony: gra rusza. */
   | { type: 'enterWorld' }
+  /** Pomija przedstawienie postaci. */
+  | { type: 'skip' }
   | { type: 'face'; dir: Dir }
   /** Gracz dostrzegł zjawę, zanim ta zaatakowała. */
   | { type: 'spot' }
@@ -405,6 +504,13 @@ export type Action =
   /** Papug zagląda w ciemność, na którą patrzy, i leci na ramię innego gracza. */
   | { type: 'scout' }
   | { type: 'fly' }
+  /** Wernyhora dmie w róg albo zsiada, a z siodła zasypuje pole za sobą. */
+  | { type: 'horn' }
+  | { type: 'bury' }
+  /** Pies spawacz opuszcza albo podnosi maskę. */
+  | { type: 'mask' }
+  /** Krasnal otwiera księgę klątw. */
+  | { type: 'grimoire' }
   /** Klawisz wykończeniówki; `overlap` (0–1) – jaka jego część była w polu na środku. */
   | { type: 'finishKey'; key: string; overlap: number }
   /** Łowca zmienia się w bestię, a jako bestia – wybiera ofiarę. */

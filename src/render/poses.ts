@@ -117,6 +117,9 @@ const DODGES: Record<BodyKind, readonly Dodge[]> = {
   lowca: ['roll', 'duck', 'back'],
   bestia: ['back', 'duck', 'spin'],
   papug: ['back', 'spin', 'duck', 'roll'],
+  wernyhora: ['duck', 'spin', 'back'],
+  spawacz: ['roll', 'duck', 'back', 'spin'],
+  krasnal: ['roll', 'spin', 'back'],
 }
 
 /** Każdy kolejny unik w walce jest inny i idzie w drugą stronę. */

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useRef, type CSSProperties, type PointerEvent } from 'react'
 import type { Point } from '../game/spells.ts'
-import type { SpellKind } from '../game/types.ts'
+import type { SigilKind } from '../game/types.ts'
 import { drawSpellScroll, SCROLL, toSigil } from '../render/spells.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { PausedContext } from './paused.ts'
@@ -8,7 +8,7 @@ import { PixelCanvas } from './PixelCanvas.tsx'
 import { play } from './useSounds.ts'
 
 interface Props {
-  spell: SpellKind
+  spell: SigilKind
   /** Gracz puścił przycisk myszy: cała kreska w jednostkach znaku. */
   onDraw: (stroke: readonly Point[]) => void
 }

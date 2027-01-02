@@ -181,6 +181,7 @@ const SMALL: MarkSet = {
     bies: bitmap('I.I.I', '.IbI.', 'bYbYb', '.bbb.', '.RRR.'),
     licho: bitmap('.III.', 'IIIII', 'IwRwI', 'IIIII', '.kIk.'),
     wapierz: bitmap('R...R', 'RbRbR', 'RwbwR', 'RbbbR', '.R.R.'),
+    utopiec: bitmap('.GGG.', 'GwGwG', 'GGGGG', 'C.G.C', '.CCC.'),
     zeber: bitmap('w.w.w', 'hhhh.', 'hwhII', 'hhhh.', 'w.w.w'),
   },
   chest: bitmap('.....', 'BBBBB', 'yyYyy', 'BBYBB', 'BBBBB'),
@@ -203,6 +204,7 @@ const LARGE: MarkSet = {
     bies: bitmap('kI.kIk.Ik', 'kIIkIkIIk', '.kIIIIIk.', '.kBBBBBk.', 'kBYkBkYBk', '.kBBBBBk.', '.kRkRkRk.', '..kRRRk..', '...kkk...'),
     licho: bitmap('..kkkkk..', '.kIIIIIk.', 'kIwIwIwIk', 'kIIkwkIIk', 'kIwwRwwIk', 'kIIkwkIIk', '.kIIIIIk.', '.kIkIkIk.', '..kkkkk..'),
     wapierz: bitmap('k.......k', 'kRk...kRk', 'krRkkkRrk', 'krRbbbRrk', 'krbwbwbrk', 'kkkbbbkkk', '..kwkwk..', '..kkRkk..', '...kRk...'),
+    utopiec: bitmap('..kkkkk..', '.kggggGk.', 'kgGGGGGgk', 'kGkwGwkGk', 'kgGGGGGgk', 'kgGkkkGgk', 'kCCkGkCCk', 'CkCCCCCkC', '.kkkkkkk.'),
     zeber: bitmap('k.kkkk...', 'khkhhhk..', 'khhhhhhk.', '.khwwhIIk', 'khhwwhIIk', 'khhhhhkkk', '.khhhkIIk', 'kkIIkkkk.', 'kIIIIk...'),
   },
   chest: bitmap('.kkkkkkk.', 'kBBBBBBBk', 'kBBBBBBBk', 'kyyyYyyyk', 'kbbbYbbbk', 'kbbbbbbbk', 'kbbbbbbbk', 'kkkkkkkkk'),
@@ -406,7 +408,7 @@ export const ZOOM_LEVELS = [8, 12, 16, 22] as const
 export const DEFAULT_ZOOM = 1
 
 /** Dobiera bok płytki tak, żeby cała mapa zmieściła się w okienku. Jeśli się nie da, pokazuje okolice pola `focus`. */
-export function fitMap(state: GameState, width: number, height: number, focus: Cell = currentPlayer(state).cell): Omit<MapView, 'time'> {
+export function fitMap(state: GameState, width: number, height: number, focus: Cell = currentPlayer(state).cell): Omit<MapView, 'time'> & { whole: boolean } {
   const all = Object.values(state.tiles)
   const minX = Math.min(...all.map((t) => t.x))
   const maxX = Math.max(...all.map((t) => t.x))
@@ -414,8 +416,17 @@ export function fitMap(state: GameState, width: number, height: number, focus: C
   const maxY = Math.max(...all.map((t) => t.y))
   // Środek zaokrąglamy do całej płytki, stąd zapas jednej płytki.
   const cell = ZOOM_LEVELS.findLast((size) => (maxX - minX + 2) * size <= width && (maxY - minY + 2) * size <= height)
-  if (!cell) return { cell: ZOOM_LEVELS[0], center: focus }
-  return { cell, center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) } }
+  if (!cell) {
+    // Nie mieści się: okno pokazuje okolicę wybranego pola, ale nie wyjeżdża poza brzeg lochu.
+    const [side] = ZOOM_LEVELS
+    const within = (at: number, min: number, max: number, room: number) => {
+      const half = Math.floor((room / side - 1) / 2)
+      const [low, high] = [min + half - 1, max - half + 1]
+      return low > high ? Math.round((min + max) / 2) : Math.max(low, Math.min(high, at))
+    }
+    return { whole: false, cell: side, center: { x: within(focus.x, minX, maxX, width), y: within(focus.y, minY, maxY, height) } }
+  }
+  return { whole: true, cell, center: { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) } }
 }
 
 const BLOOD_DRY = pack('#7c1620')
@@ -447,6 +458,7 @@ const MONSTER_MARKS: Record<MonsterKind, (buffer: PixelBuffer) => void> = {
   bies: mark(LARGE.monsters.bies),
   licho: mark(LARGE.monsters.licho),
   wapierz: mark(LARGE.monsters.wapierz),
+  utopiec: mark(LARGE.monsters.utopiec),
   zeber: mark(LARGE.monsters.zeber),
 }
 
@@ -465,6 +477,7 @@ export const LEGEND: readonly { name: string; draw: (buffer: PixelBuffer) => voi
   { name: 'bies', draw: monsterMark('bies') },
   { name: 'licho', draw: monsterMark('licho') },
   { name: 'wąpierz', draw: monsterMark('wapierz') },
+  { name: 'utopiec', draw: monsterMark('utopiec') },
   { name: 'Zeber', draw: monsterMark('zeber') },
   { name: 'skrzynia', draw: mark(LARGE.chest) },
   { name: 'klucz', draw: mark(LARGE.key) },

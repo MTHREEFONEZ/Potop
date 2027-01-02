@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, type MouseEvent } from 'react'
-import { discovered, MAP_SIZE, sameCell, tileAt } from '../game/dungeon.ts'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { discovered, mapSizeOf, sameCell, tileAt } from '../game/dungeon.ts'
 import { currentPlayer } from '../game/reducer.ts'
 import type { Cell, GameState, Phase, Tile } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap, fitMap, LEGEND, mapCellAt, monsterMark, type MapChoice } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
+import { turnOf, useKeyboard, walkOf } from './hooks.ts'
 import { drawFrame } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
 import { MONSTER_TEXT, PROWLING_TEXT, wayTo } from './text.ts'
@@ -20,9 +21,20 @@ const portalFrame = (b: PixelBuffer) => drawFrame(b, C.teal, 91)
 /** Skala mapy dopasowana do okna; margines zostawia miejsce na ramkę zaznaczenia. */
 const viewOf = (state: GameState, { width, height }: { width: number; height: number }, focus?: Cell) => fitMap(state, width - 4, height - 4, focus)
 
-/** Cała mapa lochu. Okno ma stały rozmiar, a do niego dopasowuje się skala mapy. */
+/** O tyle płytek przesuwa mapę jedno naciśnięcie klawisza. */
+const PAN = 2
+
+/** Cała mapa lochu. Okno ma stały rozmiar, a do niego dopasowuje się skala mapy; zbyt duży loch można przesuwać. */
 export function MapWindow({ state, onClose }: { state: GameState; onClose: () => void }) {
-  const paint = useCallback((buffer: PixelBuffer, time: number) => drawMap(buffer, state, { ...viewOf(state, NARROW_MAP), time }), [state])
+  const [focus, setFocus] = useState<Cell>()
+  const view = useMemo(() => viewOf(state, NARROW_MAP, focus), [state, focus])
+  const paint = useCallback((buffer: PixelBuffer, time: number) => drawMap(buffer, state, { ...view, time }), [state, view])
+  useKeyboard((event) => {
+    const [right, down] = [turnOf(event) * PAN, -walkOf(event) * PAN]
+    if (view.whole || (right === 0 && down === 0)) return
+    event.preventDefault()
+    setFocus({ x: view.center.x + right, y: view.center.y + down })
+  })
   return (
     <div className="shade" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="mapa-tytul" className="window window--map" data-testid="okno-mapy">
@@ -32,7 +44,7 @@ export function MapWindow({ state, onClose }: { state: GameState; onClose: () =>
             Mapa lochu
           </h2>
           <span className="hint" data-testid="odkryte">
-            odkryte płytki: {discovered(state.tiles)} z {MAP_SIZE}
+            odkryte płytki: {discovered(state.tiles)} z {mapSizeOf(state.tiles)}
           </span>
           <span className="hint">
             <kbd>M</kbd> zamknij
@@ -48,6 +60,11 @@ export function MapWindow({ state, onClose }: { state: GameState; onClose: () =>
             ))}
           </ul>
         </div>
+        {!view.whole && (
+          <span className="hint map__pan" data-testid="przesuwanie">
+            <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> przesuń mapę
+          </span>
+        )}
       </div>
     </div>
   )

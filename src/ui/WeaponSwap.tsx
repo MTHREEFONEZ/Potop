@@ -17,6 +17,7 @@ const WEAPON_PAINT: Record<WeaponKind, Paint> = {
   daggers: drawItemIcon('daggers'),
   sword: drawItemIcon('sword'),
   axe: drawItemIcon('axe'),
+  wrecker: drawItemIcon('wrecker'),
 }
 
 interface Props {

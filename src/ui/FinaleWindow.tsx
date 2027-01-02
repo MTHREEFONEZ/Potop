@@ -18,8 +18,13 @@ const LAYOUT = [
   { width: 260, column: 112 },
   { width: 306, column: 92 },
   { width: 350, column: 80 },
+  { width: 366, column: 64 },
+  { width: 366, column: 56 },
+  { width: 350, column: 80 },
+  { width: 350, column: 80 },
 ] as const
-const HEIGHT = 150
+/** Siedmiu i ośmiu graczy stoi w dwóch rzędach po czterech. */
+const HEIGHT = { one: 150, two: 212 } as const
 const frame = (b: PixelBuffer) => drawFrame(b, C.orange, 97)
 const star = drawIcon(STAR)
 const boss = monsterMark('zeber')
@@ -72,16 +77,17 @@ export function FinaleWindow({ state, onAgain, onMenu }: Props) {
 
   const winner = winnerOf(state)
   const { width, column } = LAYOUT[state.players.length - 1]
+  const rows = state.players.length > 6 ? 'two' : 'one'
   return (
     <div className="shade">
-      <div role="dialog" aria-modal="true" aria-labelledby="final-tytul" className="window window--finale" style={{ '--w': width, '--column': column } as CSSProperties} data-testid="okno" data-winner={winner ?? 'remis'} data-done={done}>
-        <PixelCanvas width={width} height={HEIGHT} draw={frame} className="window__frame" />
+      <div role="dialog" aria-modal="true" aria-labelledby="final-tytul" className="window window--finale" style={{ '--w': width, '--column': column } as CSSProperties} data-rows={rows} data-testid="okno" data-winner={winner ?? 'remis'} data-done={done}>
+        <PixelCanvas width={width} height={HEIGHT[rows]} draw={frame} className="window__frame" />
         <header className="window__header" data-testid="okno-naglowek">
           <h2 id="final-tytul" className="label">
             Zeber pokonany. Koniec gry!
           </h2>
         </header>
-        <div className="finale">
+        <div className="finale" data-tight={rows === 'one' && state.players.length > 5}>
           {state.players.map((player, index) => {
             const treasure = index === state.current ? TREASURE : 0
             const chests = player.points - treasure

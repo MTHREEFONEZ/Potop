@@ -1,12 +1,13 @@
 import { DURATION } from '../game/config.ts'
 import { bodyOf, currentPlayer, isGhost, wieldedBy, type Wielded } from '../game/reducer.ts'
 import type { BodyKind, GameState, PlayerIndex } from '../game/types.ts'
-import { bodyAt, CAST, forceOf, GLIDE, isDuel, MAUL, MORPH, PICKUP, isHungover, PERCH, risingAt, SIP, smooth, staggerAt, STRIDE, TURNING } from './camera.ts'
+import { BURY, DISMOUNT, GALLOP, HORN, IGNITE, PICKS, bodyAt, CAST, forceOf, GLIDE, isDuel, MAUL, MORPH, PICKUP, isHungover, PERCH, risingAt, SIP, smooth, staggerAt, STRIDE, TURNING } from './camera.ts'
 import { SHOT } from './combat.ts'
 import { nailMove } from './exorcism.ts'
 import type { Figure, Stance } from './figures.ts'
 import { finaleOf, slaughter } from './finisher.ts'
 import { MONSTERS } from './monsters.ts'
+import type { Steed } from './wernyhora.ts'
 import { dodgeMove, dodgeOf, fallPose, hurtPose, risePose, UPRIGHT, type BodyPose } from './poses.ts'
 
 // Gracz oglądany z zewnątrz: co robi jego ciało, gdy ktoś inny patrzy na jego turę.
@@ -30,6 +31,9 @@ export interface Act {
   twist: number
   /** Wymach nóg: od −1 do 1. */
   stride: number
+  /** Co robi zeberopodobny pod jeźdźcem i jak wysoko jest róg (0–1). */
+  mount: Steed | null
+  horn: number
   /** Broń w ręce i przebieg cięcia: 0 – czeka, 1 – po ciosie. Czarna dama ma same pazury. */
   blade: { kind: Wielded; swing: number } | null
   hurt: boolean
@@ -59,7 +63,11 @@ const BACK = 560
 export function bystanderPose({ phase, players }: GameState, index: PlayerIndex, elapsed: number): BodyPose | null {
   // Budzi się chwilę po tym, kto gra.
   if (phase.name === 'wake') return risePose(risingAt(phase, elapsed - 250)!)
+  if (phase.name === 'bury' && phase.victims.includes(index)) return elapsed < BURY.kicks + 150 ? null : hurtPose(Math.min(500, elapsed - BURY.kicks - 150), 1, index % 2 ? 1 : -1)
+  if (phase.name === 'crushed' && phase.victims.includes(index)) return players[index].downed ? fallPose(elapsed / DURATION.fall) : hurtPose(elapsed + 200, 0.8, 1)
   if (phase.name === 'maul' && phase.victim === index) return fallPose((elapsed - MAUL.falls) / DURATION.fall)
+  // Klątwa kładzie się na ofierze; opętana zwiesza głowę i kiwa się, zanim ktoś inny nią ruszy.
+  if (phase.name === 'hexStrike' && phase.victim === index) return phase.hex === 'possess' ? { ...UPRIGHT, pitch: 0.2 * smooth((elapsed - 300) / 500), head: 0.6 * smooth((elapsed - 300) / 500), roll: Math.sin(elapsed * 0.01) * 0.16 * smooth((elapsed - 300) / 500) } : elapsed < 300 ? null : hurtPose(elapsed - 300, 0.8, 1)
   if (phase.name !== 'curseStrike' || phase.victim !== index) return null
   return players[index].downed ? fallPose((elapsed - 300) / DURATION.fall) : elapsed < 300 ? null : hurtPose(elapsed - 300, 1, 1)
 }
@@ -67,12 +75,12 @@ export function bystanderPose({ phase, players }: GameState, index: PlayerIndex,
 export function actOf(state: GameState, elapsed: number, steps: number): Act {
   const player = currentPlayer(state)
   const { phase } = state
-  const act: Act = { ahead: 0, side: 0, lift: 0, turn: 0, stretch: [1, 1], stance: player.downed ? 'lying' : 'idle', pose: null, twist: 0, stride: 0, blade: null, hurt: false, solid: 1, body: bodyAt(state, elapsed), wild: 0, rite: null, aim: 0, kick: 0, flap: 0, size: 1 }
+  const act: Act = { ahead: 0, side: 0, lift: 0, turn: 0, stretch: [1, 1], stance: player.downed ? 'lying' : 'idle', pose: null, twist: 0, stride: 0, blade: null, hurt: false, solid: 1, body: bodyAt(state, elapsed), wild: 0, rite: null, aim: 0, kick: 0, flap: 0, size: 1, mount: player.riding ? { stride: 0 } : null, horn: 0 }
   if (isDuel(phase)) act.blade = { kind: wieldedBy(player), swing: 0 }
   const finale = phase.name === 'foeDead' ? null : finaleOf(phase, elapsed)
   if (finale) {
     const { crown, unit } = MONSTERS[finale.kind]
-    slaughter(act, finale, FIGHT_GAP, crown * unit)
+    slaughter(act, finale, FIGHT_GAP, crown * unit, wieldedBy(player))
     return act
   }
   switch (phase.name) {
@@ -80,6 +88,11 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
     case 'walk':
     case 'retreat':
       if (isGhost(player)) break
+      if (player.riding) {
+        act.mount = { stride: Math.sin((steps / GALLOP) * Math.PI * 2) * 0.95 }
+        act.lift = Math.abs(act.mount.stride) * 0.012
+        break
+      }
       act.stride = Math.sin((steps / STRIDE) * Math.PI * 2)
       act.lift = Math.abs(act.stride) * 0.008
       act.turn = act.stride * 0.05
@@ -104,6 +117,49 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
       act.stride = Math.sin(t * Math.PI * 2) * 1.5
       act.lift = 0.045 * Math.sin(t * Math.PI)
       act.pose = { ...UPRIGHT, pitch: 0.25 - 0.5 * t }
+      break
+    }
+    case 'horn': {
+      act.horn = smooth((elapsed - 350) / (HORN.lips - 350)) * (1 - smooth((elapsed - HORN.hush) / 450))
+      const blow = act.horn * smooth((elapsed - HORN.blows) / 300)
+      act.pose = { ...UPRIGHT, pitch: -0.22 * blow, head: -0.2 * blow }
+      if (elapsed > HORN.stops) {
+        // Wskakuje na grzbiet.
+        const t = clamp01((elapsed - HORN.stops) / (HORN.mounts + 200 - HORN.stops))
+        act.lift = arc(t) * 0.13
+        if (elapsed > HORN.mounts) act.mount = { stride: 0, rear: arc((elapsed - HORN.mounts) / 700) * 0.8, cry: arc((elapsed - HORN.mounts) / 800), flap: arc((elapsed - HORN.mounts) / 750) }
+      }
+      break
+    }
+    case 'dismount': {
+      act.mount = null
+      act.lift = (1 - smooth(elapsed / DISMOUNT.lands)) * 0.07 + 0.06 * arc(elapsed / DISMOUNT.lands)
+      act.pose = { ...UPRIGHT, crouch: 0.6 * arc((elapsed - DISMOUNT.lands + 120) / 420) }
+      break
+    }
+    case 'bury': {
+      const rear = smooth((elapsed - BURY.rears) / 350) * (1 - smooth((elapsed - BURY.kicks) / 260))
+      act.mount = { stride: 0, rear, cry: rear, flap: rear }
+      break
+    }
+    case 'dig': {
+      const next = PICKS.findIndex((at) => elapsed < at + 220)
+      const since = next < 0 ? 999 : elapsed - PICKS[next]
+      act.blade = { kind: 'pick', swing: since > 0 ? 1 - smooth((since - 90) / 130) : smooth((since + 170) / 170) }
+      act.pose = { ...UPRIGHT, pitch: 0.12 + 0.4 * act.blade.swing, crouch: 0.15 + 0.2 * act.blade.swing }
+      break
+    }
+    case 'ignite': {
+      // Wyciąga spawarkę przed siebie i zionie z niej ogniem.
+      const aims = smooth((elapsed - IGNITE.aims) / 380) * (1 - smooth((elapsed - IGNITE.out) / 350))
+      act.blade = { kind: 'torch', swing: aims }
+      act.pose = { ...UPRIGHT, pitch: 0.2 * aims, head: -0.1 * aims, crouch: 0.12 * aims }
+      act.ahead = 0.05 * aims
+      break
+    }
+    case 'weld': {
+      const bent = smooth(elapsed / 400) * (1 - smooth((elapsed - 2300) / 400))
+      act.pose = { ...UPRIGHT, pitch: 0.42 * bent, head: 0.24 * bent, crouch: 0.18 * bent }
       break
     }
     case 'nail': {
@@ -227,8 +283,17 @@ export function actOf(state: GameState, elapsed: number, steps: number): Act {
       act.flap = Math.max(1 - smooth(elapsed / 260), arc((elapsed - PERCH.hops + 80) / (PERCH.lands - PERCH.hops + 160)))
       break
     }
+    case 'trip': {
+      // Krasnal depcze własną brodę i leci na twarz, prosto pod nogi potwora.
+      const low = smooth(elapsed / 380) * (1 - smooth((elapsed - 820) / 600))
+      act.blade = null
+      act.ahead = 0.1 * low
+      act.pose = { ...UPRIGHT, pitch: 1.25 * low, head: -0.5 * low, crouch: 0.35 * low, roll: Math.sin(elapsed * 0.02) * 0.14 * low }
+      break
+    }
     case 'spellCast':
     case 'ritualCast':
+    case 'hexCast':
     case 'glow':
     case 'relight':
       act.stance = 'show'

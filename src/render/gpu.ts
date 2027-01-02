@@ -52,6 +52,10 @@ export interface Mood {
   blur: number
   /** Powieki: 1 – otwarte, poniżej 0 – zamknięte. */
   lids: number
+  /** 0–1: ile podłogi zalała rzeka krwi i jak czarna jest mgła. */
+  flood: number
+  /** 0–1: maska spawacza opuszczona na oczy. */
+  visor: number
 }
 
 // Odcienie od ciemności do pełnego światła. Każdy materiał ma dwie odmiany,
@@ -104,6 +108,14 @@ const RAMPS: Record<keyof typeof MAT, readonly [string, string]> = {
   rift: [
     '#000000 #03100f #06211f #0a3a36 #0f5c52 #188a76 #34bd98 #86ecc0 #e8fff0',
     '#000000 #03100f #06211f #0a3a36 #0f5c52 #188a76 #34bd98 #86ecc0 #e8fff0',
+  ],
+  straw: [
+    '#000000 #151009 #2e2214 #4d3a1e #70562a #94743a #b8944c #d9b566 #f6dc94',
+    '#000000 #171008 #332411 #553d1b #7c5a26 #a27a34 #c69c46 #e6bf62 #fce692',
+  ],
+  lime: [
+    '#000000 #121117 #2a2830 #47444c #69656a #8e8a8a #b3afa9 #d6d2c8 #f6f3e8',
+    '#000000 #131215 #2c2a2a #4a4742 #6d695f #938e80 #b8b2a0 #dad4c0 #f8f2de',
   ],
 }
 
@@ -213,15 +225,16 @@ export class Gpu {
     gl.uniform2f(world.at.uGrid, grid.x, grid.y)
     // Czas zawijamy, żeby po godzinach gry ruch dymu nadal był płynny.
     gl.uniform4f(world.at.uMood, mood.time % 1024, mood.dread, mood.circle, mood.night)
+    gl.uniform1f(world.at.uFlood, mood.flood)
     const shown = halos.slice(0, MAX_HALOS)
     gl.uniform1i(world.at.uHaloCount, shown.length)
     if (shown.length > 0) gl.uniform4fv(world.at.uHalos, shown.flatMap(({ x, y, radius, power }) => [x, y, radius, power]))
     gl.bindVertexArray(this.emptyArray)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    this.drawPuffs(view, puffs)
+    this.drawPuffs(view, puffs, mood.flood)
   }
 
-  private drawPuffs(view: View, puffs: readonly Puff[]): void {
+  private drawPuffs(view: View, puffs: readonly Puff[], black: number): void {
     const count = Math.min(puffs.length, MAX_PUFFS)
     if (count === 0) return
     const { gl, puffData } = this
@@ -232,6 +245,7 @@ export class Gpu {
     gl.useProgram(this.puffs.handle)
     gl.uniform2f(this.puffs.at.uCorner, view.minX, view.minY)
     gl.uniform2f(this.puffs.at.uSize, view.width, view.height)
+    gl.uniform1f(this.puffs.at.uBlack, black)
     gl.bindVertexArray(this.puffArray)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.puffBuffer)
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, puffData, 0, count * 6)
@@ -261,6 +275,7 @@ export class Gpu {
     gl.uniform3f(present.at.uLurk, ...mood.lurk)
     gl.uniform1f(present.at.uWarp, mood.warp)
     gl.uniform1f(present.at.uPass, mood.passage)
+    gl.uniform1f(present.at.uVisor, mood.visor)
     gl.uniform2f(present.at.uDaze, mood.blur, mood.lids)
     gl.bindVertexArray(this.emptyArray)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

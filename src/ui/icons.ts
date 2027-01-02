@@ -268,6 +268,24 @@ export const ITEM_ICONS: Record<ItemKind, Bitmap> = {
     'kyyk............',
     '.kk.............',
   ),
+  wrecker: bitmap(
+    '...........kkkkk',
+    '......k...kwwwSk',
+    '.....kSk.kwwOSk.',
+    '.....kSSkwwOSSk.',
+    '......kSwwOSSkkk',
+    '.......kwOSSSSSk',
+    '..k...kwOSSskkk.',
+    '.kSk.kwOSSsk....',
+    '.kSSkwOSSsSk....',
+    '..kSwOSSskSSk...',
+    '.kkkOSSskkkk....',
+    'kYykYSsk........',
+    '.kyyykk.........',
+    '.kbkyyk.........',
+    'kYbk.kk.........',
+    '.kk.............',
+  ),
   axe: bitmap(
     '......kkkk......',
     '.....kwwSSkkkk..',
@@ -312,6 +330,15 @@ export const drawItemIcon = (item: ItemKind) => (buffer: PixelBuffer) =>
 
 /** Znak udręki: mała czaszka przy imieniu przeklętego gracza. */
 export const CURSE_MARK = bitmap('.VVVVV.', 'VVVVVVV', 'VkkVkkV', 'VkkVkkV', '.VVkVV.', '.V.V.V.')
+
+/** Znaczki klątw przy graczu: kłódka, ślimak, złamany miecz, przekreślony zwój i duch w środku. */
+export const HEX_MARKS = {
+  lock: bitmap('..TTT..', '.T...T.', '.T...T.', 'TTTTTTT', 'TTTkTTT', 'TTTTTTT'),
+  slow: bitmap('..yYy.Y', '.yYyYyY', '.YykyYG', '.yYyYyG', 'GGGGGGG', '.......'),
+  disarm: bitmap('......O', '.....O.', '..O....', '.O.O...', 'OO.....', 'O.O....'),
+  silence: bitmap('R.ccc.R', '.RcccR.', '.cRcRc.', '..cRc..', '.RcccR.', 'R.ccc.R'),
+  possess: bitmap('..TTT..', '.TTTTT.', '.TkTkT.', '.TTTTT.', '.TTTTT.', '.T.T.T.'),
+} as const
 
 const GHOST_WEAPON = recolor(ITEM_ICONS.sword, () => dim(C.brown, 0.42))
 /** Puste miejsce na broń: sam zarys miecza. */
@@ -402,6 +429,7 @@ const DICE: Record<DieOwner, { body: Ink; pip: Ink }> = {
   licho: { body: { ...BONE, ramp: tones(5, '#3a2f20', '#75654a', '#a8946c', '#d6c69c'), grain: 1 }, pip: { ramp: tones(3, '#7a1420', '#c22d2e') } },
   bestia: { body: { ...BONE, ramp: tones(5, '#20100a', '#5a3220', '#94583a', '#c98a5c'), grain: 1 }, pip: { ramp: tones(3, '#ffc52e', '#fff3b0') } },
   wapierz: { body: { ...LEATHER, ramp: tones(5, '#14060c', '#3a0d18', '#621624', '#8c2430'), grain: 0.9 }, pip: { ramp: tones(3, '#c9d6e6', '#ffffff') } },
+  utopiec: { body: { ...BONE, ramp: tones(5, '#0a1a18', '#1f3d34', '#44695a', '#8aa88c'), grain: 1 }, pip: { ramp: tones(3, '#7fe6c0', '#f2fff0') } },
   zeber: { body: { ...LEATHER, ramp: tones(5, '#07080d', '#161a26', '#2b3346', '#556a84'), grain: 1 }, pip: { ramp: tones(3, '#f0949a', '#ffe0d8') } },
 }
 

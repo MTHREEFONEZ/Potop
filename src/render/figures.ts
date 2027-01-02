@@ -3,9 +3,12 @@ import type { BodyKind } from '../game/types.ts'
 import { sabre, SHINE, stone } from './armory.ts'
 import { accentOf, arm, band, blade, candleIn, cutAt, eye, FIGURE_FLAME, fist, flameSpot, handOf, INK, SIDES } from './body.ts'
 import { buildBeast, buildHunter } from './hunter.ts'
+import { buildGnome } from './krasnal.ts'
 import { add, between, dye, flat, FRINGE, glow, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import type { PlayerLook } from './palette.ts'
 import { buildPapug } from './papug.ts'
+import { buildWelder } from './spawacz.ts'
+import { buildWernyhora, type Steed } from './wernyhora.ts'
 import { LYING, UPRIGHT, type BodyPose } from './poses.ts'
 import { hash2, type Surface } from './spray.ts'
 import { drawFlame } from './sprites.ts'
@@ -46,8 +49,16 @@ export interface Figure {
   wounds?: number
   /** Łowca wbija gwóźdź w dłoń: `drive` 0 – mierzy, 1 – gwóźdź wszedł, i czy na wylot. */
   rite?: { hand: 1 | -1; drive: number; through: boolean } | null
+  /** Wernyhora w siodle: co robi zeberopodobny pod nim. */
+  mount?: Steed | null
+  /** 0–1: jak wysoko uniósł róg do ust. */
+  horn?: number
   /** 0–1: jak bardzo bestia przebija się już przez skórę Łowcy. */
   wild?: number
+  /** Pies spawacz: maska (0 – na czole, 1 – na pysku), łuk spawarki i gadanie, wszystko 0–1. */
+  mask?: number
+  arc?: number
+  talk?: number
 }
 
 /** Postać razem z ułożeniem ciała, już ustalonym. */
@@ -124,7 +135,8 @@ export function drawFigure(target: Surface, lens: Lens, placement: Placement, fi
   if (down > 0) model.enter([0, 7.5 * down, 40 * down], [(-Math.PI / 2) * down, 0, 0.12 * down])
   BUILD[figure.hero](model, { ...figure, candle, pose }, pose.shut > 0.5 ? 0 : t)
   model.paint(target, lens, placement, { fringe: FRINGE, sheerness: figure.hero === 'dama' ? GHOSTLY : 1, ...options })
-  if (!candle || (figure.fencing && figure.hero === 'kmicic')) return
+  // Krasnal trzyma na dłoni widmowy ogień, który należy już do modelu.
+  if (!candle || figure.hero === 'krasnal' || (figure.fencing && figure.hero === 'kmicic')) return
   const { x, y, z, scale } = model.spotOf(flameSpot.at)
   if (z < 0.08) return
   const visible = (px: number, py: number) => !model.hides(px, py, z) && (options.visible?.(px, py, z) ?? true)
@@ -795,4 +807,4 @@ function buildLady(m: Model, { look, stance, candle, gaze = 0, blade: claws = nu
   })
 }
 
-const BUILD: Record<BodyKind, (m: Model, figure: Posed, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady, lowca: buildHunter, bestia: buildBeast, papug: buildPapug }
+const BUILD: Record<BodyKind, (m: Model, figure: Posed, t: number) => void> = { kmicic: buildKmicic, szamanka: buildShaman, dama: buildLady, lowca: buildHunter, bestia: buildBeast, papug: buildPapug, wernyhora: buildWernyhora, spawacz: buildWelder, krasnal: buildGnome }

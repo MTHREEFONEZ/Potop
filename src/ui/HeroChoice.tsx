@@ -1,7 +1,9 @@
 import { useContext, useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { PARADE, paradeTimes } from '../game/config.ts'
 import { HEROES } from '../game/reducer.ts'
 import type { GameState, HeroKind } from '../game/types.ts'
 import { PLAYER_LOOKS } from '../render/palette.ts'
+import { JOKE } from '../render/parade.ts'
 import { riteLayout, RiteView, slotOf, type RitePhase } from '../render/rite.ts'
 import { PixelBuffer } from '../render/spray.ts'
 import { PausedContext } from './paused.ts'
@@ -20,15 +22,17 @@ interface Props {
   onAim: (hero: HeroKind) => void
   onPick: () => void
   onCancel: () => void
+  onSkip: () => void
 }
 
 /** Wybór postaci nad workiem: od ducha, który w niego wstępuje, aż po przebudzenie w lochu. */
-export function HeroChoice({ state, phase, width, height, onAim, onPick, onCancel }: Props) {
+export function HeroChoice({ state, phase, width, height, onAim, onPick, onCancel, onSkip }: Props) {
   const layout = useMemo(() => riteLayout(width, height), [width, height])
   const px = (value: number) => `calc(var(--px) * ${Math.round(value)})`
   return (
     <div className="rite" data-testid="obrzed">
       <RiteCanvas state={state} phase={phase} width={width} height={height} />
+      {phase.name === 'parade' && <Credits state={state} phase={phase} onSkip={onSkip} />}
       {phase.name === 'heroes' && (
         <div data-testid="wybor" data-choice={phase.choice}>
           <Skills phase={phase} bot={phase.chosen.length === state.bot} bottom={px(height - layout.top + 2)} />
@@ -74,6 +78,43 @@ export function HeroChoice({ state, phase, width, height, onAim, onPick, onCance
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/** Napisy nad przedstawieniem postaci: kto jest kim, a przy grobie słowa psa spawacza. Każdy sam się pojawia i znika. */
+function Credits({ state, phase, onSkip }: { state: GameState; phase: Extract<RitePhase, { name: 'parade' }>; onSkip: () => void }) {
+  const times = paradeTimes(phase)
+  const shown = (from: number, long: number): CSSProperties => ({ animationDelay: `${Math.round(from)}ms`, animationDuration: `${Math.round(long)}ms` })
+  return (
+    <div data-testid="przedstawienie">
+      {state.players.map(({ hero }, index) => {
+        const look = PLAYER_LOOKS[index]
+        return (
+          <p key={index} className="credit" data-side={index % 2 ? 'right' : 'left'} style={shown(PARADE.look + times.face * (index + 0.17), times.face * 0.76)}>
+            <span className="credit__player" style={{ color: look.hex }}>
+              {look.name}
+              {state.bot === index && ' (bot)'}
+            </span>
+            <span className="credit__hero">{HERO_TEXT[hero].name}</span>
+          </p>
+        )
+      })}
+      {phase.joke &&
+        JOKE.map(([at, text], index) => (
+          <p key={at} className="subtitle" style={shown(times.jokes + at, (JOKE[index + 1]?.[0] ?? PARADE.joke + 250) - at)}>
+            {text}
+          </p>
+        ))}
+      {phase.joke && (
+        <p className="subtitle subtitle--crash" style={shown(times.falls + 250, 1400)}>
+          …AAAAAAAA!
+        </p>
+      )}
+      <p className="sr-only">Nad grobem: tu leży Zeber, poległ w walce z rodem papugów. Krwią dopisano: on żyje!</p>
+      <button type="button" tabIndex={-1} className="hint hint--button credit__skip" data-testid="pomin" onMouseDown={keepFocus} onClick={onSkip}>
+        <kbd>Enter</kbd> pomiń
+      </button>
     </div>
   )
 }

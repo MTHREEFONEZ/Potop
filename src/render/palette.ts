@@ -95,10 +95,14 @@ export interface PlayerLook {
   cloth: readonly Color[]
 }
 
-/** Kolory graczy: niebieski, różowy, zielony i żółty. Ten sam kolor mają płaszcz, znaczek na mapie, sznur worka i imię. */
+/** Kolory graczy: niebieski, różowy, zielony, żółty, pomarańczowy, turkusowy, czerwony i biały. Ten sam kolor mają płaszcz, znaczek na mapie, sznur worka i imię. */
 export const PLAYER_LOOKS: readonly PlayerLook[] = [
   { name: 'Gracz 1', hex: HEX.blueLight, light: C.blueLight, main: C.blue, dark: C.navy, cloth: tones(9, '#14142b', '#2a2c58', '#3f4a94', '#5b6ee1', '#86a8ff') },
   { name: 'Gracz 2', hex: HEX.pink, light: C.pink, main: C.rose, dark: C.purple, cloth: tones(9, '#260f22', '#54243f', '#8f3551', '#d95763', '#f29aa6') },
   { name: 'Gracz 3', hex: HEX.greenLight, light: C.greenLight, main: C.green, dark: C.greenDark, cloth: tones(9, '#0c1a10', '#1f3d1c', '#37702a', '#58a83a', '#a5e66a') },
   { name: 'Gracz 4', hex: HEX.yellow, light: C.yellow, main: pack('#e0a92c'), dark: C.gold, cloth: tones(9, '#241705', '#573c10', '#94691a', '#d9a62c', '#ffe573') },
+  { name: 'Gracz 5', hex: '#ff9a4d', light: pack('#ff9a4d'), main: pack('#d4601f'), dark: pack('#7a2f14'), cloth: tones(9, '#260d05', '#5a2210', '#98401a', '#dd6a28', '#ffb27a') },
+  { name: 'Gracz 6', hex: '#5fe3d6', light: pack('#5fe3d6'), main: pack('#27a79d'), dark: pack('#175a5c'), cloth: tones(9, '#05201f', '#0f4341', '#1b7570', '#2fb3a8', '#90f2e6') },
+  { name: 'Gracz 7', hex: '#ff5a4a', light: pack('#ff5a4a'), main: pack('#c42a2a'), dark: pack('#651420'), cloth: tones(9, '#22040a', '#4f0d16', '#8c1a20', '#c93030', '#ff8a78') },
+  { name: 'Gracz 8', hex: '#e8ecf4', light: pack('#e8ecf4'), main: pack('#a4adc0'), dark: pack('#565e74'), cloth: tones(9, '#12141c', '#333846', '#646c80', '#a2abbe', '#f0f4fc') },
 ]

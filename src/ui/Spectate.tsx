@@ -1,7 +1,7 @@
 import { currentPlayer, currentTile, isCombat, isScare } from '../game/reducer.ts'
 import type { GameState } from '../game/types.ts'
 import { PLAYER_LOOKS } from '../render/palette.ts'
-import { ITEM_NAMES, MONSTER_TEXT } from './text.ts'
+import { HEX_TEXT, ITEM_NAMES, MONSTER_TEXT } from './text.ts'
 
 const FINDS = { first: 'staje do walki', again: 'znów staje do walki', ambush: 'odpiera atak', hunt: 'dopada potwora' } as const
 
@@ -17,7 +17,7 @@ function doing(state: GameState): string {
     case 'choose':
       return 'odkrywa nową płytkę'
     case 'walk':
-      return phase.breach ? 'przenika przez mur' : phase.placed ? 'wchodzi w ciemność' : 'idzie dalej'
+      return phase.riding ? 'pędzi na zeberopodobnym' : phase.breach ? 'przenika przez mur' : phase.placed ? 'wchodzi w ciemność' : 'idzie dalej'
     case 'event':
       return phase.event === 'chest' ? 'znajduje skrzynię skarbów' : FINDS[phase.meeting]
     case 'dodge':
@@ -52,6 +52,18 @@ function doing(state: GameState): string {
     case 'spellHit':
     case 'ritualCast':
       return `rzuca: ${ITEM_NAMES[phase.spell].take}`
+    case 'trip':
+      return 'potyka się o własną brodę'
+    case 'grimoire':
+      return 'wertuje księgę klątw'
+    case 'incant':
+      return phase.hex === 'lock' ? 'rysuje kłódkę utopca' : 'rysuje znak klątwy'
+    case 'hex':
+      return 'wybiera, kogo dosięgnie klątwa'
+    case 'hexCast':
+      return `rzuca klątwę: ${HEX_TEXT[phase.hex].name.toLowerCase()}`
+    case 'hexStrike':
+      return `dosięga klątwą: ${PLAYER_LOOKS[phase.victim].name}`
     case 'curseStrike':
       return 'nakłada udrękę'
     case 'curseBite':
@@ -86,6 +98,22 @@ function doing(state: GameState): string {
       return 'wypatruje ramienia, na którym usiądzie'
     case 'glide':
       return 'leci przez loch'
+    case 'horn':
+      return 'dmie w róg i przywołuje zeberopodobnego'
+    case 'dismount':
+      return 'zsiada z zeberopodobnego'
+    case 'bury':
+      return 'zawala strop za sobą'
+    case 'crushed':
+      return 'patrzy, jak kamienie lecą na innych'
+    case 'dig':
+      return 'kopie kilofem w gruzie'
+    case 'weld':
+      return 'spawa dwie bronie w jedną'
+    case 'ignite':
+      return 'podpala potwora spawarką'
+    case 'burn':
+      return 'patrzy, jak potwór płonie'
     case 'perch':
       return `siada na ramieniu: ${PLAYER_LOOKS[phase.host].name} odzyskuje siły`
     case 'foeDead':
@@ -151,7 +179,8 @@ export function Spectate({ state, inside, onSwitch }: Props) {
   return (
     <footer className="hints spectate" data-testid="podglad" data-inside={inside}>
       <p className="hints__message" role="status">
-        <span style={{ color: look.hex }}>{look.name}</span> {doing(state)}
+        <span style={{ color: look.hex }}>{look.name}</span>
+        {state.possessed !== null && ' (opętany przez krasnala)'} {doing(state)}
         {monster && ` · ${MONSTER_TEXT[monster.kind].short}: ${monster.hp} życia`}
         {phase.name === 'foeHit' && phase.face > 0 && currentPlayer(state).hp === 0 && ' i nie ma już sił'}
       </p>

@@ -129,6 +129,8 @@ function handle(m: Model, from: number, to: number, radius: number, material: Dy
   m.tube(points, points.map((_, i) => radius * (i % 2 ? 1.12 : 0.94)), material, { sides: 6 })
 }
 
+const POLE = dye('#b04a3c', '#74241f', '#3c1014')
+const PENNON = dye('#ffffff', '#dfe0e6', '#9297ac')
 const BARREL = dye('#e6edf4', '#8a95a6', '#3f4757')
 const STOCK = dye('#c98a50', '#87502c', '#472616')
 const FLINT = flat('#3b3a46')
@@ -152,6 +154,29 @@ function pistol(m: Model): void {
 /** Obejma, która trzyma ostrze na lufie. */
 function collar(m: Model, y: number): void {
   m.tube([[-1, y, 1], [-1, y + 5, 1]], [4], IRON, { sides: 8 })
+}
+
+const POLE_TIP = dye('#f0b070', '#a8683a', '#58311c')
+const SPARK: Dye = { tones: ['#7ab8ff', '#bfe2ff', '#ffffff', '#ffffff'].map(pack), glows: true }
+const SPARK_LIGHT = pack('#9fd4ff')
+const SEAM: Dye = { tones: ['#c2410c', '#ff7a1a', '#ffc24a', '#fff2b0'].map(pack), glows: true }
+
+/** Szeroka głownia ze zgrzanych żeleźców: po bokach sterczą zęby, a środkiem biegnie żarzący się szew. */
+function wreckerBlade(m: Model, size = 1): void {
+  const s = (v: number) => v * size
+  taper(m, [[s(12), s(8), s(4.4)], [s(40), s(9.6), s(4)], [s(70), s(8.6), s(3.4)], [s(94), s(0.3), s(0.3)]], EDGE)
+  for (const side of [-1, 1]) {
+    for (const [y, far, tall] of [[24, 9, 9], [43, 11, 11], [63, 8, 9]]) {
+      m.ribbon([[side * s(7), s(y - tall * 0.5), s(1.6)], [side * s(7), s(y + tall * 0.6), s(1.6)]], [[side * s(7 + far * 0.5), s(y - 1), 0], [side * s(7 + far), s(y + tall * 0.9), 0]], IRON)
+      m.ribbon([[side * s(7), s(y - tall * 0.5), s(-1.6)], [side * s(7), s(y + tall * 0.6), s(-1.6)]], [[side * s(7 + far * 0.5), s(y - 1), 0], [side * s(7 + far), s(y + tall * 0.9), 0]], IRON)
+    }
+  }
+  // Ściegi spawu z obu stron.
+  for (let i = 0; i < 13; i++) {
+    const [x, y] = [Math.sin(i * 1.9) * 2.4, 16 + i * 5]
+    for (const z of [1, -1]) m.ball([s(x), s(y), z * s(4.2)], [s(1.7), s(1.9), s(0.9)], SEAM, 5)
+  }
+  m.shine([0, s(46), s(4)], s(8), pack('#ff8a2a'))
 }
 
 /** Rzeczy w skali dłoni; punkt (0, 0, 0) to miejsce, w którym trzyma je pięść. */
@@ -190,6 +215,47 @@ export const HELD: Record<Exclude<Wielded, 'claws'> | SpellKind | 'key', (m: Mod
     taper(m, [[8, 2.9, 2], [28, 2.5, 1.7], [37, 0.2, 0.2]], WORN)
     m.box([0, 7.6, 0], [9, 2.4, 4.6], IRON)
     handle(m, 6, -10, 2.4, WOOD)
+  },
+  // Lanca w biało-czerwone pasy, ze stalowym grotem; pięść trzyma ją bliżej końca.
+  lance(m) {
+    m.tube([[0, -46, 0], [0, 20, 0], [0, 104, 0]], [3, 3.2, 2.2], POLE, { sides: 7 })
+    for (let i = 0; i < 7; i++) m.within([0, 62 + i * 6, 0], [0, 0, 0.5], () => m.tube([[0, 0, 0], [0, 2.8, 0]], [3.3 - i * 0.06], PENNON, { sides: 7 }))
+    for (const y of [-9, -3, 3]) m.tube([[0, y, 0], [0, y + 3.4, 0]], [3.7], HIDE, { sides: 7 })
+    m.tube([[0, 102, 0], [0, 107, 0]], [3.4], GOLD, { sides: 7 })
+    m.ball([0, -47, 0], [3.8, 3.4, 3.8], GOLD, 7)
+    taper(m, [[106, 2.6, 2.4], [113, 6, 2.6], [140, 0.2, 0.2]], EDGE)
+  },
+  // Kilof: dwa zakrzywione kolce na długim trzonku.
+  pick(m) {
+    m.tube([[0, -30, 0], [0, 20, 0], [0, 66, 0]], [2.6, 2.8, 3], WOOD, { sides: 7 })
+    for (const y of [-9, -2, 5]) m.tube([[0, y, 0], [0, y + 3, 0]], [3.4], HIDE, { sides: 6 })
+    m.box([0, 62, 0], [7, 9, 7], IRON)
+    for (const side of [-1, 1]) m.tube([[side * 2, 63, 0], [side * 15, 61, 0], [side * 29, 50, 0]], [[3.2, 3], [2.8, 2.4], 0.3], side < 0 ? EDGE : IRON, { sides: 5 })
+  },
+  // Spawarka: czarna rękojeść, wygięta mosiężna rurka i dysza, w której tli się łuk.
+  torch(m) {
+    m.tube([[0, -14, 0], [0, 4, 0], [0, 14, 0]], [3.2, 3.6, 3], FLINT, { sides: 7 })
+    for (const y of [-8, -2, 4]) m.tube([[0, y, 0], [0, y + 2, 0]], [4], IRON, { sides: 7 })
+    m.tube([[3.4, 6, 0], [5.6, 2, 0], [4, -3, 0]], [0.9], RIBBON, { sides: 4 })
+    m.tube([[0, 13, 0], [0.6, 22, 0], [3, 29, 0], [7, 34, 0]], [2], GOLD, { sides: 7 })
+    m.tube([[6, 33, 0], [11, 38, 0]], [3.2, 2.4], POLE_TIP, { sides: 7 })
+    m.ball([12, 39, 0], [1.7, 1.7, 1.7], SPARK, 6)
+    m.shine([12, 39, 0], 9, SPARK_LIGHT)
+  },
+  // Miecz rozpierdolu: dwa topory zgrzane w jedno poszarpane ostrze; szwy jeszcze się żarzą.
+  wrecker(m) {
+    wreckerBlade(m)
+    m.tube([[-17, 10, 0], [0, 11.6, 0], [17, 10, 0]], [2.4, 3.6, 2.4], IRON, { sides: 6 })
+    for (const side of [-1, 1]) m.tube([[side * 16, 10, 0], [side * 22, 17, 0]], [2.6, 0.2], EDGE, { sides: 5 })
+    handle(m, 9.4, -15, 3, HIDE)
+    m.ball([0, -18, 0], [4.6, 4.4, 4.6], IRON)
+    m.ball([0, -18, 3.4], [1.9, 1.9, 1.9], SEAM, 6)
+  },
+  'pistol-wrecker'(m) {
+    pistol(m)
+    collar(m, 38)
+    collar(m, 46)
+    m.within([2, 30, 1], [0, 0.3, 0], () => wreckerBlade(m, 0.8))
   },
   daggers(m) {
     taper(m, [[9, 3.6, 2.6], [38, 2.9, 2.1], [52, 0.2, 0.2]], EDGE)

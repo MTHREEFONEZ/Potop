@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { DODGE_KEYS } from './game/config.ts'
-import { belongingsOf, canCrawl, currentPlayer, HEROES, idleState, isBotTurn, isCombat, isIntro, nextHero, readySpells } from './game/reducer.ts'
+import { DODGE_KEYS, GNOME_HEXES } from './game/config.ts'
+import { belongingsOf, canCrawl, currentPlayer, HEROES, idleState, isBotTurn, isCombat, isIntro, nextHero, readySpells, slotOfKey } from './game/reducer.ts'
+import type { HeroKind } from './game/types.ts'
 import { CombatPanel } from './ui/CombatPanel.tsx'
 import { Camera } from './render/camera.ts'
 import { canDraw } from './render/gpu.ts'
@@ -11,12 +12,13 @@ import { HandoverWindow } from './ui/HandoverWindow.tsx'
 import { HeroChoice } from './ui/HeroChoice.tsx'
 import { isKey, turnOf, useBot, useGame, useKeyboard, useKeyRelease, useMouseGrab, useMoving, useScale } from './ui/hooks.ts'
 import { HintBar, Hud } from './ui/Hud.tsx'
+import { Grimoire, HexTarget, LockTimer } from './ui/HexWindow.tsx'
 import { HuntPanel } from './ui/HuntPanel.tsx'
 import { DropWindow, LootWindow } from './ui/LootWindow.tsx'
 import { SpellChoice } from './ui/SpellChoice.tsx'
 import { SpellScroll } from './ui/SpellScroll.tsx'
 import { MapWindow, PortalWindow, ProwlWindow } from './ui/MapWindow.tsx'
-import { Banner, DamageNumber, ScareWarning, Unsupported } from './ui/Overlays.tsx'
+import { Banner, DamageNumber, Fatality, ScareWarning, Unsupported } from './ui/Overlays.tsx'
 import { PausedContext } from './ui/paused.ts'
 import { PauseMenu } from './ui/PauseMenu.tsx'
 import { RoostPanel } from './ui/RoostPanel.tsx'
@@ -41,6 +43,9 @@ const SAME_ESC = 250
 
 /** Kto trzyma H dłużej niż tyle ms, tylko zagląda: karta zwija się, gdy puści klawisz. */
 const PEEK = 400
+
+/** Co robią klawisze F i R u tych postaci, które mają na nich swoje umiejętności. */
+const SKILL_KEYS: Partial<Record<HeroKind, { F: 'scout' | 'horn' | 'mask' | 'grimoire'; R: 'fly' | 'bury' | 'mask' | 'grimoire' }>> = { papug: { F: 'scout', R: 'fly' }, wernyhora: { F: 'horn', R: 'bury' }, spawacz: { F: 'mask', R: 'mask' }, krasnal: { F: 'grimoire', R: 'grimoire' } }
 
 const isConfirm = (event: KeyboardEvent): boolean => event.key === 'Enter' || event.code === 'Space'
 
@@ -77,7 +82,7 @@ export default function App() {
   const focusCard = (index: number) => setFocusedCard({ phaseId, index })
   const changeZoom = (step: number) => setZoom((now) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, now + step)))
   const mapVisible = mapOpen && phase.name !== 'finale' && (watching ? phase.name !== 'prowl' : phase.name === 'explore')
-  const spell = !watching && (phase.name === 'stunned' || phase.name === 'ritual') ? phase.spell : null
+  const spell = !watching && (phase.name === 'stunned' || phase.name === 'ritual') ? phase.spell : !watching && phase.name === 'incant' ? phase.hex : null
   const drawing = spell !== null
   const ready = readySpells(state)
   const aimed = ready[focused] ?? -1
@@ -92,7 +97,7 @@ export default function App() {
   const handover = phase.name === 'handover'
   /** Okno z wynikiem obsługuje klawisze samo. */
   const finished = phase.name === 'finale'
-  const windowOpen = finished || handover || mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'roost' || phase.name === 'drop' || phase.name === 'loot'))
+  const windowOpen = finished || handover || mapVisible || drawing || choosing || picking || shaping || (!watching && (phase.name === 'choose' || phase.name === 'portal' || phase.name === 'swap' || phase.name === 'hunt' || phase.name === 'roost' || phase.name === 'drop' || phase.name === 'loot' || phase.name === 'grimoire' || phase.name === 'hex'))
   // Okna leżą w tym samym miejscu, więc karta na ten czas znika, a potem wraca.
   const help = helpOpen && !windowOpen && !isIntro(phase)
   const pause = () => {
@@ -145,7 +150,7 @@ export default function App() {
       return
     }
     // W tych oknach Esc rezygnuje z wyboru.
-    if (event.key === 'Escape' && !menu && phase.name !== 'portal' && phase.name !== 'swap' && phase.name !== 'hunt' && phase.name !== 'roost' && phase.name !== 'drop' && !drawing) {
+    if (event.key === 'Escape' && !menu && phase.name !== 'portal' && phase.name !== 'swap' && phase.name !== 'hunt' && phase.name !== 'roost' && phase.name !== 'drop' && phase.name !== 'grimoire' && !drawing) {
       pause()
       return
     }
@@ -162,13 +167,16 @@ export default function App() {
         else if (isConfirm(event)) pickHero()
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
+      case 'parade':
+        if (isConfirm(event)) dispatch({ type: 'skip' })
+        break
       case 'handover':
         if (isConfirm(event)) dispatch({ type: 'ready' })
         break
       case 'explore':
         if (isKey(event, 'E')) dispatch({ type: 'interact' })
-        else if (isKey(event, 'F')) dispatch({ type: currentPlayer(state).hero === 'papug' ? 'scout' : 'beast' })
-        else if (isKey(event, 'R')) dispatch({ type: 'fly' })
+        else if (isKey(event, 'F')) dispatch({ type: SKILL_KEYS[currentPlayer(state).hero]?.F ?? 'beast' })
+        else if (isKey(event, 'R')) dispatch({ type: SKILL_KEYS[currentPlayer(state).hero]?.R ?? 'fly' })
         else if (isKey(event, 'G')) dispatch({ type: 'openPack' })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (isKey(event, 'M')) setMapOpen(true)
@@ -179,13 +187,16 @@ export default function App() {
         else if (event.key === '1' || event.key === '2') dispatch({ type: 'switchCard', card: Number(event.key) - 1 })
         else if (isConfirm(event)) dispatch({ type: 'placeTile' })
         break
+      case 'grimoire':
+      case 'hex':
       case 'hunt':
       case 'roost':
       case 'portal': {
-        const { choice, options } = phase
+        const { choice } = phase
+        const { length } = phase.name === 'grimoire' ? GNOME_HEXES : phase.options
         const back = left || isKey(event, 'W') || event.key === 'ArrowUp'
         const next = right || isKey(event, 'S') || event.key === 'ArrowDown'
-        if (back || next) dispatch({ type: 'aimPortal', index: (choice + (next ? 1 : options.length - 1)) % options.length })
+        if (back || next) dispatch({ type: 'aimPortal', index: (choice + (next ? 1 : length - 1)) % length })
         else if (/^[1-9]$/.test(event.key)) dispatch({ type: 'aimPortal', index: Number(event.key) - 1 })
         else if (isConfirm(event)) dispatch({ type: 'travel' })
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
@@ -226,11 +237,12 @@ export default function App() {
       case 'stunned':
         if (choosing && (left || right)) focusCard((focused + (right ? 1 : ready.length - 1)) % ready.length)
         else if (isKey(event, 'E') || (choosing && isConfirm(event))) castAimed()
-        else if (/^[1-4]$/.test(event.key)) dispatch({ type: 'useItem', slot: Number(event.key) - 1 })
+        else if (/^[1-6]$/.test(event.key)) dispatch({ type: 'useItem', slot: slotOfKey(currentPlayer(state), Number(event.key)) })
         else if (isKey(event, 'T')) dispatch({ type: 'endTurn' })
         else if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
       case 'ritual':
+      case 'incant':
         if (event.key === 'Escape') dispatch({ type: 'cancel' })
         break
       case 'downed':
@@ -270,8 +282,8 @@ export default function App() {
         {(phase.name === 'title' || phase.name === 'plunge') && (
           <TitleScreen falling={phase.name === 'plunge'} covered={tuning} playSound={playMenuSound} onStart={(players) => dispatch({ type: 'start', players })} onOptions={() => setTuning(true)} />
         )}
-        {(phase.name === 'sack' || phase.name === 'heroes' || phase.name === 'possess' || phase.name === 'world' || phase.name === 'rouse' || phase.name === 'wake') && (
-          <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} />
+        {(phase.name === 'sack' || phase.name === 'heroes' || phase.name === 'possess' || phase.name === 'world' || phase.name === 'rouse' || phase.name === 'parade' || phase.name === 'wake') && (
+          <HeroChoice state={state} phase={phase} width={scale.width} height={scale.height} onAim={(hero) => dispatch({ type: 'aimHero', hero })} onPick={pickHero} onCancel={() => dispatch({ type: 'cancel' })} onSkip={() => dispatch({ type: 'skip' })} />
         )}
         {shaping && <WorldChoice world={state.world} onChange={(world) => dispatch({ type: 'setWorld', world })} onStart={enterWorld} onCancel={() => dispatch({ type: 'cancel' })} />}
         {handover && <HandoverWindow state={state} phase={phase} onReady={() => dispatch({ type: 'ready' })} />}
@@ -294,6 +306,7 @@ export default function App() {
           <HintBar state={state} grabbed={grabbed} />
         )}
         {!inside && <Banner state={state} />}
+        {phase.name === 'gore' && !inside && <Fatality key={`f${phaseId}`} />}
         {!inside && <DamageNumber state={state} camera={camera} />}
         {!watching && phase.name === 'scareWarning' && <ScareWarning camera={camera} phase={phase} />}
         {!watching && isCombat(phase) && <CombatPanel state={state} aimed={aimed} onRoll={() => dispatch({ type: 'roll' })} onCast={castAimed} onNail={() => dispatch({ type: 'nail' })} onBeast={() => dispatch({ type: 'beast' })} />}
@@ -308,13 +321,18 @@ export default function App() {
         {!watching && (phase.name === 'finish' || phase.name === 'blow') && <FinishLane phase={phase} phaseId={phaseId} onPress={(key, overlap) => dispatch({ type: 'finishKey', key, overlap })} />}
         {choosing && (
           <SpellChoice
-            items={currentPlayer(state).items}
+            state={state}
             slots={ready}
             aimed={aimed}
             onAim={focusCard}
             onPick={(slot) => dispatch({ type: 'useItem', slot })}
           />
         )}
+        {!watching && phase.name === 'grimoire' && (
+          <Grimoire choice={phase.choice} onAim={(index) => dispatch({ type: 'aimPortal', index })} onOpen={() => dispatch({ type: 'travel' })} onCancel={() => dispatch({ type: 'cancel' })} />
+        )}
+        {!watching && phase.name === 'hex' && <HexTarget state={state} phase={phase} onAim={(index) => dispatch({ type: 'aimPortal', index })} onCast={() => dispatch({ type: 'travel' })} />}
+        {!watching && phase.name === 'incant' && phase.ms !== null && <LockTimer key={phaseId} ms={phase.ms} />}
         {spell && <SpellScroll spell={spell} onDraw={(stroke) => dispatch({ type: 'drawSpell', stroke })} />}
         {!watching && phase.name === 'choose' && (
           <TileChoice

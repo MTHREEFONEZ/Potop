@@ -4,6 +4,7 @@ import { battleAxe, broadsword, dagger, HELD, keyRing } from './armory.ts'
 import type { Rip } from './finisher.ts'
 import { add, between, dye, flat, FRINGE, glow, jointOf, Model, onFront, SKETCH_FPS, type Dye, type Lens, type Placement, type RenderOptions, type Ring, type Vec } from './model.ts'
 import { hash2, type Surface } from './spray.ts'
+import { buildUtopiec, utopiecLurks } from './utopiec.ts'
 import { buildZeber, zeberLurks } from './zeber.ts'
 
 // Potwory jako modele 3D. Stoją przodem w stronę osi z, a cios idzie naprawdę do przodu, na gracza.
@@ -26,11 +27,15 @@ export interface MonsterPose {
   run?: number
   fit?: number
   drink?: number
+  /** 0–1: boss przypada do ziemi i wpatruje się w ofiarę. */
+  rage?: number
   /** Wykończeniówka: co jest oderwane, zgniecione albo lata po komnacie. */
   rip?: Rip
+  /** Cięcie na dwoje: pionowe (0) albo poziome (1) i jego miejsce w jednostkach modelu. */
+  slice?: { axis: 0 | 1; at: number }
 }
 /** Ułożenie, z którego lepi się model; rozrywanie przychodzi dopiero potem. */
-export type Sculpted = Required<Omit<MonsterPose, 'rip'>>
+export type Sculpted = Required<Omit<MonsterPose, 'rip' | 'slice'>>
 
 interface MonsterModel {
   /** Bok jednostki modelu w płytkach lochu. */
@@ -50,19 +55,24 @@ const model = new Model()
 
 export function drawMonster(target: Surface, lens: Lens, placement: Omit<Placement, 'unit'> & { size?: number }, kind: MonsterKind, pose: MonsterPose, options: RenderOptions = {}, eyesOnly = false): void {
   const { unit, build, eyes } = MONSTERS[kind]
-  const { swipe = 0, dead = false, jaw, dizzy = 0, flare = 0, run = 0, fit = 0, drink = 0 } = pose
+  const { swipe = 0, dead = false, jaw, dizzy = 0, flare = 0, run = 0, fit = 0, drink = 0, rage = 0 } = pose
   const place = { ...placement, unit: unit * (placement.size ?? 1) }
   const depth = Math.max(0.05, (place.x - lens.x) * lens.fx + (place.y - lens.y) * lens.fy)
   model.begin(dead ? 0 : pose.time, (lens.focal / depth) * place.unit)
   // Oddech i kołysanie przeskakują z klatki na klatkę, jak w filmie rysunkowym.
   if (eyesOnly) eyes(model)
-  else build(model, { jaw, swipe, dead, flare, run, fit, drink, dizzy: dead ? 0 : dizzy, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
+  else build(model, { jaw, swipe, dead, flare, run, fit, drink, rage, dizzy: dead ? 0 : dizzy, time: dead ? 0 : Math.floor(pose.time * SKETCH_FPS) / SKETCH_FPS })
+  if (pose.slice) model.slice(pose.slice.axis, pose.slice.at, MEAT)
   if (pose.rip) model.tear(pose.rip)
+  // Utopiec stoi na dnie kałuży, więc poniżej podłogi już go nie widać.
+  if (kind === 'utopiec' && (place.h ?? 0) < 0) model.sink(-place.h! / place.unit / (place.stretch?.[1] ?? 1))
   model.paint(target, lens, place, { fringe: eyesOnly ? undefined : FRINGE, ...options })
 }
 
 // ---------- Wspólne kawałki ----------
 
+/** Przekrój rozciętego ciała. */
+const MEAT = dye('#ff7a66', '#b81f2a', '#5a0a14')
 const BONE = dye('#f6ecd2', '#c8b792', '#7f705c')
 const HOLLOW = flat('#120c18')
 const PIT = flat('#08050c')
@@ -1049,6 +1059,7 @@ export const MONSTERS: Record<MonsterKind, MonsterModel> = {
   keeper: { unit: 0.0054, middle: 0.2, crown: 80, build: buildKeeper, eyes: lurking(KEEPER_HEAD, GOLD_EYES) },
   swordsman: { unit: 0.0054, middle: 0.2, crown: 79, build: buildSwordsman, eyes: lurking(SWORDSMAN_HEAD, COLD_EYES) },
   axeman: { unit: 0.0057, middle: 0.22, crown: 82, build: buildAxeman, eyes: lurking(AXEMAN_HEAD, RED_EYES) },
+  utopiec: { unit: 0.0055, middle: 0.2, crown: 76, flesh: true, build: buildUtopiec, eyes: utopiecLurks },
   bies: { unit: 0.0052, middle: 0.17, crown: 84, flesh: true, build: buildBies, eyes: (m) => m.within(BIES_HEAD, [BIES_BOW, 0, 0], () => biesEyes(m)) },
   licho: { unit: 0.0053, middle: 0.24, crown: 91, flesh: true, build: buildLicho, eyes: (m) => m.within(LICHO_HEAD, [0, 0, 0], () => lichoEye(m, 0)) },
   wapierz: { unit: 0.0053, middle: 0.27, crown: 84, flesh: true, build: buildWapierz, eyes: (m) => m.within(WAPIERZ_HEAD, [0, 0, 0], () => wapierzEyes(m)) },

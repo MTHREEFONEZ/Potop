@@ -1,4 +1,4 @@
-import { cellKey, DIRS, passageAt, sameCell, turnDir } from '../game/dungeon.ts'
+import { cellKey, DIRS, neighbour, passageAt, sameCell, tileAt, turnDir } from '../game/dungeon.ts'
 import type { Cell, Dir, Tile, TileKind, Tiles } from '../game/types.ts'
 import { hash2 } from './spray.ts'
 
@@ -68,10 +68,22 @@ export interface Stone {
 
 /** Ozdoba, która nie wpływa na grę. */
 export interface Prop {
-  kind: 'skull' | 'bones' | 'chains'
+  kind: 'skull' | 'bones' | 'chains' | 'nest' | 'chick' | 'hay'
   x: number
   y: number
   height: number
+  seed: number
+}
+
+/** Kawałek muru, na którym może być coś napisane: środek, kierunek od ściany i szerokość. */
+export interface Slab {
+  x: number
+  y: number
+  nx: number
+  ny: number
+  height: number
+  wide: number
+  tall: number
   seed: number
 }
 
@@ -84,6 +96,7 @@ export interface TileGeometry {
   torches: Torch[]
   stones: Stone[]
   props: Prop[]
+  slabs: Slab[]
 }
 
 const START: Cell = { x: 0, y: 0 }
@@ -99,7 +112,7 @@ const forwardOf = (dir: Dir): readonly [number, number] => [
 const isOpening = (tile: Tile, dir: Dir): boolean => tile.exits[dir] || tile.portal === dir
 
 function build(tiles: Tiles, tile: Tile): TileGeometry {
-  const out: TileGeometry = { walls: [], doors: [], arches: [], portal: null, torches: [], stones: [], props: [] }
+  const out: TileGeometry = { walls: [], doors: [], arches: [], portal: null, torches: [], stones: [], props: [], slabs: [] }
   const chamber = tile.kind === 'chamber'
   const half = chamber ? ROOM : CORRIDOR
   const isStart = sameCell(tile, START)
@@ -152,7 +165,9 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
       if (passageAt(tiles, tile, dir) === 'rubble') {
         out.walls.push({ ...door.border, kind: 'rubble' })
         // Od góry: im niżej, tym więcej kamieni i tym są większe.
-        for (let row = 0; row < 5; row++) {
+        // Nadkopany gruz sięga już tylko do połowy przejścia.
+        const dug = Math.max(tile.rubble ?? 0, tileAt(tiles, neighbour(tile, dir))?.rubble ?? 0) === 1
+        for (let row = dug ? 2 : 0; row < 5; row++) {
           for (let i = 0; i < row + 2; i++) {
             const size = 0.036 + row * 0.005
             const spread = (i / (row + 1) - 0.5) * 2 * Math.min(DOOR - size, 0.07 + row * 0.03)
@@ -191,14 +206,31 @@ function build(tiles: Tiles, tile: Tile): TileGeometry {
   const prop = (kind: Prop['kind'], [x, y]: [number, number], height: number) => {
     out.props.push({ kind, x, y, height, seed: seed++ })
   }
+  const slab = (dir: Dir, along: number, height: number, wide: number, tall: number) => {
+    const [x, y] = at(dir, along, 0)
+    const [nx, ny] = forwardOf(turnDir(dir, 2))
+    out.slabs.push({ x, y, nx, ny, height, wide, tall, seed: seed++ })
+  }
   if (chamber && !isStart) {
     // Kości leżą w narożnikach, a łańcuchy wiszą na ślepych ścianach.
     DIRS.forEach((dir) => {
       const luck = roll(dir + 1)
-      if (luck < 0.24) prop('skull', at(dir, 0.36, 0.33 + luck * 0.2), 0)
+      if (roll(dir + 31) < 0.42) prop('nest', at(dir, 0.35, 0.35), 0)
+      else if (roll(dir + 41) < 0.3) prop('hay', at(dir, 0.35, 0.33), 0)
+      else if (luck < 0.24) prop('skull', at(dir, 0.36, 0.33 + luck * 0.2), 0)
       else if (luck < 0.46) prop('bones', at(dir, 0.34, 0.24 + luck * 0.2), 0)
-      if (!isOpening(tile, dir) && roll(dir + 11) < 0.55) prop('chains', at(dir, ROOM - 0.012, roll(dir + 21) < 0.5 ? 0 : -0.06), 0.24)
+      if (!isOpening(tile, dir) && roll(dir + 11) < 0.35) prop('chains', at(dir, ROOM - 0.012, roll(dir + 21) < 0.5 ? 0 : -0.06), 0.24)
+      if (roll(dir + 51) < 0.24) prop('chick', at(dir, 0.2 + luck * 0.1, 0.1 + luck * 0.2), 0)
+      // Gniazda przyklejone pod stropem, po obu stronach łuków.
+      if (roll(dir + 61) < 0.4) prop('nest', at(dir, ROOM - 0.05, roll(dir + 71) < 0.5 ? 0.31 : -0.31), 0.66 + luck * 0.1)
+      if (!isOpening(tile, dir)) slab(dir, ROOM - 0.004, 0.4, 0.74, 0.3)
     })
+  } else if (!chamber) {
+    for (const dir of DIRS) if (!isOpening(tile, dir)) slab(dir, CORRIDOR - 0.004, 0.36, 0.38, 0.22)
+  }
+  if (!chamber && roll(8) < 0.5) {
+    const blind = DIRS.find((dir) => !tile.exits[dir])
+    if (blind !== undefined) prop(roll(9) < 0.3 ? 'nest' : roll(9) < 0.65 ? 'chick' : 'hay', at(blind, CORRIDOR - 0.07, roll(10) < 0.5 ? 0.15 : -0.15), 0)
   } else if (!chamber && roll(5) < 0.4) {
     const blind = DIRS.find((dir) => !tile.exits[dir])
     if (blind !== undefined) prop(roll(6) < 0.5 ? 'skull' : 'bones', at(blind, CORRIDOR - 0.05, (roll(7) - 0.5) * 0.2), 0)
@@ -227,7 +259,8 @@ const cache = new Map<string, TileGeometry>()
 /** Kształt płytki zależy tylko od niej samej i od tego, czy sąsiedzi ją zawalają. */
 export function geometryOf(tiles: Tiles, tile: Tile): TileGeometry {
   const passages = DIRS.map((dir) => (passageAt(tiles, tile, dir) === 'rubble' ? 'r' : tile.exits[dir] ? 'o' : 'w')).join('')
-  const key = `${cellKey(tile)}|${tile.kind}|${passages}|${tile.portal}|${tile.lit}`
+  const rubble = [tile.rubble, ...DIRS.map((dir) => tileAt(tiles, neighbour(tile, dir))?.rubble)].join('')
+  const key = `${cellKey(tile)}|${rubble}|${tile.kind}|${passages}|${tile.portal}|${tile.lit}`
   let geometry = cache.get(key)
   if (!geometry) {
     geometry = build(tiles, tile)

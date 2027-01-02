@@ -5,7 +5,7 @@ import { Mixer } from '../audio/mixer.ts'
 import { changeCues, footOf, isLame, phaseCues, PRANK_SOUNDS, type Cue } from '../audio/score.ts'
 import { perform, type SoundName } from '../audio/sounds.ts'
 import { STRIDE, type Camera } from '../render/camera.ts'
-import { flockNow, hauntOf, peekNow, pranksNow, PULSE, type Haunt } from '../render/haunting.ts'
+import { flockNow, hauntOf, jumpNow, peekNow, pranksNow, PULSE, type Haunt } from '../render/haunting.ts'
 import { hash2 } from '../render/spray.ts'
 
 /** Ten sam dźwięk nie powtarza się szybciej niż co tyle sekund: dwa naraz byłyby tylko głośniejsze. */
@@ -155,7 +155,7 @@ export function useSounds(state: GameState, camera: Camera, paused: boolean, vol
   useEffect(() => {
     let feet = Math.floor((camera.steps / STRIDE) * 2 + 0.5)
     let drips = 0
-    const heard = { flock: -1, peek: -1, prank: -1, pulse: -1, dirge: -1 }
+    const heard = { flock: -1, jump: -1, peek: -1, prank: -1, pulse: -1, dirge: -1 }
     /** Krzyki, drapanie, wrony i oddech zza progu: to samo, co akurat widać, a czasem tylko słychać. */
     const haunt = (seen: GameState) => {
       const time = camera.clock
@@ -166,6 +166,14 @@ export function useSounds(state: GameState, camera: Camera, paused: boolean, vol
       if (flock !== heard.flock && (heard.flock = flock) >= 0) play('crows')
       const peek = peekNow(seen, time)?.seed ?? -1
       if (peek !== heard.peek && (heard.peek = peek) >= 0) play('whisper')
+      const jump = jumpNow(seen, time)
+      // Wrzask pada razem z obrazem: łeb ze stropu najpierw długo się zbliża.
+      if (!jump) heard.jump = -1
+      else if (jump.seed !== heard.jump && jump.t > (jump.kind === 'drop' ? 0.42 : jump.kind === 'claws' ? 0.17 : 0.04)) {
+        heard.jump = jump.seed
+        play('shriek')
+        play(jump.kind === 'claws' ? 'claw' : jump.kind === 'dash' ? 'feathers' : 'doom')
+      }
       const pulse = Math.floor(time / PULSE)
       if (pulse !== heard.pulse) {
         heard.pulse = pulse

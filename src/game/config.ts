@@ -1,9 +1,22 @@
 // Wszystkie liczby, którymi stroi się grę. Zmień i zapisz – Vite od razu odświeży grę.
-import type { HeroKind, ItemKind, Lighting, MonsterKind, Prowling, SpellKind, TileKind, WeaponKind, World } from './types.ts'
+import type { DungeonSize, HeroKind, HexKind, ItemKind, Lighting, MonsterKind, Prowling, SpellKind, TileKind, WeaponKind, World } from './types.ts'
+
+/**
+ * Przedstawienie postaci przed grą, w ms: dziura w suficie i zapalanie świec, twarze po kolei (wszystkie razem nie dłużej
+ * niż `faces`), grób i zapadnięcie się ziemi. Żart psa spawacza wydłuża scenę przy grobie.
+ */
+export const PARADE = { look: 3600, face: 2300, faces: 9300, grave: 4300, joke: 8200, falls: 1900 } as const
+export function paradeTimes({ heroes, joke }: { heroes: number; joke: boolean }) {
+  const face = Math.min(PARADE.face, PARADE.faces / heroes)
+  const grave = PARADE.look + face * heroes
+  const jokes = grave + PARADE.grave
+  const falls = jokes + (joke ? PARADE.joke : 0)
+  return { face, grave, jokes, falls, end: falls + PARADE.falls }
+}
 
 export const PLAYER_MAX_HP = 5
 /** Najwięcej graczy w jednej partii. */
-export const MOST_PLAYERS = 4
+export const MOST_PLAYERS = 8
 /**
  * Ile ruchów w turze ma każda postać oraz ile uniesie zaklęć i broni (premie z broni się sumują).
  * Klucz ma u każdego jedno osobne miejsce. Łowca kuleje, więc robi o jeden ruch mniej.
@@ -14,7 +27,17 @@ export const HERO_RULES: Record<HeroKind, { moves: number; spells: number; weapo
   dama: { moves: 4, spells: 4, weapons: 1 },
   lowca: { moves: 3, spells: 3, weapons: 2 },
   papug: { moves: 4, spells: 3, weapons: 1 },
+  wernyhora: { moves: 2, spells: 3, weapons: 2 },
+  spawacz: { moves: 4, spells: 3, weapons: 1 },
+  krasnal: { moves: 5, spells: 3, weapons: 2 },
 }
+/** Zeberopodobny: tyle ruchów w turze daje Wernyhorze (tylko po odkrytych płytkach) i o tyle szybciej biegnie. */
+export const RIDE = { moves: 8, speed: 1.9 } as const
+/**
+ * Gruz Wernyhory: tyle życia zabiera temu, na kogo spadnie, tyle udanych machnięć kilofem go usuwa,
+ * a machnięcie udaje się, gdy na kostce wypadnie co najmniej `face`. Każda próba kosztuje ruch.
+ */
+export const RUBBLE = { damage: 1, digs: 2, face: 3 } as const
 
 /**
  * Ile płytek ma cały loch, nie licząc startowej. Gdy się skończą, wszystkie nieodkryte wyjścia są zawalone.
@@ -28,6 +51,10 @@ export const SPRINGS = 8
 export const PORTALS = 8
 /** Skrzynie skarbów w całym lochu: tyle samo co kluczników, bo jeden klucz otwiera jedną. */
 export const CHESTS = 12
+/** Ile razy więcej płytek, źródeł, teleportów, skrzyń i potworów ma loch każdej wielkości. Zeber zawsze jest jeden. */
+export const SIZES: Record<DungeonSize, number> = { normal: 1, double: 2 }
+/** Boss może się pojawić dopiero, gdy odkryta jest większa część lochu niż ta. */
+export const BOSS_AFTER = 0.5
 /** Szansa, że odkryta płytka ma już zapalone pochodnie, i czy zawsze palą się przy źródle uzdrowienia. */
 export const LIGHTS: Record<Lighting, Record<TileKind, number> & { spring: boolean }> = {
   dark: { corridor: 0, chamber: 0, spring: false },
@@ -41,7 +68,11 @@ export const WIND_CHANCE = 0.25
 /** Kostka gracza: zadaje tyle obrażeń, ile wypadnie, plus premia z broni. */
 export const PLAYER_DIE = [1, 2, 3, 4, 5, 6] as const
 /** O tyle każda broń podnosi obrażenia gracza. */
-export const WEAPON_BONUS: Record<WeaponKind, number> = { daggers: 1, sword: 2, axe: 3 }
+export const WEAPON_BONUS: Record<WeaponKind, number> = { daggers: 1, sword: 2, axe: 3, wrecker: 5 }
+/** Co pies spawacz zespawa z dwóch takich samych broni. Miecza rozpierdolu nie da się już ulepszyć. */
+export const WELDS: Record<WeaponKind, WeaponKind | null> = { daggers: 'sword', sword: 'axe', axe: 'wrecker', wrecker: null }
+/** Potwór podpalony spawarką: tyle życia traci na początku swojej tury i przez tyle tur płonie. */
+export const BURN = { damage: 1, turns: 3 } as const
 
 /**
  * Zaklęcia: ile obrażeń zadają potworowi (0 – nie ranią) i czy działają też poza walką, za jeden ruch.
@@ -56,6 +87,12 @@ export const SPELLS: Record<SpellKind, { damage: number; anywhere: boolean }> = 
 export const CURSE = { strike: 1, bite: 1 } as const
 /** Tyle milisekund trafiony potwór jest ogłuszony: w tym czasie trzeba wybrać zaklęcie i narysować znak. */
 export const STUN_TIME = 10000
+/** Pokonany utopiec: tyle milisekund ma jego pogromca, żeby narysować kłódkę. */
+export const LOCK_TIME = 15000
+/** Klątwy krasnala w takiej kolejności, w jakiej stoją w jego księdze. Jedna na turę, za jeden ruch. */
+export const GNOME_HEXES = ['slow', 'disarm', 'silence', 'possess'] as const satisfies readonly HexKind[]
+/** O tyle ruchów mniej ma spowolniony gracz, ale zawsze zostaje mu przynajmniej jeden. */
+export const SLOWNESS = 2
 /** O tyle każde udane zaklęcie wydłuża Czarnej damie czas na następne, do końca walki. */
 export const SPELL_TIME_BONUS = 3000
 /** Jaka część rysunku musi się pokryć ze znakiem, żeby zaklęcie zadziałało. */
@@ -82,18 +119,21 @@ interface MonsterRules extends Fighter {
   pace?: number
   /** Tyle życia wraca mu na początku każdej tury gracza: chłepcze krew z ziemi. */
   drinks?: number
+  /** Siedzi w swojej kałuży i nigdzie się nie rusza, a jego pogromca może rzucić na kogoś kłódkę. */
+  drowned?: boolean
   /** Boss: jest jeden na cały loch, a jego śmierć kończy grę. */
   boss?: boolean
 }
 
 export const MONSTERS: Record<MonsterKind, MonsterRules> = {
-  rat: { hp: 6, die: [0, 0, 1, 1, 2, 2], attacks: [1, 5], chords: [1, 0, 0], drop: 'daggers', count: 8 },
+  rat: { hp: 6, die: [0, 0, 1, 1, 2, 2], attacks: [1, 5], chords: [1, 0, 0], drop: 'daggers', count: 6 },
   keeper: { hp: 8, die: [0, 1, 1, 1, 2, 2], attacks: [3, 5], chords: [65, 35, 0], drop: 'key', count: 12 },
-  swordsman: { hp: 9, die: [0, 0, 1, 1, 2, 3], attacks: [2, 5], chords: [45, 45, 10], drop: 'sword', count: 6 },
+  swordsman: { hp: 9, die: [0, 0, 1, 1, 2, 3], attacks: [2, 5], chords: [45, 45, 10], drop: 'sword', count: 5 },
   axeman: { hp: 10, die: [0, 0, 0, 2, 2, 3], attacks: [2, 4], chords: [30, 45, 25], drop: 'axe', count: 5 },
-  bies: { hp: 8, die: [0, 0, 1, 1, 2, 2], attacks: [2, 4], chords: [55, 40, 5], drop: 'pain', count: 6 },
-  licho: { hp: 7, die: [0, 0, 1, 1, 2, 3], attacks: [3, 6], chords: [65, 30, 5], drop: 'death', count: 6 },
-  wapierz: { hp: 9, die: [0, 1, 1, 1, 2, 3], attacks: [3, 5], chords: [45, 40, 15], drop: 'healing', count: 8 },
+  bies: { hp: 8, die: [0, 0, 1, 1, 2, 2], attacks: [2, 4], chords: [55, 40, 5], drop: 'pain', count: 5 },
+  licho: { hp: 7, die: [0, 0, 1, 1, 2, 3], attacks: [3, 6], chords: [65, 30, 5], drop: 'death', count: 5 },
+  wapierz: { hp: 9, die: [0, 1, 1, 1, 2, 3], attacks: [3, 5], chords: [45, 40, 15], drop: 'healing', count: 7 },
+  utopiec: { hp: 8, die: [0, 1, 1, 1, 2, 2], attacks: [2, 5], chords: [45, 45, 10], drop: null, count: 6, drowned: true },
   zeber: { hp: 15, die: [2, 2, 3, 3, 4, 5], attacks: [3, 5], chords: [20, 50, 30], drop: null, count: 1, pace: 2, drinks: 3, boss: true },
 }
 
@@ -101,7 +141,7 @@ export const MONSTERS: Record<MonsterKind, MonsterRules> = {
 export const TREASURE = 1.5
 
 /** Ustawienia świata, od których zaczyna się wybór przed grą. */
-export const DEFAULT_WORLD: World = { prowling: 'restless', monsters: Object.keys(MONSTERS) as MonsterKind[], lighting: 'dungeon' }
+export const DEFAULT_WORLD: World = { prowling: 'restless', monsters: Object.keys(MONSTERS) as MonsterKind[], lighting: 'dungeon', size: 'normal' }
 
 /**
  * Czas na unik (w milisekundach): przed potworem o `hp` punktach życia jest to `ms`,
@@ -138,6 +178,7 @@ export const FINISHERS: Record<MonsterKind, { blows: number; ms: number }> = {
   licho: { blows: 3, ms: 1650 },
   keeper: { blows: 3, ms: 1600 },
   bies: { blows: 4, ms: 1600 },
+  utopiec: { blows: 4, ms: 1600 },
   wapierz: { blows: 4, ms: 1550 },
   swordsman: { blows: 5, ms: 1550 },
   axeman: { blows: 5, ms: 1500 },
@@ -225,10 +266,16 @@ export const DURATION = {
   /** Przejście przez próg na odkrytą płytkę i wejście w mrok nowej. */
   walk: 900,
   walkNewTile: 1300,
+  ride: 620,
   eventMonster: 1700,
   /** Boss: oczy w mroku, skrzydła zamykają wyjścia, skok w twarz i powrót na swoje miejsce. */
   eventBoss: 4300,
+  /** Pierwsze spotkanie z potworem: każdy ma własne wejście, a boss – całą scenę. */
+  eventFirst: 3400,
+  eventDebut: 7900,
   eventChest: 1300,
+  /** Krasnal plącze się o brodę. */
+  trip: 1500,
   dodgeResult: 720,
   dodgeFailed: 1100,
   dodgeWon: 1000,
@@ -243,6 +290,9 @@ export const DURATION = {
   /** Czar śmierci leci do ofiary; udręka zabiera życie na początku tury. */
   curseStrike: 2300,
   curseBite: 1700,
+  /** Znak klątwy leci do ofiary i wypala się na niej. */
+  hexCast: 1300,
+  hexStrike: 2400,
   /** Egzorcyzm Łowcy: gwóźdź w dłoni i cofanie czasu; na wylot trwa dłużej. */
   nail: 3000,
   nailThrough: 3700,
@@ -285,10 +335,20 @@ export const DURATION = {
   glideStep: 620,
   glideLongest: 6000,
   perch: 2300,
+  /** Róg i przybiegający zeberopodobny, zsiadanie, walący się strop, przygnieciony gracz i jedno kopanie kilofem. */
+  horn: 4200,
+  dismount: 1700,
+  bury: 2600,
+  crushed: 1900,
+  dig: 2500,
+  /** Spawanie dwóch broni, podpalenie potwora i jego płonięcie na początku tury. */
+  weld: 3000,
+  ignite: 1900,
+  burn: 1100,
   /** Cios wykończeniówki, ostatni cios i rozpad potwora na kawałki. */
   blow: 900,
   lastBlow: 1050,
-  gore: 2600,
+  gore: 3000,
   foeTorn: 900,
   crawl: 1300,
   heal: 2000,

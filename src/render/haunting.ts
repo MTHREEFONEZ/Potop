@@ -1,8 +1,9 @@
 import { cellKey, DIRS, neighbour, passageAt, sameCell, tileAt } from '../game/dungeon.ts'
 import { currentPlayer, isCombat, isFinisher } from '../game/reducer.ts'
-import type { Cell, Dir, GameState, Phase, Tile, TileKind } from '../game/types.ts'
+import type { Cell, Dir, GameState, Tile, TileKind } from '../game/types.ts'
 import { CEILING, DOOR } from './geometry.ts'
 import { smooth } from './camera.ts'
+import { DEBUT, debutRing, isBossDebut } from './entrance.ts'
 import { hash2 } from './spray.ts'
 import { visionNow } from './visions.ts'
 
@@ -81,10 +82,35 @@ export function peekNow(state: GameState, time: number): Peek | null {
 /** O tyle od osi przejścia jest schowana i wychylona głowa. */
 export const PEEK_ASIDE = [DOOR + 0.12, DOOR - 0.1] as const
 
+// ---------- Nagłe strachy ----------
+
+/**
+ * drop – łeb spada ze stropu do góry nogami, face – wyskakuje prosto w twarz,
+ * dash – Zeber pędzi po suficie na gracza i przelatuje mu nad głową, claws – łapy sięgają zza krawędzi obrazu.
+ */
+export interface Jump {
+  kind: 'drop' | 'face' | 'dash' | 'claws'
+  t: number
+  seed: number
+  side: 1 | -1
+}
+/** Zanim ktoś spotka Zebera, straszy rzadko i z daleka; potem coraz śmielej. */
+const JUMP = { lurks: { period: 41, odds: 0.45, kinds: ['drop', 'dash'] }, roams: { period: 23, odds: 0.62, kinds: ['face', 'drop', 'claws', 'dash'] } } as const
+const JUMP_LASTS = 1.5
+
+/** Zeber straszy gracza, który spokojnie chodzi po lochu. To tylko obraz i dźwięk: nic nie zabiera i niczego nie przerywa. */
+export function jumpNow(state: GameState, time: number): Jump | null {
+  const haunt = hauntOf(state)
+  if (haunt === 'none' || (state.phase.name !== 'explore' && state.phase.name !== 'walk') || currentPlayer(state).downed) return null
+  const { period, odds, kinds } = haunt === 'lurks' ? JUMP.lurks : JUMP.roams
+  const vision = visionNow(time, period, 611, odds, JUMP_LASTS)
+  return vision && { kind: kinds[Math.floor(hash2(vision.seed, 612) * kinds.length)], t: vision.t, seed: vision.seed, side: vision.seed % 2 ? 1 : -1 }
+}
+
 // ---------- Po ścianach i suficie ----------
 
 /** Co robi, gdy nikt go nie atakuje. */
-export type Mischief = 'still' | 'claw' | 'scream' | 'twitch' | 'drink'
+export type Mischief = 'still' | 'claw' | 'scream' | 'stalk' | 'slam' | 'drink'
 
 export interface Den {
   /** Miejsce na obwodzie przekroju komnaty: 0 – podłoga, π/2 – prawa ściana, π – sufit, −π/2 – lewa ściana. */
@@ -95,13 +121,14 @@ export interface Den {
 }
 
 const SPOTS = [0, Math.PI / 2, Math.PI, -Math.PI / 2] as const
-const PRANKS: readonly Mischief[] = ['claw', 'scream', 'twitch', 'claw', 'still', 'scream']
+const PRANKS: readonly Mischief[] = ['claw', 'scream', 'stalk', 'slam', 'claw', 'stalk', 'scream']
 /** Tyle sekund zostaje w jednym miejscu. */
 const RESTLESS = 5.5
 
 /** Gdzie Zeber chce teraz być i co tam robi. W walce sam wybiera, skąd skoczy. */
 export function denOf(state: GameState, active: boolean, elapsed: number, time: number): Den {
   const { phase, phaseId } = state
+  if (active && isBossDebut(phase)) return { angle: debutRing(elapsed), mischief: elapsed < DEBUT.right || elapsed > DEBUT.roof ? 'still' : 'claw', rush: elapsed > DEBUT.right }
   if (phase.name === 'turnIntro' && phase.drank) return { angle: 0, mischief: 'drink', rush: false }
   if (active && (isCombat(phase) || isFinisher(phase) || phase.name === 'foeDead')) {
     switch (phase.name) {
@@ -109,9 +136,9 @@ export function denOf(state: GameState, active: boolean, elapsed: number, time: 
         return { angle: SPOTS[phaseId % 4], mischief: PRANKS[phaseId % PRANKS.length], rush: false }
       case 'dodge':
         // Skacze dopiero w ostatniej chwili.
-        return { angle: elapsed > phase.ms * 0.8 ? 0 : SPOTS[(phase.attack + phaseId) % 4], mischief: phase.attack % 2 ? 'scream' : 'twitch', rush: elapsed > phase.ms * 0.8 }
+        return { angle: elapsed > phase.ms * 0.8 ? 0 : SPOTS[(phase.attack + phaseId) % 4], mischief: phase.attack % 2 ? 'scream' : 'stalk', rush: elapsed > phase.ms * 0.8 }
       case 'foeRolling':
-        return { angle: SPOTS[(phaseId + 2) % 4], mischief: 'twitch', rush: false }
+        return { angle: SPOTS[(phaseId + 2) % 4], mischief: 'slam', rush: false }
       default:
         return { angle: 0, mischief: 'still', rush: true }
     }
@@ -134,9 +161,12 @@ export function onRing(angle: number, kind: TileKind): { side: number; lift: num
   return { side: Math.sin(angle) * (kind === 'chamber' ? 0.41 : 0.18), lift: ((1 - Math.cos(angle)) / 2) * (CEILING[kind] - 0.015), turn: angle }
 }
 
-/** 0–1: ile krwi zalało podłogę tam, gdzie jest Zeber. */
-export function floodOf(phase: Phase, active: boolean, elapsed: number): number {
-  return active && phase.name === 'event' && phase.boss ? smooth((elapsed - 500) / 2600) : 1
+/** 0–1: ile krwi zalało cały loch i jak czarna jest mgła: odkąd Zeber się pokaże, aż do końca gry. */
+export function floodOf(state: GameState, elapsed: number): number {
+  const { phase } = state
+  // Krew tryska ze szczelin w chwili, gdy Zeber spada na posadzkę.
+  if (isBossDebut(phase)) return smooth((elapsed - DEBUT.lands + 250) / 1900)
+  return zeberTile(state) || phase.name === 'trophy' || (phase.name === 'foeDead' && phase.kind === 'zeber') ? 1 : 0
 }
 
 /** Liczba, która odróżnia od siebie płytki. */

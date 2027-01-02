@@ -1,12 +1,13 @@
-import { DURATION, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
+import { DURATION, RIDE, TURN_SPEED, WALK_SPEED } from '../game/config.ts'
 import { cellKey, sameCell, tileAt } from '../game/dungeon.ts'
 import type { Errand } from '../game/bot.ts'
-import { bodyOf, breachesOf, canCrawl, currentPlayer, damageOf, fireNearby, flightTime, glideTime, isBotTurn, isCombat, isGhost, isIntro, isScare, lenderOf, otherIndexes, walkTime } from '../game/reducer.ts'
+import { bodyOf, breachesOf, canCrawl, currentPlayer, blowOf, fireNearby, flightTime, glideTime, isBotTurn, isCombat, isGhost, isIntro, isScare, lenderOf, otherIndexes, walkTime } from '../game/reducer.ts'
 import type { BodyKind, Cell, Dir, GameState, HeroKind, Phase, PhaseName, Player, PlayerIndex, Tile } from '../game/types.ts'
 import { aimAt, bearingOf, bearingTo, DEGREE, distance, notices, QUARTER, STAND, standingPlace, thresholdOf, turnBetween, vectorOf } from './gaze.ts'
 import { clearance, geometryOf, type Torch } from './geometry.ts'
 import { dazeAt, dodgeOf, dodgeSeen, fallingLids, fallSeen, hurtSeen, riseSeen, risingLids, type Glimpse } from './poses.ts'
 import { nailMove } from './exorcism.ts'
+import { debutKind, debutLook } from './entrance.ts'
 import { FINAL_LEG, flightOf, hauntOf, postOf, routeOf, settle, steer, touchedThreshold, wallAt, type Haunt, type Route } from './walking.ts'
 
 export const EYE = 0.27
@@ -34,6 +35,22 @@ export const TURNING = {
   beast: { out: 480, swap: 2300, back: 3450, home: 4150 },
   human: { out: 380, swap: 1050, back: 1700, home: 2400 },
 } as const
+/** Róg Wernyhory: kamera wychodzi z ciała, róg idzie do ust i gra, zeberopodobny wybiega z mroku, jeździec wskakuje, a wzrok wraca już do siodła. */
+export const HORN = { out: 320, lips: 850, blows: 1000, hush: 2350, comes: 1900, stops: 2900, mounts: 3050, back: 3250, home: 4000 } as const
+/** Zsiadanie: kiedy jeździec jest już na ziemi i kiedy ptak rusza w mrok. */
+export const DISMOUNT = { lands: 620, runs: 560 } as const
+/** Zasypywanie: ptak staje dęba, kopie w strop i kamienie lecą. */
+export const BURY = { rears: 350, kicks: 900 } as const
+/** Kolejne uderzenia kilofa; po ostatnim widać, czy gruz ustąpił. */
+/** Podpalanie potwora: kiedy spawarka celuje i kiedy bucha z niej ogień. */
+export const IGNITE = { aims: 120, fires: 620, out: 1450 } as const
+/** Spawanie: iskry, błysk, w którym z dwóch broni robi się jedna, i jej uniesienie. */
+export const WELD = { sparks: 450, done: 2050 } as const
+export const PICKS = [520, 1080, 1640] as const
+/** O tyle siodło podnosi oczy. */
+export const SADDLE_EYE = 0.085
+/** Długość dwóch susów zeberopodobnego, w płytkach. */
+export const GALLOP = 0.62
 /** Rozszarpanie ofiary: kiedy spadają kolejne ciosy i kiedy ofiara pada. */
 export const MAUL = { hits: [520, 980, 1440, 1900], falls: 700 } as const
 /** Tyle trwa sięgnięcie kluczem do zamka skrzyni. */
@@ -68,7 +85,7 @@ const QUEUE_SPACE = 0.19
 /** Bliżej podejść się nie da: kto czeka, przepuszcza tego, kto gra. */
 const SQUEEZE = 0.15
 /** Skąd ruszają na początku gry następni gracze; pierwszy stoi na środku. */
-const WAITING: readonly Cell[] = [{ x: 0, y: 0.34 }, { x: -0.24, y: -0.22 }, { x: 0.24, y: -0.22 }, { x: -0.32, y: 0.32 }]
+const WAITING: readonly Cell[] = [{ x: 0, y: 0.34 }, { x: -0.24, y: -0.22 }, { x: 0.24, y: -0.22 }, { x: -0.32, y: 0.32 }, { x: 0.32, y: 0.3 }, { x: 0, y: -0.36 }, { x: -0.38, y: 0.06 }, { x: 0.38, y: 0.06 }]
 
 /** Etapy, w których gracz może się rozglądać. */
 const FREE: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'walk', 'scareWarning'])
@@ -78,7 +95,7 @@ export const BOSS = { lurks: 250, shuts: 900, leaps: 2150, lands: 2290, lets: 30
 /** Po tylu ms od śmierci bossa wynurza się z niego skarb. */
 export const HOARD_RISES = 950
 
-const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'handover', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'glide', 'perch', 'roost', 'drop', 'morph', 'loot'])
+const STILL: ReadonlySet<PhaseName> = new Set<PhaseName>(['explore', 'scareWarning', 'scareHit', 'scareGone', 'turnIntro', 'handover', 'title', 'plunge', 'sack', 'possess', 'world', 'rouse', 'parade', 'wake', 'fall', 'downed', 'rest', 'rise', 'prowl', 'heroes', 'glow', 'gust', 'swap', 'ritual', 'ritualCast', 'curseStrike', 'curseBite', 'batFlight', 'glide', 'perch', 'roost', 'drop', 'morph', 'loot', 'horn', 'dismount', 'crushed', 'weld', 'grimoire', 'incant', 'hex', 'hexCast', 'hexStrike'])
 /** Etapy, w których gracz sam podchodzi do tego, co jest na środku płytki. */
 const BUSY: ReadonlySet<PhaseName> = new Set<PhaseName>(['pickup', 'unlock', 'chestOpen', 'heal', 'foeDead', 'trophy', 'finale', 'finish', 'blow', 'gore'])
 
@@ -141,6 +158,7 @@ export function ridden(phase: Air, elapsed: number): number {
 export function insight(phase: Phase, elapsed: number): number {
   if (isAir(phase)) return ridden(phase, elapsed)
   if (phase.name === 'perch') return smooth((elapsed - PERCH.back) / (PERCH.home - PERCH.back))
+  if (phase.name === 'horn') return elapsed < HORN.out ? 1 : smooth((elapsed - HORN.back) / (HORN.home - HORN.back))
   if (phase.name !== 'morph') return 1
   const { out, back, home } = TURNING[phase.into]
   return elapsed < out ? 1 : smooth((elapsed - back) / (home - back))
@@ -207,6 +225,8 @@ export class Camera {
   roll = 0
   /** Chwilowy skręt głowy poza `yaw`: przy uniku i po ciosie. */
   twist = 0
+  /** Zbliżenie obiektywu: 1 – zwykłe. Rośnie, gdy potwór ryczy graczowi w twarz. */
+  zoom = 1
   /** Rozmyty wzrok (0–1) i powieki: 1 – otwarte, poniżej 0 – zamknięte. */
   blur = 0
   lids = 1
@@ -226,6 +246,8 @@ export class Camera {
   glance = 0
   /** Faza kroków – kołysze dłonią ze świecą. */
   stride = 0
+  /** 0–1: na ile gracz siedzi już w siodle. */
+  saddle = 0
   /** Od −1 do 1: jak mocno i w którą stronę kac zatacza graczem. */
   tipsy = 0
   /** Przejście albo ściana, na którą gracz patrzy. */
@@ -473,7 +495,9 @@ export class Camera {
     let sway = 0
     let roll = 0
     // Na czterech łapach patrzy się niżej.
-    let eye = bodyAt(state, elapsed) === 'bestia' ? EYE - 0.03 : EYE
+    const mounted = player.riding || (phase.name === 'horn' && elapsed > HORN.mounts)
+    this.saddle = cut ? Number(mounted) : this.saddle + (Number(mounted) - this.saddle) * (1 - Math.exp(-dt * 7))
+    let eye = (bodyAt(state, elapsed) === 'bestia' ? EYE - 0.03 : EYE) + this.saddle * SADDLE_EYE
     /** Wychylenie do przodu i nagłe ugięcie kolan w walce. */
     let lunge = 0
     let drop = 0
@@ -481,6 +505,8 @@ export class Camera {
     let lids = 1
     this.stride = 0
     this.tipsy = 0
+    let turned = 0
+    let zoom = 1
 
     const stepping = (t: number, stagger: number) => {
       this.stride = Math.sin(t * Math.PI * 2) * Math.min(1, stagger)
@@ -505,6 +531,16 @@ export class Camera {
           bob = 0.012 + Math.sin(time * 1.7) * 0.007
           roll = Math.sin(time * 1.1) * 0.006
           this.tilt += this.duck * DUCK.look
+          break
+        }
+        if (player.riding) {
+          // Ptak niesie długimi susami: całe siodło idzie w górę i w dół.
+          const going = Math.min(1, Math.abs(this.pace) / WALK_SPEED.ahead)
+          this.stride = Math.sin((this.steps / GALLOP) * Math.PI * 2) * going
+          bob = -Math.abs(this.stride) * 0.022
+          roll = this.stride * 0.016
+          this.tilt += this.duck * DUCK.look
+          drop = this.duck * DUCK.eye * 0.6
           break
         }
         stepping(this.steps / STRIDE, Math.min(1, Math.abs(this.pace) / (WALK_SPEED.ahead * 0.6)))
@@ -532,6 +568,31 @@ export class Camera {
         bob = -0.055 + Math.sin(t * Math.PI) * 0.045
         roll = this.stride * 0.035 * (phase.step % 2 ? 1 : -1)
         this.tilt += 0.05 - Math.sin(t * Math.PI) * 0.05
+        break
+      }
+      case 'bury': {
+        // Ptak staje dęba, a potem cały loch dudni od spadających kamieni.
+        const rear = smooth((elapsed - BURY.rears) / 350) * (1 - smooth((elapsed - BURY.kicks) / 260))
+        const quake = elapsed < BURY.kicks ? 0 : Math.exp(-(elapsed - BURY.kicks) / 520) * (this.calm ? 0.15 : 1)
+        bob = rear * 0.05
+        this.tilt -= rear * 0.06
+        roll = Math.sin(elapsed * 0.06) * 0.04 * quake
+        sway = Math.sin(elapsed * 0.071) * 0.014 * quake
+        break
+      }
+      case 'dig': {
+        // Przy każdym uderzeniu ciało idzie za kilofem.
+        const last = PICKS.findLast((at) => elapsed >= at)
+        const jolt = last === undefined ? 0 : Math.exp(-(elapsed - last) / 120) * (this.calm ? 0.2 : 1)
+        this.tilt += 0.07
+        lunge = 0.025 * jolt
+        roll = 0.045 * jolt
+        drop = 0.012 * jolt
+        break
+      }
+      case 'crushed': {
+        const quake = Math.exp(-elapsed / 400) * (this.calm ? 0.15 : 1)
+        roll = Math.sin(elapsed * 0.06) * 0.025 * quake
         break
       }
       case 'nail': {
@@ -563,6 +624,21 @@ export class Camera {
         eye -= 0.05
         break
       case 'event': {
+        const debut = debutKind(phase, tileAt(tiles, player.cell)?.monster?.kind)
+        if (debut) {
+          // Pierwsze spotkanie: głowa idzie za potworem, a jego ryk i upadek nią trzęsą.
+          const view = debutLook(debut, elapsed)
+          const shake = view.shake * (this.calm ? 0.12 : 1)
+          turned = view.yaw
+          zoom = this.calm ? 1 + (view.zoom - 1) * 0.3 : view.zoom
+          this.tilt += view.tilt
+          lunge = -0.05 * view.back
+          sway = Math.sin(elapsed * 0.061) * 0.014 * shake
+          roll = view.roll + Math.sin(elapsed * 0.047) * 0.05 * shake
+          this.tilt += Math.sin(elapsed * 0.083) * 0.02 * shake
+          drop = 0.02 * shake
+          break
+        }
         if (!phase.boss) break
         // Boss skacze prosto w twarz: gracz odskakuje, a głowa trzęsie mu się, dopóki potwór przy niej skrzeczy.
         const since = elapsed - BOSS.leaps
@@ -571,6 +647,17 @@ export class Camera {
         sway = Math.sin(elapsed * 0.061) * 0.014 * shock
         roll = Math.sin(elapsed * 0.047) * 0.05 * shock
         drop = 0.02 * shock
+        break
+      }
+      case 'trip': {
+        // Broda pod butem: głowa leci w dół, ziemia podjeżdża do oczu, a potem wszystko się chwieje.
+        const falls = smooth(elapsed / 380)
+        const rises = smooth((elapsed - 820) / 600)
+        const low = falls * (1 - rises)
+        drop = 0.14 * low
+        lunge = 0.05 * low
+        this.tilt += (this.calm ? 0.12 : 0.42) * low
+        roll = (this.calm ? 0.3 : 1) * (Math.sin(elapsed * 0.011) * 0.16 * low + Math.sin(elapsed * 0.06) * 0.05 * Math.exp(-Math.max(0, elapsed - 380) / 180) * falls)
         break
       }
       case 'dodgeResult':
@@ -587,7 +674,7 @@ export class Camera {
         break
       }
       case 'playerHit': {
-        const force = 0.5 + Math.min(9, damageOf(player, phase)) / 6
+        const force = 0.5 + Math.min(9, blowOf(state, phase)) / 6
         lunge = 0.03 * (1 - smooth(elapsed / 420))
         roll = -0.035 * (1 - smooth(elapsed / 380)) + Math.sin(elapsed * 0.08) * 0.012 * force * Math.max(0, 1 - elapsed / 260)
         break
@@ -730,7 +817,8 @@ export class Camera {
       blur = seen.blur
     }
     this.seen = seen
-    this.twist = seen?.twist ?? 0
+    this.twist = (seen?.twist ?? 0) + turned
+    this.zoom = zoom
     this.blur += (blur - this.blur) * (cut ? 1 : 1 - Math.exp(-dt * 14))
     this.lids += (lids - this.lids) * (cut ? 1 : 1 - Math.exp(-dt * 18))
 
@@ -862,7 +950,7 @@ export class Camera {
   /** Swobodny marsz: mury zatrzymują, a przekroczenie progu to już ruch na sąsiednią płytkę. */
   private stroll(state: GameState, tile: Tile, pose: Pose, dt: number): void {
     const { tiles } = state
-    const wish = this.walking > 0 ? WALK_SPEED.ahead : this.walking < 0 ? -WALK_SPEED.back : 0
+    const wish = (this.walking > 0 ? WALK_SPEED.ahead : this.walking < 0 ? -WALK_SPEED.back : 0) * (currentPlayer(state).riding ? RIDE.speed : 1)
     this.pace += (wish - this.pace) * (1 - Math.exp(-dt * 11))
     if (wish === 0 && Math.abs(this.pace) < 0.02) this.pace = 0
     if (this.pace !== 0) {
@@ -892,7 +980,7 @@ export class Camera {
       const near = isBotTurn(state) ? 0.36 : 0.23
       return away < near + 0.01 ? null : { x: x + ((pose.x - x) / away) * near, y: y + ((pose.y - y) / away) * near }
     }
-    if (phase.name === 'scout') {
+    if (phase.name === 'scout' || phase.name === 'dig') {
       const { x, y } = vectorOf(phase.dir)
       return { x: tile.x + x * 0.3, y: tile.y + y * 0.3 }
     }
@@ -965,6 +1053,8 @@ export class Camera {
         return beyond(phase.dir, 0.3 + 0.8 * clamp01(crawlProgress(elapsed) * 1.3))
       case 'scout':
       case 'lure':
+      case 'dig':
+      case 'bury':
         return beyond(phase.dir, 0.4)
       case 'choose':
       case 'portal':
@@ -995,7 +1085,7 @@ const NOBODY: Pose = { cell: '', x: 0, y: 0, yaw: 0, nod: 0 }
 function partnerOf(state: GameState): PlayerIndex | null {
   const { phase } = state
   if (phase.name === 'hunt') return phase.options[phase.choice].victim
-  if (phase.name === 'maul' || phase.name === 'loot' || phase.name === 'pounce' || phase.name === 'curseStrike') return phase.victim
+  if (phase.name === 'maul' || phase.name === 'loot' || phase.name === 'pounce' || phase.name === 'curseStrike' || phase.name === 'hexCast' || phase.name === 'hexStrike') return phase.victim
   if (phase.name === 'glide' || phase.name === 'perch') return phase.host
   return phase.name === 'relight' ? lenderOf(state) : null
 }
@@ -1016,4 +1106,7 @@ const LYING: Record<HeroKind, { eye: number; roll: number }> = {
   dama: { eye: 0.13, roll: -0.8 },
   lowca: { eye: 0.09, roll: -0.35 },
   papug: { eye: 0.085, roll: 0.5 },
+  wernyhora: { eye: 0.095, roll: 0.22 },
+  spawacz: { eye: 0.09, roll: -0.5 },
+  krasnal: { eye: 0.11, roll: 0.9 },
 }

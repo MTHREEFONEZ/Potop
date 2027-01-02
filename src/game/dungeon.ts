@@ -40,15 +40,18 @@ const FORMS: Record<TileForm, FormRules> = {
   cross: { exits: [true, true, true, true], blind: null, weight: 2 },
 }
 
+/** Ile razy większy od zwykłego jest loch; pamięta to płytka startowa. */
+const scaleOf = (tiles: Tiles): number => tiles['0,0']?.scale ?? 1
 /** Tyle płytek gracze mogą odkryć; startowa leży od początku i się nie liczy. */
-export const MAP_SIZE = TILE_LIMITS.corridor + TILE_LIMITS.chamber
+export const mapSize = (scale: number): number => (TILE_LIMITS.corridor + TILE_LIMITS.chamber) * scale
+export const mapSizeOf = (tiles: Tiles): number => mapSize(scaleOf(tiles))
 export const discovered = (tiles: Tiles): number => Object.keys(tiles).length - 1
 
 /** Czy cały loch jest już odkryty. Widok pyta o to w każdej klatce, więc wynik się pamięta. */
 const complete = new WeakMap<Tiles, boolean>()
 function isComplete(tiles: Tiles): boolean {
   let known = complete.get(tiles)
-  if (known === undefined) complete.set(tiles, (known = discovered(tiles) >= MAP_SIZE))
+  if (known === undefined) complete.set(tiles, (known = discovered(tiles) >= mapSizeOf(tiles)))
   return known
 }
 
@@ -57,7 +60,8 @@ type Pile = 'corridor' | 'spring' | 'portal' | 'chamber'
 
 /** Ile płytek zostało na każdym stosie. */
 function pilesOf(tiles: Tiles): Record<Pile, number> {
-  const left = { corridor: TILE_LIMITS.corridor - SPRINGS - PORTALS, spring: SPRINGS, portal: PORTALS, chamber: TILE_LIMITS.chamber }
+  const scale = scaleOf(tiles)
+  const left = { corridor: (TILE_LIMITS.corridor - SPRINGS - PORTALS) * scale, spring: SPRINGS * scale, portal: PORTALS * scale, chamber: TILE_LIMITS.chamber * scale }
   for (const tile of Object.values(tiles)) if (tile.x !== 0 || tile.y !== 0) left[tile.healing ? 'spring' : tile.portal !== null ? 'portal' : tile.kind]--
   return left
 }
@@ -76,7 +80,7 @@ const DECK: readonly { spec: TileSpec; pile: Pile; weight: number }[] = (Object.
 /**
  * Co widać w danym kierunku:
  * wall – ściana, dark – nieodkryta ciemność, open – przejście, rubble – wyjście
- * zawalone, bo sąsiednia płytka nie ma z tej strony otworu albo cały loch jest już odkryty.
+ * zawalone, bo sąsiednia płytka nie ma z tej strony otworu, zasypał ją Wernyhora albo cały loch jest już odkryty.
  */
 export type Passage = 'wall' | 'dark' | 'open' | 'rubble'
 
@@ -85,7 +89,13 @@ export function passageAt(tiles: Tiles, cell: Cell, dir: Dir): Passage {
   if (!tile?.exits[dir]) return 'wall'
   const next = tileAt(tiles, neighbour(cell, dir))
   if (!next) return isComplete(tiles) ? 'rubble' : 'dark'
-  return next.exits[turnDir(dir, 2)] ? 'open' : 'rubble'
+  return next.exits[turnDir(dir, 2)] && !next.rubble && !tile.rubble ? 'open' : 'rubble'
+}
+
+/** Czy za tym wyjściem leży zasypane pole, które da się odkopać. */
+export const canDig = (tiles: Tiles, cell: Cell, dir: Dir): boolean => {
+  const next = tileAt(tiles, neighbour(cell, dir))
+  return tileAt(tiles, cell)?.exits[dir] === true && next !== undefined && next.exits[turnDir(dir, 2)] && !!next.rubble
 }
 
 /** Czy przez tę ścianę albo zawał przejdzie duch: po drugiej stronie musi leżeć odkryta płytka. */
@@ -266,8 +276,9 @@ export const canCrawlOut = (tiles: Tiles, cell: Cell, steps: number): boolean =>
 /**
  * Najkrótsza droga po otwartych przejściach z pola `from` na najbliższe pole, które spełnia warunek.
  * Z równie krótkich wygrywa ta, która zaczyna się w kierunku `preferred`. Gdy takiego pola nie ma – samo `from`.
+ * `squeezes` – droga może też prowadzić szczelinami przez zasypane pola.
  */
-function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile) => boolean, enters: (tile: Tile) => boolean = () => true): Cell[] {
+function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile) => boolean, enters: (tile: Tile) => boolean = () => true, squeezes = false): Cell[] {
   const order = [preferred, ...DIRS.filter((dir) => dir !== preferred)]
   const cameFrom = new Map<string, Cell | null>([[cellKey(from), null]])
   const queue: Cell[] = [from]
@@ -279,7 +290,7 @@ function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile
     }
     for (const dir of order) {
       const next = neighbour(cell, dir)
-      if (passageAt(tiles, cell, dir) !== 'open' || cameFrom.has(cellKey(next)) || !enters(tileAt(tiles, next)!)) continue
+      if (!(passageAt(tiles, cell, dir) === 'open' || (squeezes && isCrack(tiles, cell, dir))) || cameFrom.has(cellKey(next)) || !enters(tileAt(tiles, next)!)) continue
       cameFrom.set(cellKey(next), cell)
       queue.push(next)
     }
@@ -287,12 +298,36 @@ function pathWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile
   return [from]
 }
 
+/** Przejście zawalone tylko dlatego, że któreś z dwóch pól zasypał Wernyhora: coś małego albo ktoś zrozpaczony się przeciśnie. */
+const isCrack = (tiles: Tiles, cell: Cell, dir: Dir): boolean => {
+  const [tile, next] = [tileAt(tiles, cell), tileAt(tiles, neighbour(cell, dir))]
+  return !!tile?.exits[dir] && !!next?.exits[turnDir(dir, 2)] && !!(tile.rubble || next.rubble)
+}
+
+/** Droga wolnymi przejściami, a gdy wszystkie są zasypane – szczelinami w gruzie. */
+function wayWhere(tiles: Tiles, from: Cell, preferred: Dir, wanted: (tile: Tile) => boolean): Cell[] {
+  const clear = pathWhere(tiles, from, preferred, wanted)
+  return clear.length > 1 || wanted(tileAt(tiles, from)!) ? clear : pathWhere(tiles, from, preferred, wanted, undefined, true)
+}
+
 /** Droga ucieczki: na najbliższe inne pole bez potwora. */
 export const pathToSafety = (tiles: Tiles, from: Cell, preferred: Dir): Cell[] =>
-  pathWhere(tiles, from, preferred, (tile) => !tile.monster && !sameCell(tile, from))
+  wayWhere(tiles, from, preferred, (tile) => !tile.monster && !tile.rubble && !sameCell(tile, from))
+
+/**
+ * Dokąd ucieka ktoś spod walącego się stropu na polu `from`: na najbliższe puste pole, najlepiej z dala od tego,
+ * kto je zasypuje (`rider`). Na jego pole trafia tylko wtedy, gdy nie ma żadnego innego.
+ */
+export function escapePath(tiles: Tiles, from: Cell, rider: Cell, taken: ReadonlySet<string>): Cell[] {
+  const free = (tile: Tile) => !tile.monster && !tile.rubble && tile.visited && !taken.has(cellKey(tile)) && !sameCell(tile, from) && !sameCell(tile, rider)
+  const aside = pathWhere(tiles, from, 0, free, (tile) => !sameCell(tile, rider))
+  if (aside.length > 1) return aside
+  const past = pathWhere(tiles, from, 0, free)
+  return past.length > 1 ? past : pathBetween(tiles, from, rider)
+}
 
 /** Droga do najbliższego źródła uzdrowienia albo do kręgu na starcie. */
-export const pathToHealing = (tiles: Tiles, from: Cell, preferred: Dir): Cell[] => pathWhere(tiles, from, preferred, (tile) => tile.healing)
+export const pathToHealing = (tiles: Tiles, from: Cell, preferred: Dir): Cell[] => wayWhere(tiles, from, preferred, (tile) => tile.healing)
 
 /** Bieg bestii do ofiary na polu `to`: potwory po drodze omija, a przeskakuje nad nimi tylko wtedy, gdy inaczej się nie da. */
 export function pouncePath(tiles: Tiles, from: Cell, to: Cell, preferred: Dir): Cell[] {
@@ -302,7 +337,7 @@ export function pouncePath(tiles: Tiles, from: Cell, to: Cell, preferred: Dir): 
 }
 
 /** Najkrótsza droga między polami; skrzydłom potwory nie przeszkadzają. */
-export const pathBetween = (tiles: Tiles, from: Cell, to: Cell): Cell[] => pathWhere(tiles, from, 0, (tile) => sameCell(tile, to))
+export const pathBetween = (tiles: Tiles, from: Cell, to: Cell): Cell[] => wayWhere(tiles, from, 0, (tile) => sameCell(tile, to))
 
 /** Ile płytek, idąc przejściami, dzieli dwa pola. */
 export const stepsBetween = (tiles: Tiles, from: Cell, to: Cell): number => pathBetween(tiles, from, to).length - 1

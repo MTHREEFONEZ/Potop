@@ -3,9 +3,10 @@ import { phaseDuration } from '../game/reducer.ts'
 import type { MonsterKind, Phase } from '../game/types.ts'
 import { BOSS, CAST, smooth } from './camera.ts'
 import { battered, finaleOf } from './finisher.ts'
+import { DEBUT, debutKind, debutOf, isBossDebut } from './entrance.ts'
 import { seenAt } from './closeup.ts'
 import { drawBurst, drawSparkle } from './effects.ts'
-import { bladePoint, drawWeaponHand, type Outfit } from './hands.ts'
+import { LEAN, bladePoint, drawWeaponHand, type Outfit } from './hands.ts'
 import { C, tones } from './palette.ts'
 import { Brush, hash2, type Ink, type PixelBuffer, type Surface } from './spray.ts'
 import { hopAt } from './anatomy.ts'
@@ -20,7 +21,7 @@ const arc = (t: number): number => Math.sin(clamp01(t) * Math.PI)
 
 /** Skok w twarz: jak blisko jest łeb (0–1) i jak rozwarty dziób; null, gdy boss stoi u siebie. */
 export function lungeOf(phase: Phase, elapsed: number): { near: number; jaw: number } | null {
-  if (phase.name !== 'event' || !phase.boss || elapsed < BOSS.leaps || elapsed > BOSS.back) return null
+  if (phase.name !== 'event' || !phase.boss || isBossDebut(phase) || elapsed < BOSS.leaps || elapsed > BOSS.back) return null
   const leap = clamp01((elapsed - BOSS.leaps) / (BOSS.lands - BOSS.leaps))
   const off = smooth((elapsed - BOSS.lets) / (BOSS.back - BOSS.lets))
   // Gdy już jest przy twarzy, skrzeczy i kłapie dziobem.
@@ -30,7 +31,7 @@ export function lungeOf(phase: Phase, elapsed: number): { near: number; jaw: num
 
 /** Jak szczelnie skrzydła zamykają wyjścia: 0 – wcale, 1 – całkiem. */
 export function gateOf(phase: Phase, elapsed: number): number {
-  if (phase.name === 'event') return smooth((elapsed - BOSS.shuts) / 750)
+  if (phase.name === 'event') return smooth((elapsed - (isBossDebut(phase) ? DEBUT.lands + 150 : BOSS.shuts)) / 750)
   return phase.name === 'foeDead' ? 1 - smooth((elapsed - 350) / 900) : 1
 }
 
@@ -54,6 +55,10 @@ export interface FoeStance {
   dizzy: number
   /** 0–1: jak szeroko boss rozkłada skrzydła. */
   flare: number
+  /** 0–1: boss przypada do ziemi i z łbem wysuniętym do przodu wpatruje się w ofiarę. */
+  rage: number
+  /** O ile potwór jest odwrócony od gracza, w radianach. */
+  spin: number
 }
 
 /** Jak martwy potwór leży na podłodze: szczur rozpłaszczony na boku, a szkielety padają jak długie. Bies wali się na bok. */
@@ -69,6 +74,8 @@ const lyingOf = (kind: MonsterKind): Lying => (kind === 'rat' ? LYING_RAT : kind
 /** Poza potwora w każdej chwili walki. Szczur skacze, a szkielety twardo stąpają. */
 export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time: number, damage: number, tall: number): FoeStance {
   const pose = poseIn(phase, elapsed, time, damage, lyingOf(kind))
+  const debut = debutKind(phase, kind)
+  if (debut) return Object.assign(pose, { ahead: 0.17, eyesOnly: false, lift: 0 }, debutOf(debut, elapsed).stance)
   const finale = finaleOf(phase, elapsed)
   if (finale) {
     battered(pose, finale, time, tall)
@@ -86,6 +93,7 @@ export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time
     }
   }
   pose.lift += hover
+  if (kind === 'utopiec') pose.lift -= wadeOf(phase, elapsed, time) * tall
   if (kind === 'zeber') zeberStance(pose, phase, elapsed, time)
   if (pose.dizzy > 0 && !pose.dead) {
     // Przeskakuje z nogi na nogę i chwieje się w stronę tej, na której stoi.
@@ -98,6 +106,27 @@ export function foeStance(kind: MonsterKind, phase: Phase, elapsed: number, time
   return pose
 }
 
+/** Jak głęboko w kałuży stoi utopiec (część jego wzrostu): w walce po uda, przy ciosie wyskakuje, a poza walką wystaje mu tylko głowa. */
+function wadeOf(phase: Phase, elapsed: number, time: number): number {
+  const t = clamp01(elapsed / (phaseDuration(phase) ?? 1))
+  switch (phase.name) {
+    case 'explore':
+      return 0.74 + Math.sin(time * 0.9) * 0.05
+    case 'foeDead':
+      return 0.3 * (1 - smooth(t * 2.5))
+    case 'event':
+      return mix(0.8, 0.3, smooth((elapsed - 480) / 380))
+    case 'foeStrike':
+      return 0.3 - arc(t) * 0.26
+    case 'dodge':
+      return 0.3 + smooth(t * 1.4) * 0.12
+    case 'dodgeResult':
+      return 0.42 * (1 - arc(t))
+    default:
+      return 0.3 + Math.sin(time * 1.7) * 0.015
+  }
+}
+
 /** Zeber nie skacze: pilnuje wyjść z rozłożonymi skrzydłami, a wejście ma własne. */
 function zeberStance(pose: FoeStance, phase: Phase, elapsed: number, time: number): void {
   if (phase.name === 'explore') return
@@ -108,6 +137,8 @@ function zeberStance(pose: FoeStance, phase: Phase, elapsed: number, time: numbe
   // Jest długi, więc staje głębiej od innych.
   pose.ahead += 0.05
   pose.flare = 0.5 + Math.sin(time * 1.3) * 0.12
+  // Nie spuszcza z ofiary oczu, tylko przy ciosach i w bólu się prostuje.
+  pose.rage = phase.name === 'playerHit' || phase.name === 'spellHit' || phase.name === 'shot' ? 0.2 : phase.name === 'foeStrike' ? 1 - pose.swipe * 0.5 : 0.8
   if (phase.name === 'event') {
     const lunge = lungeOf(phase, elapsed)
     pose.eyesOnly = elapsed < BOSS.shuts
@@ -139,6 +170,8 @@ function poseIn(phase: Phase, elapsed: number, time: number, damage: number, LYI
     dead: false,
     dizzy: 0,
     flare: 0,
+    rage: 0,
+    spin: 0,
   }
   const t = clamp01(elapsed / (phaseDuration(phase) ?? 1))
   switch (phase.name) {
@@ -273,6 +306,19 @@ function poseIn(phase: Phase, elapsed: number, time: number, damage: number, LYI
       pose.dizzy = smooth((elapsed - 700) / 400)
       break
     }
+    case 'ignite':
+    case 'burn': {
+      // Ogień rzuca nim na boki.
+      const since = phase.name === 'ignite' ? elapsed - 620 : elapsed
+      if (since < 0) break
+      const pain = 1 - smooth((since - 600) / 500)
+      pose.hurt = since < 120 || (since > 240 && since < 310)
+      pose.side = Math.sin(since * 0.047) * 0.03 * pain
+      pose.turn = Math.sin(since * 0.033) * 0.22 * pain
+      pose.ahead = 0.1 + 0.05 * pain
+      pose.jaw = 0.3 + 0.7 * pain
+      break
+    }
     case 'foeDead':
       pose.hurt = elapsed < 70
       pose.turn = LYING.turn
@@ -349,6 +395,10 @@ export function bladeTarget(phase: Phase, elapsed: number, time: number, reach: 
       const kick = since < 0 ? 0 : Math.exp(-since / 130)
       if (since > 620) return calm()
       return { x: -reach * 0.42 - kick * 9, y: 38 + kick * 16, turn: -0.2 + kick * 0.3, lean: -1.12 + kick * 0.5, quick: since >= 0 && since < 160 }
+    }
+    case 'ignite': {
+      const aims = smooth((elapsed - 120) / 380) * (1 - smooth((elapsed - 1450) / 350))
+      return calm({ x: -reach + 7 + aims * (reach * 0.55), y: REST_Y + aims * 8, turn: -0.3 - aims * 0.25, lean: LEAN - aims * 0.5 })
     }
     case 'glow':
       // Broń opada, żeby zrobić miejsce dłoni z blaskiem.

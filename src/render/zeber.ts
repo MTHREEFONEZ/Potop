@@ -163,10 +163,10 @@ function wing(m: Model, side: 1 | -1, flare: number, droop: number, time: number
   layer(8, 83, 22, 2.6, 3.6, [QUILL, PLUME])
 }
 
-export function buildZeber(m: Model, { jaw, swipe, flare, dead, dizzy, run, fit, drink, time }: Sculpted): void {
-  // Drgawki: co klatkę inne szarpnięcie, a co kilka klatek ciało na moment zastyga.
-  const beat = Math.round(time * SKETCH_FPS)
-  const jolt = (salt: number) => (hash2(beat >> 1, 160) < 0.25 ? 0 : (hash2(beat, salt) * 2 - 1) * fit)
+export function buildZeber(m: Model, { jaw, swipe, flare, dead, dizzy, run, fit, drink, rage, time }: Sculpted): void {
+  // Ptasie ruchy drapieżnika: zastyga bez drgnienia, a potem jednym szarpnięciem zmienia pozycję.
+  const beat = Math.floor((time * SKETCH_FPS) / 5)
+  const jolt = (salt: number) => (hash2(beat, salt) * 2 - 1) * fit * 0.5
   /** Bieg: łapy idą na przemian, każda w swoim rytmie. */
   const pace = (late: number) => Math.max(0, Math.sin(time * 19 + late)) * 9 * run
   const breath = dead ? 0 : Math.sin(time * 2.4)
@@ -178,7 +178,7 @@ export function buildZeber(m: Model, { jaw, swipe, flare, dead, dizzy, run, fit,
     paw(m, [side * 11.6, lift, -28], side)
   }
   const sink = footLift(-1, dizzy, time) + pace(3.1)
-  m.bent([0, 42, -28], [leanOf(swipe) * 0.34 - breath * 0.008 + drink * 0.34 + jolt(161) * 0.07, jolt(162) * 0.08, jolt(163) * 0.1], () => {
+  m.bent([0, 42, -28], [leanOf(swipe) * 0.34 - breath * 0.008 + drink * 0.34 + rage * 0.2 + jolt(161) * 0.07, jolt(162) * 0.08, jolt(163) * 0.1], () => {
     // Długi, blady ogon podwija się pod skrzydło.
     m.tube([[0, 45, -32], [-5, 35, -42], [-15, 21, -48], [-27, 12, -46], [-35, 9, -38]], [5, 3.8, 2.8, 1.8, 0.3], HIDE, { sides: 6 })
     wing(m, -1, flare, droop, time)
@@ -222,12 +222,12 @@ export function buildZeber(m: Model, { jaw, swipe, flare, dead, dizzy, run, fit,
       }
     }
 
-    const at = add(between(HEAD, [0, 33, 33], drink), [jolt(168) * 2.4, jolt(169) * 1.6, 0])
+    const at = add(between(between(HEAD, [0, 66, 31], rage), [0, 33, 33], drink), [jolt(168) * 2.4, jolt(169) * 1.6, 0])
     neck(m, add(at, [0, -3, -1]), [0, 61, 4.6], time)
-    const glance = dead ? 0.2 : mix(ASKANCE + Math.sin(time * 0.9) * 0.12, 0.06, Math.min(1, swipe * 2 + flare * 0.4))
+    const glance = dead ? 0.2 : mix(ASKANCE, 0.03, Math.min(1, swipe * 2 + flare * 0.4 + rage * 1.4))
     const nods = drink * (0.95 + Math.sin(time * 7) * 0.16)
     m.within(at, reeling([dead ? 0.5 : mix(-0.06, 0.16, Math.min(1, swipe * 2)) + nods + jolt(170) * 0.3, glance * (1 - drink) + jolt(171) * 0.6, (dead ? 0.5 : 0) + jolt(172) * 0.8], dizzy, time), () => {
-      head(m, jaw, dead)
+      head(m, jaw, dead, rage)
       // Dziób ocieka krwią, którą pił z podłogi.
       if (!dead && drink > 0.3) m.tube([[0, -2, 18], [0, -3.6, 21], [0, -7, 22]], [[1.2, 0.7], [0.9, 0.7], 0.2], GORE, { sides: 5 })
     })
@@ -246,14 +246,15 @@ const BUST_UNIT = 0.0062
  * Łeb i szpony tuż przed oczami gracza. `near` mówi, jak daleko doskoczył (0 – majaczy w mroku, 1 – dziobem w twarz),
  * a `jaw` – jak szeroko rozwarł dziób. Obraz jest przypięty do środka ekranu, więc straszy tak samo w każdym pokoju.
  */
-export function drawLunge(target: Surface, lens: Lens, height: number, near: number, jaw: number, time: number, options: RenderOptions): void {
+export function drawLunge(target: Surface, lens: Lens, height: number, near: number, jaw: number, time: number, options: RenderOptions, over = false): void {
   const away = mix(0.62, 0.2, near)
-  const fall = (height * 0.43 - lens.horizon) / lens.focal
+  // Zwieszony ze stropu wsuwa się w kadr od góry, do góry nogami.
+  const fall = (height * (over ? mix(-0.55, 0.4, Math.min(1, near * 1.25)) : 0.43) - lens.horizon) / lens.focal
   const up = lens.h - fall * away
   bust.begin(time, (lens.focal / away) * BUST_UNIT)
-  const beat = Math.floor(time * SKETCH_FPS)
-  const shiver = (hash2(beat, 17) - 0.5) * 0.14 * near
-  bust.within([0, 0, 0], [mix(0.1, -0.02, near) - Math.atan(fall), mix(0.5, 0.05, near) + shiver, mix(0.3, -0.12, near) + shiver], () => {
+  const shiver = Math.sin(time * 41) * 0.035 * near * jaw
+  bust.enter([0, 0, 0], [0, 0, over ? Math.PI : 0])
+  bust.within([0, 0, 0], [(over ? -1 : 1) * (mix(0.1, -0.02, near) - Math.atan(fall)), mix(0.5, 0.05, near) * (over ? 0.3 : 1) + shiver, mix(0.3, -0.12, near) + shiver], () => {
     neck(bust, [0, -4, -2], [0, -26, -14], time)
     head(bust, jaw, false, near)
   })
@@ -264,6 +265,7 @@ export function drawLunge(target: Surface, lens: Lens, height: number, near: num
     // Za łbem otwierają się skrzydła.
     for (let i = 0; i < 14; i++) feather(bust, [side * (i * 1.6), -6 + (i % 3) * 2, -24 - (i % 2) * 3], [side * (4 + i * 5.4), 52 - i * 7.4 - (i % 2) * 9, -30 - (i % 2) * 4], 6.4, [0, 3, 0], i % 3 ? QUILL : PLUME, [0.5, side * 0.5, 0])
   }
+  bust.leave()
   bust.paint(target, lens, { x: lens.x + lens.fx * away, y: lens.y + lens.fy * away, h: up, facing: Math.atan2(lens.fx, -lens.fy) + Math.PI, unit: BUST_UNIT }, options)
 }
 

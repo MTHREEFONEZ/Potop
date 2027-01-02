@@ -1,5 +1,5 @@
 import { SIGIL_LINES, type Point } from '../game/spells.ts'
-import type { SpellKind } from '../game/types.ts'
+import type { SigilKind } from '../game/types.ts'
 import { smooth } from './camera.ts'
 import { drawBurst, drawEmber } from './effects.ts'
 import { C, dim, pack, tones, type Color } from './palette.ts'
@@ -34,11 +34,17 @@ interface Look {
 
 const lookOf = (glow: readonly Color[], ink: string, extra: readonly Color[], letters: Look['letters']): Look => ({ glow, motes: [glow[2], glow[1], ...extra, glow[3]], ink: pack(ink), letters })
 
-/** Ból jest czerwony, śmierć fioletowa, a ozdrowienie zielone. */
-const LOOKS: Record<SpellKind, Look> = {
+const DISARMED: Look['letters'] = [[-11, -2], [5, 1]]
+/** Ból jest czerwony, śmierć fioletowa, a ozdrowienie zielone. Kłódka utopca świeci jak muł, a klątwy krasnala każda po swojemu. */
+const LOOKS: Record<SigilKind, Look> = {
   pain: lookOf(tones(4, '#7c1620', '#d9434d', '#ff6a55', '#ffd0a8'), '#4f101f', [C.red, C.purple], [[-10, -3], [5, -1]]),
   death: lookOf(tones(4, '#3d1a6e', '#8f4fd6', '#c48bff', '#f3e4ff'), '#2c1150', [C.purple, pack('#231038')], [[6, -3], [-11, -4]]),
   healing: lookOf(tones(4, '#155236', '#2fa862', '#6fe890', '#eaffd8'), '#10402a', [C.greenLight, C.green], [[-3, -13], [6, -3]]),
+  lock: lookOf(tones(4, '#12454a', '#2b8a86', '#6fe0c4', '#eafff4'), '#0d3336', [pack('#1f5546'), C.steel], [[-12, -3], [-3, 5]]),
+  slow: lookOf(tones(4, '#5a4a10', '#b08a1e', '#f2cf4a', '#fffbd0'), '#4a3a0c', [C.gold, C.green], [[-11, -2], [5, -2]]),
+  disarm: lookOf(tones(4, '#6e2a0c', '#d9601e', '#ffa04a', '#ffeec0'), '#4f1d08', [C.orange, C.steel], DISARMED),
+  silence: lookOf(tones(4, '#1c2f78', '#4a6fe0', '#8fb4ff', '#eef4ff'), '#14204f', [pack('#4a6fe0'), C.pale], DISARMED),
+  possess: lookOf(tones(4, '#0f5c52', '#1f9a8a', '#5fe0c4', '#eafff8'), '#0a3f3a', [pack('#3fd0b4'), C.purple], [[-12, 1], [7, 1]]),
 }
 const EMBER = tones(3, '#c2282d', '#ff7a2d', '#ffe27a')
 
@@ -92,7 +98,7 @@ function drawLetter(target: Surface, letter: keyof typeof LETTERS, x: number, y:
 }
 
 /** Pergamin, na którym gracz rysuje: blady ślad znaku, start (S), koniec (K) i to, co już narysował. */
-export function drawSpellScroll(buffer: PixelBuffer, spell: SpellKind, stroke: readonly Point[], time: number): void {
+export function drawSpellScroll(buffer: PixelBuffer, spell: SigilKind, stroke: readonly Point[], time: number): void {
   drawPaper(buffer, 0, 0)
   const { glow, ink, letters } = LOOKS[spell]
   const line = SIGIL_LINES[spell]
@@ -124,8 +130,13 @@ export function drawSpellScroll(buffer: PixelBuffer, spell: SpellKind, stroke: r
   inked.forEach(([x, y], i) => blot(buffer, x, y, 3, glow[1 + Math.floor(hash2(i >> 2, Math.floor(time * 9)) * 1.8)]))
 }
 
+/** Znak w miniaturze, na kartę w księdze klątw. */
+export function drawSigilIcon(target: PixelBuffer, sigil: SigilKind): void {
+  drawSigil(target, sigil, target.width / 2, target.height / 2, Math.min((target.width - 4) / 100, (target.height - 4) / 76), 1, 0)
+}
+
 /** Świecący znak; (x, y) to jego środek, a `solid` mniejsze od 1 rozsypuje go w pył. */
-function drawSigil(target: Surface, spell: SpellKind, x: number, y: number, scale: number, wide: number, time: number, solid = 1): void {
+function drawSigil(target: Surface, spell: SigilKind, x: number, y: number, scale: number, wide: number, time: number, solid = 1): void {
   const line = SIGIL_LINES[spell]
   const { glow } = LOOKS[spell]
   const beat = Math.floor(time * 12)
@@ -144,7 +155,7 @@ const CAST = { ignite: 160, burnt: 950, leaves: 820 } as const
  * Pergamin płonie od brzegów, a znak odrywa się od niego i leci do celu: w potwora, do drugiego gracza
  * albo w samego rzucającego (`foe` to miejsce na ekranie). Zwój Czarnej damy (`kept`) nie płonie, tylko chowa się z powrotem.
  */
-export function drawSpellCast(front: PixelBuffer, spell: SpellKind, elapsed: number, length: number, foe: { x: number; y: number }, scale: number, kept: boolean): void {
+export function drawSpellCast(front: PixelBuffer, spell: SigilKind, elapsed: number, length: number, foe: { x: number; y: number }, scale: number, kept: boolean): void {
   const time = elapsed / 1000
   const left = Math.round((front.width - SCROLL.width) / 2)
   const top = front.height - SCROLL.bottom - SCROLL.height
@@ -165,7 +176,7 @@ export function drawSpellCast(front: PixelBuffer, spell: SpellKind, elapsed: num
   drawSigil(front, spell, mix(from.x, foe.x, fly), mix(from.y, foe.y, fly), SIGIL.scale * mix(swell, 0.2, fly), fly > 0.6 ? 2 : 3, time)
 }
 /** To samo widziane z boku: znak rozbłyska nad dłonią rzucającego i leci do celu. */
-export function drawSpellFlight(front: PixelBuffer, spell: SpellKind, elapsed: number, length: number, from: { x: number; y: number }, to: { x: number; y: number }, size: number): void {
+export function drawSpellFlight(front: PixelBuffer, spell: SigilKind, elapsed: number, length: number, from: { x: number; y: number }, to: { x: number; y: number }, size: number): void {
   const time = elapsed / 1000
   const fly = clamp01((elapsed - CAST.leaves) / (length - CAST.leaves)) ** 2
   const born = smooth(elapsed / 300)
@@ -181,7 +192,7 @@ export function drawSpellFlight(front: PixelBuffer, spell: SpellKind, elapsed: n
 const ASH = tones(3, '#1c1616', '#3a2f2f', '#6d5a50')
 
 /** Znak wypala się na ofierze, a po ciele biegają świecące pęknięcia. `size` powiększa znak, gdy widać go z bliska. */
-export function drawSpellHit(front: PixelBuffer, spell: SpellKind, elapsed: number, foe: { x: number; y: number }, scale: number, size = 1): void {
+export function drawSpellHit(front: PixelBuffer, spell: SigilKind, elapsed: number, foe: { x: number; y: number }, scale: number, size = 1): void {
   const { glow, motes } = LOOKS[spell]
   const time = elapsed / 1000
   const { x, y } = foe

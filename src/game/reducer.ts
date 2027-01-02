@@ -5,6 +5,7 @@ import {
   CRAWL_STEPS,
   CURSE,
   DEFAULT_WORLD,
+  SIZES,
   DODGE_KEYS,
   DURATION,
   FEAR_CANDLE,
@@ -16,10 +17,12 @@ import {
   FINISHERS,
   FORESEEN_TILES,
   GHOST_DIE,
+  GNOME_HEXES,
   HANDS,
   HANGOVER,
   HERO_RULES,
   LIGHTS,
+  LOCK_TIME,
   MONSTERS,
   MOST_PLAYERS,
   PANIC_MAX,
@@ -31,25 +34,33 @@ import {
   PROWL_STEPS,
   RAPID,
   REACTION,
+  RIDE,
+  RUBBLE,
   TREASURE,
   SCARE,
   SCARE_CHANCE,
   SCARE_DAMAGE,
   SCARE_TIME,
   SHOT_DAMAGE,
+  SLOWNESS,
   SPELL_ACCURACY,
   SPELL_TIME_BONUS,
   SPELLS,
   STUN_TIME,
   WEAPON_BONUS,
+  paradeTimes,
+  WELDS,
+  BURN,
   WIND_CHANCE,
 } from './config.ts'
 import {
   canCrawlOut,
+  canDig,
   cellKey,
   DIRS,
   distanceToLight,
   drawTiles,
+  escapePath,
   huntPath,
   isBreach,
   neighbour,
@@ -65,7 +76,7 @@ import {
   tileAt,
   turnDir,
 } from './dungeon.ts'
-import { encountersLeft } from './encounters.ts'
+import { encountersNow } from './encounters.ts'
 import { chance, pick, pickWeighted, randomInt } from './rng.ts'
 import { judge, type Point } from './spells.ts'
 import type {
@@ -77,6 +88,7 @@ import type {
   DodgeOutcome,
   GameState,
   HeroKind,
+  HexKind,
   ItemKind,
   MonsterKind,
   NoticeCode,
@@ -94,7 +106,7 @@ import type {
 } from './types.ts'
 
 const START: Cell = { x: 0, y: 0 }
-export const HEROES: readonly HeroKind[] = ['kmicic', 'szamanka', 'dama', 'lowca', 'papug']
+export const HEROES: readonly HeroKind[] = ['kmicic', 'szamanka', 'dama', 'lowca', 'papug', 'wernyhora', 'spawacz', 'krasnal']
 
 /** Najbliższa wolna postać na kole, licząc w prawo (`step` 1) albo w lewo (−1). */
 export function nextHero(from: HeroKind, step: 1 | -1, chosen: readonly HeroKind[]): HeroKind {
@@ -131,8 +143,15 @@ const newPlayer = (hero: HeroKind, dir: Dir): Player => ({
   wounds: 0,
   kills: 0,
   hangover: 0,
+  riding: false,
+  behind: null,
+  mask: false,
+  locked: false,
+  slowed: false,
+  disarmed: false,
+  silenced: false,
 })
-const FACINGS: readonly Dir[] = [0, 2, 1, 3]
+const FACINGS: readonly Dir[] = [0, 2, 1, 3, 0, 2, 1, 3]
 
 const lineUp = (count: number): Player[] => HEROES.slice(0, Math.max(1, Math.min(MOST_PLAYERS, count))).map((hero, index) => newPlayer(hero, FACINGS[index]))
 
@@ -149,10 +168,12 @@ export function createGame(seed: number, world: World = DEFAULT_WORLD): GameStat
     monster: null,
     chest: null,
     items: [],
+    scale: SIZES[world.size],
   }
   const players = lineUp(2)
   return {
     rng: seed | 0,
+    salt: (seed >>> 0) % 9973,
     world,
     tiles: { [cellKey(START)]: start },
     players,
@@ -166,6 +187,11 @@ export function createGame(seed: number, world: World = DEFAULT_WORLD): GameStat
     nailed: false,
     blinded: false,
     scouted: false,
+    rode: false,
+    buried: false,
+    hexed: false,
+    used: { pain: 0, death: 0, healing: 0 },
+    possessed: null,
     phase: { name: 'title' },
     phaseId: 0,
     notice: null,
@@ -176,14 +202,17 @@ export function createGame(seed: number, world: World = DEFAULT_WORLD): GameStat
 export const HUMAN: PlayerIndex = 0
 const BOT_INDEX: PlayerIndex = 1
 
+/** Kto teraz naprawdę gra: gracz, który ma turę, albo krasnal, który siedzi w jego ciele. */
+export const driverOf = ({ current, possessed }: GameState): PlayerIndex => possessed ?? current
+
 /** Czy gra teraz bot: człowiek może wtedy tylko patrzeć. */
-export const isBotTurn = ({ current, bot, phase }: GameState): boolean => current === bot && !isIntro(phase)
+export const isBotTurn = (state: GameState): boolean => driverOf(state) === state.bot && !isIntro(state.phase)
 
 /** Czy kilka osób gra na zmianę przy jednym komputerze. */
 export const isHotseat = ({ bot, players }: GameState): boolean => bot === null && players.length > 1
 
 /** Gra oczami człowieka, gdy tura jest cudza: stoi na swoim miejscu, rozgląda się i nic więcej nie może. */
-export const idleState = (state: GameState): GameState => ({ ...state, current: HUMAN, movesLeft: 0, phase: { name: 'explore' }, phaseId: -2, spent: [], notice: null })
+export const idleState = (state: GameState): GameState => ({ ...state, current: HUMAN, movesLeft: 0, phase: { name: 'explore' }, phaseId: -2, spent: [], possessed: null, notice: null })
 
 /** Kto wygrywa: gracz z największą liczbą punktów; null – remis na pierwszym miejscu. */
 export const winnerOf = ({ players }: GameState): PlayerIndex | null => {
@@ -198,13 +227,19 @@ export const currentTile = (state: GameState): Tile => tileAt(state.tiles, curre
 
 export const isWeapon = (item: ItemKind): item is WeaponKind => item in WEAPON_BONUS
 
+/** Czy to ta postać i czy może teraz użyć swoich umiejętności: klątwa kłódki je zamyka. */
+export const isSkilled = ({ hero, locked }: Player, kind: HeroKind): boolean => hero === kind && !locked
+
+/** Czy trzyma go jakaś klątwa utopca albo krasnala. */
+export const isHexed = ({ locked, slowed, disarmed, silenced }: Player): boolean => locked || slowed || disarmed || silenced
+
 /** Ile ruchów ma postać w swojej turze oraz ile uniesie broni i zaklęć. */
-export const movesOf = ({ hero }: Player): number => HERO_RULES[hero].moves
+export const movesOf = ({ hero, riding, slowed }: Player): number => Math.max(1, (riding ? RIDE.moves : HERO_RULES[hero].moves) - (slowed ? SLOWNESS : 0))
 export const weaponRoom = ({ hero }: Player): number => HERO_RULES[hero].weapons
 export const spellRoom = ({ hero }: Player): number => HERO_RULES[hero].spells
 
-/** Czarna dama uniesie każdą broń oprócz topora. */
-export const canWield = (player: Player, weapon: WeaponKind): boolean => !(isGhost(player) && weapon === 'axe')
+/** Czarna dama uniesie każdą broń oprócz topora i jeszcze cięższego miecza rozpierdolu. */
+export const canWield = (player: Player, weapon: WeaponKind): boolean => !(player.hero === 'dama' && (weapon === 'axe' || weapon === 'wrecker'))
 
 /** Czy na tę rzecz jest jeszcze wolne miejsce. */
 export const hasRoomFor = (player: Player, item: ItemKind): boolean =>
@@ -225,15 +260,15 @@ export const idleSlots = ({ hero, weapons, wounds }: Player): readonly number[] 
     .toSorted((a, b) => (weapons[a] ? WEAPON_BONUS[weapons[a]] : 0) - (weapons[b] ? WEAPON_BONUS[weapons[b]] : 0) || b - a)
     .slice(0, wounds)
 
-/** O ile ta broń podnosi obrażenia właśnie tego gracza: bestii wcale, a na bagnecie Papuga dwa razy bardziej. */
-export const bonusOf = ({ hero, beast }: Player, weapon: WeaponKind): number => (beast ? 0 : WEAPON_BONUS[weapon] * (hero === 'papug' ? BAYONET : 1))
+/** O ile ta broń podnosi obrażenia właśnie tego gracza: bestii i rozbrojonemu wcale, a na bagnecie Papuga dwa razy bardziej. */
+export const bonusOf = (player: Player, weapon: WeaponKind): number => (player.beast || player.disarmed ? 0 : WEAPON_BONUS[weapon] * (isSkilled(player, 'papug') ? BAYONET : 1))
 
 /** Premia do obrażeń ze wszystkich broni, które gracz utrzyma. */
 export const weaponBonus = (player: Player): number =>
   usableWeapons(player).reduce((sum, weapon) => sum + bonusOf(player, weapon), 0)
 
 /** To, co gracz trzyma w walce. Papug ma pistolet z bagnetem, a na bagnecie czasem jeszcze broń. */
-export type Wielded = WeaponKind | 'knife' | 'claws' | 'pistol' | `pistol-${WeaponKind}`
+export type Wielded = WeaponKind | 'knife' | 'torch' | 'lance' | 'pick' | 'claws' | 'pistol' | `pistol-${WeaponKind}`
 
 /** Czym gracz walczy: najsilniejszą bronią, zwykłym nożem, pazurami albo bagnetem. */
 export function wieldedBy(player: Player): Wielded {
@@ -241,7 +276,7 @@ export function wieldedBy(player: Player): Wielded {
   if (isFencing(player)) return 'sword'
   const best = bestWeapon(usableWeapons(player))
   if (player.hero === 'papug') return best ? `pistol-${best}` : 'pistol'
-  return best ?? (isGhost(player) ? 'claws' : 'knife')
+  return best ?? (player.hero === 'dama' ? 'claws' : player.hero === 'wernyhora' ? 'lance' : player.hero === 'spawacz' ? 'torch' : 'knife')
 }
 
 /** Które ciało widać: postać czy bestię. */
@@ -252,10 +287,27 @@ export const bestWeapon = (weapons: readonly WeaponKind[]): WeaponKind | undefin
   weapons.toSorted((a, b) => WEAPON_BONUS[b] - WEAPON_BONUS[a])[0]
 
 /** Fechmistrz: Kmicic z mieczem odkłada świecę i walczy dwiema szablami naraz. */
-export const isFencing = ({ hero, weapons }: Player): boolean => hero === 'kmicic' && weapons.includes('sword')
+export const isFencing = (player: Player): boolean => isSkilled(player, 'kmicic') && player.weapons.includes('sword')
 
 /** Czarna dama jest duchem: przenika przez mury, ale topór jest dla niej za ciężki. */
-export const isGhost = ({ hero }: Player): boolean => hero === 'dama'
+export const isGhost = (player: Player): boolean => isSkilled(player, 'dama')
+
+/** Pies spawacz niczego się nie boi: ciemność nie budzi w nim strachu, więc zjawy go nie nachodzą. */
+export const isFearless = (player: Player): boolean => isSkilled(player, 'spawacz')
+
+/**
+ * Czy pies spawacz ma na pysku maskę i świeci spawarką: sam ją opuścił albo jest ciemno, bo na polu nic nie płonie,
+ * a jego świeca zgasła. Przez maskę widzi wszystko na zielono.
+ */
+export function isMasked(state: GameState, index: number = state.current): boolean {
+  const player = state.players[index]
+  const { cell, downed, mask, candle } = player
+  if (!isSkilled(player, 'spawacz') || downed || state.phase.name === 'finale') return false
+  return mask || (!candle && !tileAt(state.tiles, cell)!.lit)
+}
+
+/** Czy tę broń z ziemi pies spawacz dospawa do swojej. */
+export const canWeld = (player: Player, item: ItemKind): item is WeaponKind => isSkilled(player, 'spawacz') && isWeapon(item) && player.weapons[0] === item && WELDS[item] !== null
 
 /** Ściany i zawały, przez które przejdzie teraz aktywny gracz. */
 export function breachesOf(state: GameState): readonly Dir[] {
@@ -268,8 +320,9 @@ export const extraDieOf = (player: Player): readonly number[] | null => (player.
 
 /** Jaki gwóźdź Łowca może teraz wbić: w pierwszą zdrową dłoń, a drugi raz w tej samej walce już na wylot. Null – żaden. */
 export function nailOf(state: GameState): { hand: 'right' | 'left'; through: boolean } | null {
-  const { hero, beast, wounds } = currentPlayer(state)
-  if (hero !== 'lowca' || beast || wounds >= HANDS) return null
+  const player = currentPlayer(state)
+  const { beast, wounds } = player
+  if (!isSkilled(player, 'lowca') || state.possessed !== null || beast || wounds >= HANDS) return null
   return { hand: wounds === 0 ? 'right' : 'left', through: state.nailed }
 }
 
@@ -284,8 +337,9 @@ const isSpared = (player: Player): boolean => isBleeding(player) && player.maule
 
 /** Czy w Łowcy budzi się bestia: ktoś ledwie żyje albo dość już przeciwników padło. */
 export const isHungry = (state: GameState): boolean => {
-  const { hero, beast, kills, hangover } = currentPlayer(state)
-  return hero === 'lowca' && !beast && hangover === 0 && (kills >= BEAST_KILLS || othersOf(state).some(isPrey))
+  const player = currentPlayer(state)
+  const { beast, kills, hangover } = player
+  return isSkilled(player, 'lowca') && state.possessed === null && !beast && hangover === 0 && (kills >= BEAST_KILLS || othersOf(state).some(isPrey))
 }
 
 /** Pasy krwi, które widzi bestia: najpierw do rannych graczy, potem do ujawnionych potworów, od najbliższego. */
@@ -297,9 +351,12 @@ export function preyOf(state: GameState): readonly Prey[] {
   const monsters = Object.values(state.tiles)
     .filter((tile) => tile.monster && !sameCell(tile, cell))
     .map((tile): Prey => ({ path: route(tile), victim: null }))
+    .filter(({ path }) => path.length > 1)
   const wounded = otherIndexes(state)
     .filter((index) => isPrey(state.players[index]))
     .map((victim): Prey => ({ path: route(state.players[victim].cell), victim }))
+    // Do kogoś za gruzem nie dobiegnie.
+    .filter(({ path, victim }) => path.length > 1 || sameCell(state.players[victim!].cell, cell))
   return [...wounded.toSorted(nearest), ...monsters.toSorted(nearest)]
 }
 
@@ -339,14 +396,37 @@ const spellSlots = (state: GameState, fits: (spell: SpellKind, slot: number) => 
   })
 }
 
-/** Zaklęcia, które można teraz rzucić na potwora. */
-export const readySpells = (state: GameState): number[] => spellSlots(state, (_, slot) => !state.spent.includes(slot))
+/** Zaklęcia z puli krasnala mają numery miejsc od tego w górę, po jednym na każdy rodzaj. */
+export const POOL_SLOT = 10
+/** Klawisze zaklęć: najpierw własne zwoje, a u krasnala zaraz za nimi pula. */
+export const keyOfSlot = (slot: number): number => (slot >= POOL_SLOT ? slot - POOL_SLOT + 1 + HERO_RULES.krasnal.spells : slot + 1)
+export const slotOfKey = ({ hero }: Player, key: number): number => (hero === 'krasnal' && key > HERO_RULES.krasnal.spells ? key - 1 - HERO_RULES.krasnal.spells + POOL_SLOT : key - 1)
+export const SPELL_KINDS = Object.keys(SPELLS) as SpellKind[]
+
+/** Zaklęcia, które krasnal wyciągnie teraz z puli użytych: tylko w walce we własnej turze i za jeden z pozostałych ruchów. */
+const pooledSpells = (state: GameState): number[] =>
+  isSkilled(currentPlayer(state), 'krasnal') && !state.prowling && state.movesLeft > 0 ? SPELL_KINDS.flatMap((spell, index) => (state.used[spell] > 0 ? [POOL_SLOT + index] : [])) : []
+
+/** Zaklęcie z tego miejsca: z plecaka albo z puli krasnala. */
+export const spellAt = (state: GameState, slot: number): SpellKind | undefined => (slot >= POOL_SLOT ? SPELL_KINDS[slot - POOL_SLOT] : currentPlayer(state).items[slot])
+
+/** Czy klątwa nie pozwala graczowi czytać zwojów. */
+const isMute = ({ locked, silenced }: Player): boolean => locked || silenced
+
+/** Zaklęcia, które można teraz rzucić na potwora: z plecaka, a u krasnala także z puli. */
+export const readySpells = (state: GameState): number[] => [...(isMute(currentPlayer(state)) ? [] : spellSlots(state, (_, slot) => !state.spent.includes(slot))), ...pooledSpells(state)]
 
 /** Zaklęcia, które działają też poza walką. */
-export const chantSpells = (state: GameState): number[] => spellSlots(state, (spell) => SPELLS[spell].anywhere)
+export const chantSpells = (state: GameState): number[] => isMute(currentPlayer(state)) ? [] : spellSlots(state, (spell) => SPELLS[spell].anywhere)
 
 /** Tyle strach zabiera graczowi z rzutu kostką. */
 export const fearPenalty = ({ fear }: Player): number => (fear >= FEAR_MAX ? FEAR_PENALTY : 0)
+
+/** Kto siedzi w cudzym ciele, nie trafia nikogo i niczym. */
+export const isHelpless = ({ possessed }: GameState): boolean => possessed !== null
+
+/** Obrażenia z rzutu gracza, który ma turę. */
+export const blowOf = (state: GameState, roll: { face: number; extra: number | null }): number => (isHelpless(state) ? 0 : damageOf(currentPlayer(state), roll))
 
 /** Obrażenia z rzutu gracza: obie kostki, osłabione pełnym strachem i przebitymi dłońmi, i premia z broni. */
 export const damageOf = (player: Player, { face, extra }: { face: number; extra: number | null }): number =>
@@ -379,16 +459,17 @@ export const lenderOf = (state: GameState): PlayerIndex | null => {
 }
 
 /**
- * Ogień, od którego gracz zapali świecę: czerwony krąg na starcie, pochodnie w komnacie
+ * Ogień, od którego gracz zapali świecę: czerwony krąg na starcie, pochodnie w komnacie i w korytarzu
  * albo świeca innego gracza. Szamanka w każdym miejscu poradzi sobie czarami.
  */
 export function fireNearby(state: GameState): 'circle' | 'torches' | 'player' | 'magic' | null {
-  const { cell, hero } = currentPlayer(state)
+  const player = currentPlayer(state)
+  const { cell } = player
   const tile = currentTile(state)
   if (sameCell(cell, START)) return 'circle'
-  if (tile.kind === 'chamber' && tile.lit) return 'torches'
+  if (tile.lit) return 'torches'
   if (lenderOf(state) !== null) return 'player'
-  return hero === 'szamanka' ? 'magic' : null
+  return isSkilled(player, 'szamanka') ? 'magic' : null
 }
 
 /** Fechmistrz ma zajęte obie ręce, a bestia łapy, więc świecy nie zapalą. */
@@ -403,6 +484,7 @@ export type Interaction =
   | { name: 'unlock' }
   | { name: 'relight' }
   | { name: 'heal' }
+  | { name: 'weld'; item: WeaponKind; into: WeaponKind }
   | { name: 'swap'; item: WeaponKind }
   | { name: 'locked' }
   | { name: 'full' }
@@ -413,10 +495,12 @@ export function interactionOf(state: GameState): Interaction | null {
   const player = currentPlayer(state)
   // Wyrzucone rzeczy nie mogą zasłonić skrzyni, źródła ani ognia, więc podnosi się je dopiero na końcu.
   if (tile.chest === 'closed' && player.hasKey) return { name: 'unlock' }
-  if (tile.healing && (player.hp < PLAYER_MAX_HP || player.cursed || player.wounds > 0)) return { name: 'heal' }
+  if (tile.healing && (player.hp < PLAYER_MAX_HP || player.cursed || player.wounds > 0 || isHexed(player))) return { name: 'heal' }
   if (canRelight(state)) return { name: 'relight' }
   const fits = tile.items.find((item) => hasRoomFor(player, item))
   if (fits) return { name: 'take', item: fits }
+  const twin = tile.items.find((item) => canWeld(player, item))
+  if (twin && isWeapon(twin)) return { name: 'weld', item: twin, into: WELDS[twin]! }
   const spare = bestWeapon(tile.items.filter(isWeapon).filter((weapon) => canWield(player, weapon)))
   if (spare) return { name: 'swap', item: spare }
   if (tile.chest === 'closed') return { name: 'locked' }
@@ -425,7 +509,7 @@ export function interactionOf(state: GameState): Interaction | null {
 }
 
 /** Ile trwa przejście na sąsiednią płytkę: w mrok i przez mur idzie się ostrożniej. */
-export const walkTime = ({ placed, breach }: Extract<Phase, { name: 'walk' }>): number => (placed || breach ? DURATION.walkNewTile : DURATION.walk)
+export const walkTime = ({ placed, breach, riding }: Extract<Phase, { name: 'walk' }>): number => (riding ? DURATION.ride : placed || breach ? DURATION.walkNewTile : DURATION.walk)
 
 /** Ile trwa etap, który kończy się sam; null = czekamy na gracza. */
 export function phaseDuration(phase: Phase): number | null {
@@ -440,6 +524,8 @@ export function phaseDuration(phase: Phase): number | null {
       return DURATION.possess
     case 'rouse':
       return DURATION.rouse
+    case 'parade':
+      return paradeTimes(phase).end
     case 'wake':
       return DURATION.wake
     case 'turnIntro':
@@ -447,11 +533,17 @@ export function phaseDuration(phase: Phase): number | null {
     case 'walk':
       return walkTime(phase)
     case 'event':
-      return phase.event === 'chest' ? DURATION.eventChest : phase.boss ? DURATION.eventBoss : DURATION.eventMonster
+      return phase.event === 'chest' ? DURATION.eventChest : phase.boss ? (phase.meeting === 'first' ? DURATION.eventDebut : DURATION.eventBoss) : phase.meeting === 'first' ? DURATION.eventFirst : DURATION.eventMonster
     case 'dodge':
     case 'stunned':
     case 'scareWarning':
       return phase.ms
+    case 'incant':
+      return phase.ms
+    case 'trip':
+    case 'hexCast':
+    case 'hexStrike':
+      return DURATION[phase.name]
     case 'dodgeResult':
       if (phase.rapid) return phase.outcome !== 'dodged' ? DURATION.rapidFailed : phase.attack === phase.total ? DURATION.rapidWon : DURATION.rapidNext
       if (phase.outcome !== 'dodged') return DURATION.dodgeFailed
@@ -532,8 +624,16 @@ export function phaseDuration(phase: Phase): number | null {
       return DURATION.glideStart + glideTime(phase.path)
     case 'perch':
       return DURATION.perch
+    case 'horn':
+    case 'dismount':
+    case 'bury':
+    case 'crushed':
+    case 'dig':
+    case 'weld':
+    case 'ignite':
+    case 'burn':
     case 'crawl':
-      return DURATION.crawl
+      return DURATION[phase.name]
     case 'relight':
       return DURATION.relight
     case 'heal':
@@ -551,7 +651,7 @@ export function phaseDuration(phase: Phase): number | null {
 
 /** Czy to jeszcze ekran przed grą. */
 export const isIntro = ({ name }: Phase): boolean => INTRO.has(name)
-const INTRO: ReadonlySet<Phase['name']> = new Set<Phase['name']>(['title', 'plunge', 'sack', 'heroes', 'possess', 'world', 'rouse'])
+const INTRO: ReadonlySet<Phase['name']> = new Set<Phase['name']>(['title', 'plunge', 'sack', 'heroes', 'possess', 'world', 'rouse', 'parade'])
 
 /** Czy powalony Kmicic ma jeszcze siły się czołgać; może się wtedy rozglądać. */
 export const canCrawl = (state: GameState): boolean =>
@@ -562,6 +662,7 @@ export function isCombat(phase: Phase): boolean {
   switch (phase.name) {
     case 'event':
       return phase.event === 'monster'
+    case 'trip':
     case 'dodge':
     case 'dodgeResult':
     case 'playerRoll':
@@ -578,6 +679,8 @@ export function isCombat(phase: Phase): boolean {
     case 'foeHit':
     case 'aim':
     case 'shot':
+    case 'ignite':
+    case 'burn':
       return true
     case 'glow':
     case 'morph':
@@ -639,21 +742,25 @@ function crossThreshold(before: GameState, dir: Dir): GameState {
   if (currentTile(state).portal === dir) return enterPortal(state)
   const passage = passageAt(state.tiles, cell, dir)
   const breach = breachesOf(state).includes(dir)
+  const { riding } = currentPlayer(state)
   if (passage === 'wall' && !breach) return before
+  if (passage === 'rubble' && !breach && canDig(state.tiles, cell, dir)) return dig(state, dir)
   if (passage === 'rubble' && !breach) return notify(state, tileAt(state.tiles, neighbour(cell, dir)) ? 'rubble' : 'mapEnd')
   if (state.movesLeft === 0) return notify(state, 'noMoves')
 
   const target = neighbour(cell, dir)
   if (passage === 'open' || breach) {
-    return go({ ...state, movesLeft: state.movesLeft - 1 }, { name: 'walk', from: cell, to: target, dir, placed: false, breach })
+    return go({ ...state, movesLeft: state.movesLeft - 1 }, { name: 'walk', from: cell, to: target, dir, placed: false, breach, ...(riding && { riding }) })
   }
+  // Zeberopodobny nie wejdzie w nieznane.
+  if (riding) return notify(state, 'rideDark')
 
   return drawCards(state, target, dir, false)
 }
 
 /** Ciemność: los wybiera płytkę, a gracz ją obraca. Szamanka widzi dwie i bierze jedną. Odwrotu już nie ma. */
 function drawCards(state: GameState, target: Cell, dir: Dir, scout: boolean): GameState {
-  const count = currentPlayer(state).hero === 'szamanka' ? FORESEEN_TILES : 1
+  const count = isSkilled(currentPlayer(state), 'szamanka') ? FORESEEN_TILES : 1
   const drawn = drawTiles(state.tiles, target, dir, count, state.rng)
   return go({ ...state, rng: drawn.rng }, { name: 'choose', target, dir, cards: drawn.value, card: 0, turn: 0, ...(scout && { scout }) })
 }
@@ -709,7 +816,7 @@ function placeTile(state: GameState): GameState {
  */
 function arrive(state: GameState): GameState {
   const player = currentPlayer(state)
-  const distance = distanceToLight(state.tiles, player.cell, state.glow)
+  const distance = isFearless(player) ? 0 : distanceToLight(state.tiles, player.cell, state.glow)
   const dread = distance * (player.candle ? FEAR_CANDLE : 1)
   const fear = distance === 0 ? Math.max(0, player.fear - FEAR_RELIEF) : Math.min(FEAR_MAX, player.fear + dread)
   const panic = distance === 0 ? 0 : fear < FEAR_MAX ? player.panic : Math.min(PANIC_MAX, player.panic + PANIC_STEP)
@@ -721,8 +828,15 @@ function arrive(state: GameState): GameState {
   return next.phase.name === 'explore' && player.fear < FEAR_MAX ? notify(next, 'terror') : next
 }
 
+/** Zeberopodobny płoszy się i ucieka: jeździec zostaje na nogach i może zrobić jeszcze najwyżej tyle ruchów, ile pieszo. */
+function bolt(state: GameState): GameState {
+  const player = currentPlayer(state)
+  return player.riding ? { ...patchPlayer(state, { riding: false, behind: null }), movesLeft: Math.min(movesOf({ ...player, riding: false }), state.movesLeft) } : state
+}
+
 /** Wykrzyknik zaczyna migać z boku albo za plecami – nigdy tam, gdzie gracz już patrzy. */
-function warnOfScare(state: GameState): GameState {
+function warnOfScare(before: GameState): GameState {
+  const state = bolt(before)
   const scare = pick(state.rng, SCARE_KINDS)
   const side = pick(scare.rng, SCARE_SIDES)
   const player = currentPlayer(state)
@@ -755,21 +869,22 @@ function reveal(state: GameState, tile: Tile): GameState {
   if (tile.visited) return state
   // Zjawa potrafi powalić gracza na progu nowej komnaty. Potwór nie zostaje na polu z leżącym, więc tam czeka skarb.
   const guarded = othersOf(state).some((other) => other.downed && sameCell(other.cell, tile))
-  const waiting = encountersLeft(state).filter(({ what }) => !guarded || what === 'chest')
+  const waiting = encountersNow(state).filter(({ what }) => !guarded || what === 'chest')
   // Skrzyń już nie ma: komnata odsłoni, co kryje, dopiero przy następnym wejściu.
   if (waiting.length === 0) return state
   const drawn = pickWeighted(state.rng, waiting, ({ left }) => left)
   const { what } = drawn.value
   const next = { ...state, rng: drawn.rng, met: { ...state.met, [what]: (state.met[what] ?? 0) + 1 } }
-  return patchTile(next, { visited: true, ...(what === 'chest' ? { chest: 'closed' } : { monster: { kind: what, hp: MONSTERS[what].hp } }) }, tile)
+  return patchTile(next, { visited: true, ...(what === 'chest' ? { chest: 'closed' } : { monster: { kind: what, hp: MONSTERS[what].hp }, ...(MONSTERS[what].drowned && { puddle: true }) }) }, tile)
 }
 
 /** Gracz staje oko w oko z potworem. Walkę zawsze zaczyna potwór. */
 const meet = (state: GameState, meeting: Extract<Phase, { name: 'event' }>['meeting']): GameState =>
-  go(state, { name: 'event', event: 'monster', meeting, ...(MONSTERS[currentTile(state).monster!.kind].boss && { boss: true }) })
+  go(bolt(state), { name: 'event', event: 'monster', meeting, ...(MONSTERS[currentTile(state).monster!.kind].boss && { boss: true }) })
 
-/** Zaczyna się sekwencja uników; jej długość zależy od przeciwnika. */
+/** Zaczyna się sekwencja uników; jej długość zależy od przeciwnika. Krasnal potyka się o brodę i od razu obrywa; unikać umie tylko zjaw. */
 function attackBy(state: GameState, by: Attacker): GameState {
+  if (currentPlayer(state).hero === 'krasnal' && !isScare(by)) return go(state, { name: 'trip' })
   const [least, most] = (isScare(by) ? SCARE : MONSTERS[by]).attacks
   const total = randomInt(state.rng, least, most)
   return nextAttack({ ...state, rng: total.rng }, by, 1, total.value)
@@ -815,16 +930,19 @@ function rollPlayerDice(state: GameState): GameState {
 }
 
 /** Potwór rzuca swoją kostką; oślepiony przez Szamankę na pewno spudłuje i dopiero wtedy odzyskuje wzrok. */
-function rollFoeDie(state: GameState): GameState {
+function rollFoeDie(state: GameState, burnt = false, sure = false): GameState {
+  // Podpalony potwór zaczyna swoją turę od tego, że płonie.
+  if (!burnt && currentTile(state).monster!.burning) return go(state, { name: 'burn' })
   if (state.blinded) return go({ ...state, blinded: false }, { name: 'foeRolling', face: 0, blind: true })
-  const roll = pick(state.rng, MONSTERS[currentTile(state).monster!.kind].die)
+  // Pierwszy cios w krasnala zawsze wchodzi, więc kostka nie może pokazać pudła.
+  const roll = pick(state.rng, MONSTERS[currentTile(state).monster!.kind].die.filter((face) => !sure || face > 0))
   return go({ ...state, rng: roll.rng }, { name: 'foeRolling', face: roll.value })
 }
 
 /** Strzał w nogę: kula wchodzi na końcu celowania. */
 function shoot(state: GameState, second: boolean): GameState {
   const monster = currentTile(state).monster!
-  return go(patchTile(state, { monster: { ...monster, hp: Math.max(0, monster.hp - SHOT_DAMAGE) } }), { name: 'shot', second })
+  return go(patchTile(state, { monster: { ...monster, hp: Math.max(0, monster.hp - (isHelpless(state) ? 0 : SHOT_DAMAGE)) } }), { name: 'shot', second })
 }
 
 /** Potwór nie ma już życia, ale jeszcze stoi: gracz może go wykończyć, po jednym klawiszu na cios. */
@@ -838,26 +956,27 @@ function beginFinish(state: GameState): GameState {
     rng = key.rng
     keys.push(key.value)
   }
-  return go({ ...state, rng, blinded: false }, { name: 'finish', kind, keys, step: 0, lead: FINISH.stun, ms })
+  return go({ ...state, rng, blinded: false }, { name: 'finish', kind, style: (state.phaseId * 7 + state.salt) % 3, keys, step: 0, lead: FINISH.stun, ms })
 }
 
 /** Klawisz trafiony w polu to cios, a zły, za wczesny albo spóźniony kończy zabawę: potwór po prostu pada. */
 function pressFinish(state: GameState, key: string, overlap: number): GameState {
   const { phase } = state
   if (phase.name !== 'finish') return state
-  const { kind, keys, step } = phase
-  return key === keys[step] && overlap >= FINISH.overlap ? go(state, { name: 'blow', kind, keys, step }) : slay(state)
+  const { kind, style, keys, step } = phase
+  return key === keys[step] && overlap >= FINISH.overlap ? go(state, { name: 'blow', kind, style, keys, step }) : slay(state)
 }
 
 /** Potwór bez życia pada i zostawia łup; po całej wykończeniówce (`torn`) nie zostaje z niego nic więcej. */
 function slay(state: GameState, torn = false): GameState {
   const { monster, items } = currentTile(state)
   const { kind } = monster!
+  const { phase } = state
   const { hero, beast, kills } = currentPlayer(state)
   // Ofiary bestii się nie liczą: rachunek zaczyna się, gdy Łowca znów jest człowiekiem.
   const counted = hero === 'lowca' && !beast ? patchPlayer(state, { kills: kills + 1 }) : state
   const { drop } = MONSTERS[kind]
-  return go(patchTile({ ...counted, spent: [], nailed: false, blinded: false }, { monster: null, items: drop ? [...items, drop] : items }), { name: 'foeDead', kind, ...(torn && { torn }) })
+  return go(patchTile({ ...counted, spent: [], nailed: false, blinded: false }, { monster: null, items: drop ? [...items, drop] : items }), { name: 'foeDead', kind, ...(torn && { torn }), ...(phase.name === 'gore' && { style: phase.style }) })
 }
 
 /**
@@ -871,15 +990,18 @@ function stun(state: GameState): GameState {
 
 /** Gracz rozwija pergamin z plecaka. Czas ogłuszenia biegnie dalej, więc to wciąż ten sam etap. */
 function unrollSpell(state: GameState, slot: number): GameState {
-  const spell = currentPlayer(state).items[slot]
-  if (state.phase.name !== 'stunned' || state.phase.spell || !isSpell(spell) || state.spent.includes(slot)) return state
+  const spell = spellAt(state, slot)
+  if (state.phase.name !== 'stunned' || state.phase.spell || !spell || !readySpells(state).includes(slot)) return state
   return { ...state, phase: { ...state.phase, spell, slot, score: null, lifted: false } }
 }
 
 /** Poza walką zaklęcie kosztuje ruch, ale dopiero wtedy, gdy znak się uda. */
 function beginRitual(state: GameState, slot: number): GameState {
-  const { items, cell } = currentPlayer(state)
+  const player = currentPlayer(state)
+  const { items, cell } = player
   const spell = items[slot]
+  if (player.locked) return notify(state, 'lockedOut')
+  if (player.silenced) return notify(state, 'silenced')
   if (!SPELLS[spell].anywhere) return notify(state, 'spellNeedsFoe')
   if (state.movesLeft === 0) return notify(state, 'noMoves')
   if (spell === 'death' && victimsOf(state).length === 0) return notify(state, 'noVictim')
@@ -890,6 +1012,7 @@ function beginRitual(state: GameState, slot: number): GameState {
 /** Dość dokładny znak zużywa zaklęcie; Czarnej damie zwój, którym rani potwora, wraca po walce. Nieudany można poprawiać, dopóki potwór jest ogłuszony. */
 function drawSpell(state: GameState, stroke: readonly Point[]): GameState {
   const { phase } = state
+  if (phase.name === 'incant') return drawHex(state, stroke)
   if ((phase.name !== 'stunned' && phase.name !== 'ritual') || !phase.spell) return state
   const { spell, slot } = phase
   const { score, lifted } = judge(spell, stroke)
@@ -897,7 +1020,13 @@ function drawSpell(state: GameState, stroke: readonly Point[]): GameState {
   const player = currentPlayer(state)
   const fighting = phase.name === 'stunned'
   const endures = isGhost(player) && fighting && SPELLS[spell].damage > 0
-  const cast = endures ? { ...state, spent: [...state.spent, slot] } : patchPlayer(state, { items: player.items.toSpliced(slot, 1) })
+  if (slot >= POOL_SLOT) {
+    // Zaklęcie z puli znika z niej i kosztuje krasnala ruch; za odlot nietoperza ruch i tak schodzi przy starcie.
+    const drawn = { ...state, used: { ...state.used, [spell]: state.used[spell] - 1 }, movesLeft: state.movesLeft - (spell === 'healing' ? 0 : 1) }
+    return go(drawn, { name: 'spellCast', spell })
+  }
+  const noted = { ...state, used: { ...state.used, [spell]: state.used[spell] + 1 } }
+  const cast = endures ? { ...noted, spent: [...state.spent, slot] } : patchPlayer(noted, { items: player.items.toSpliced(slot, 1) })
   return go(fighting ? cast : { ...cast, movesLeft: state.movesLeft - 1 }, { name: fighting ? 'spellCast' : 'ritualCast', spell })
 }
 
@@ -906,24 +1035,102 @@ export const victimsOf = (state: GameState): PlayerIndex[] => otherIndexes(state
 
 /** Czar śmierci sam wybiera ofiarę: losowo, ale im bliżej ktoś jest, tym większą ma na to szansę. */
 function curseSomeone(state: GameState): GameState {
-  const { cell } = currentPlayer(state)
-  const victim = pickWeighted(state.rng, victimsOf(state), (index) => 1 / (1 + stepsBetween(state.tiles, cell, state.players[index].cell)))
+  const victim = pickWeighted(state.rng, victimsOf(state), nearness(state))
   const player = state.players[victim.value]
   const hp = Math.max(0, player.hp - CURSE.strike)
   const struck = patchPlayer({ ...state, rng: victim.rng }, hp > 0 ? { hp, cursed: true } : { hp, ...faintOf(player) }, victim.value)
   return go(struck, { name: 'curseStrike', victim: victim.value })
 }
 
+// ---------- Klątwy utopca i krasnala ----------
+
+/** Kogo dosięgnie ta klątwa: kłódka każdego innego gracza, a klątwy krasnala tylko tych, którzy stoją na nogach. */
+const hexTargets = (state: GameState, hex: HexKind): PlayerIndex[] => (hex === 'lock' ? otherIndexes(state) : victimsOf(state))
+
+/** Krasnal otwiera księgę klątw: raz na turę i za jeden ruch. */
+function openGrimoire(state: GameState): GameState {
+  const player = currentPlayer(state)
+  if (player.hero !== 'krasnal') return state
+  if (player.locked) return notify(state, 'lockedOut')
+  if (state.hexed) return notify(state, 'hexSpent')
+  if (state.movesLeft === 0) return notify(state, 'noMoves')
+  return victimsOf(state).length === 0 ? notify(state, 'noHexVictim') : go(state, { name: 'grimoire', choice: 0 })
+}
+
+/** Udany znak: kłódka i większość klątw czeka na wskazanie ofiary, a spowolnienie szuka jej samo – im bliżej, tym chętniej. */
+function drawHex(state: GameState, stroke: readonly Point[]): GameState {
+  const { phase } = state
+  if (phase.name !== 'incant') return state
+  const { hex } = phase
+  const { score, lifted } = judge(hex, stroke)
+  if (lifted || score < SPELL_ACCURACY) return { ...state, phase: { ...phase, score, lifted } }
+  const options = hexTargets(state, hex)
+  if (hex === 'lock') return go(state, { name: 'hex', hex, options, choice: 0 })
+  // Opętanie zajmuje krasnalowi resztę tury.
+  const paid = { ...state, hexed: true, movesLeft: hex === 'possess' ? 0 : state.movesLeft - 1 }
+  if (hex !== 'slow') return go(paid, { name: 'hex', hex, options, choice: 0 })
+  const victim = pickWeighted(state.rng, options, nearness(state))
+  return go({ ...paid, rng: victim.rng }, { name: 'hexCast', hex, victim: victim.value })
+}
+
+/** Im bliżej ktoś jest, tym większą ma szansę oberwać losową klątwą. */
+const nearness = (state: GameState) => (index: PlayerIndex) => 1 / (1 + stepsBetween(state.tiles, currentPlayer(state).cell, state.players[index].cell))
+
+/** Kłódka puszcza. Kmicic od razu łapie drugą szablę, więc odkłada świecę. */
+const unlocked = (player: Player): Partial<Player> => ({ locked: false, candle: player.candle && !(player.locked && isFencing({ ...player, locked: false })) })
+
+/** Uzdrowienie: pełne życie i ani śladu po klątwach. */
+const cured = (player: Player): Partial<Player> => ({ hp: PLAYER_MAX_HP, cursed: false, mauled: false, wounds: 0, slowed: false, disarmed: false, silenced: false, ...unlocked(player) })
+
+/** Klątwa dosięga ofiary. Kłódka jest jedna na całą grę, więc z poprzedniego gracza spada. */
+function layHex(state: GameState, hex: HexKind, victim: PlayerIndex): GameState {
+  if (hex === 'possess') return state
+  if (hex !== 'lock') return patchPlayer(state, hex === 'slow' ? { slowed: true } : hex === 'disarm' ? { disarmed: true } : { silenced: true }, victim)
+  const players = state.players.map((player, index): Player => {
+    if (index !== victim) return player.locked ? { ...player, ...unlocked(player) } : player
+    // Zamknięte umiejętności gasną od razu: wierzchowiec ucieka, bestia zasypia, a maska idzie w górę.
+    return { ...player, locked: true, riding: false, behind: null, mask: false, crawl: 0, beast: false, hangover: player.beast ? HANGOVER : player.hangover }
+  })
+  return { ...state, players }
+}
+
+/** Krasnal wskakuje w cudze ciało i dostaje w nim całą turę. */
+function possess(state: GameState, victim: PlayerIndex): GameState {
+  const player = state.players[victim]
+  const next = { ...state, current: victim, possessed: state.current, movesLeft: movesOf(player), scouted: false, rode: player.riding, buried: false }
+  return currentTile(next).monster ? meet(next, 'again') : notify(go(next, { name: 'explore' }), 'possessing')
+}
+
+/** Duch krasnala wraca do siebie. Na jego turę nie zostało już nic; jeśli w tym czasie sam padł, od razu ją oddaje. */
+function release(state: GameState): GameState {
+  const back = go({ ...state, current: state.possessed!, possessed: null, movesLeft: 0 }, { name: 'explore' })
+  return currentPlayer(back).downed ? endTurn(back) : notify(back, 'unpossessed')
+}
+
+/** Potwór już nie żyje (a jego pogromca rzucił kłódkę albo z niej zrezygnował): gra toczy się dalej. */
+function afterKill(state: GameState): GameState {
+  if (currentPlayer(state).beast) return calmDown(state, false)
+  return state.prowling ? ambush(state) : go(state, { name: 'explore' })
+}
+
 /** Ile trwa sam lot nietoperza: przy dalekiej drodze leci szybciej, żeby nikt nie czekał za długo. */
 export const flightTime = (path: readonly Cell[]): number => (path.length < 2 ? 0 : Math.min(DURATION.batLongest, DURATION.batStep * (path.length - 0.3)))
 
 /** Zwój ozdrowienia: gracz odlatuje jako nietoperz, choćby prosto spod łap potwora. */
-function takeOff(state: GameState): GameState {
+function takeOff(before: GameState): GameState {
+  const state = douse(before)
   const { cell, dir } = currentPlayer(state)
-  return go({ ...patchPlayer(state, soberOf(state)), spent: [], nailed: false, blinded: false }, { name: 'batFlight', path: pathToHealing(state.tiles, cell, dir) })
+  return go({ ...patchPlayer(bolt(state), soberOf(state)), spent: [], nailed: false, blinded: false }, { name: 'batFlight', path: pathToHealing(state.tiles, cell, dir) })
 }
 
-function retreat(state: GameState): GameState {
+/** Walka się kończy, więc ogień na potworze gaśnie. */
+function douse(state: GameState): GameState {
+  const { monster } = currentTile(state)
+  return monster?.burning ? patchTile(state, { monster: { ...monster, burning: undefined } }) : state
+}
+
+function retreat(before: GameState): GameState {
+  const state = douse(before)
   const { cell, dir } = currentPlayer(state)
   const path = pathToSafety(state.tiles, cell, turnDir(dir, 2))
   return retreatStep({ ...state, spent: [], nailed: false, blinded: false }, path, 0)
@@ -933,13 +1140,14 @@ function retreat(state: GameState): GameState {
 const dirBetween = (from: Cell, to: Cell): Dir => DIRS.find((dir) => sameCell(neighbour(from, dir), to))!
 
 function retreatStep(state: GameState, path: readonly Cell[], step: number): GameState {
-  if (step >= path.length - 1) return collapse(state)
+  // Opętane ciało ucieka już po pierwszym ciosie, a duch krasnala z niego wylatuje.
+  if (step >= path.length - 1) return currentPlayer(state).hp > 0 && isHelpless(state) ? release(state) : collapse(state)
   const dir = dirBetween(path[step], path[step + 1])
   return go(patchPlayer(state, { dir }), { name: 'retreat', path, step, dir })
 }
 
 /** Omdlenie zabiera też strach, panikę i udrękę: inaczej klątwa powalałaby gracza bez końca. Kmicic ma jeszcze siły, żeby się czołgać. */
-const faintOf = ({ hero, beast, hangover }: Player): Partial<Player> => ({ downed: true, crawl: hero === 'kmicic' ? CRAWL_STEPS : 0, fear: 0, panic: 0, cursed: false, beast: false, hangover: beast ? HANGOVER : hangover })
+const faintOf = ({ hero, locked, beast, hangover }: Player): Partial<Player> => ({ downed: true, crawl: hero === 'kmicic' && !locked ? CRAWL_STEPS : 0, fear: 0, panic: 0, cursed: false, beast: false, riding: false, behind: null, hangover: beast ? HANGOVER : hangover })
 
 /** Gracz traci przytomność. */
 const collapse = (state: GameState): GameState =>
@@ -957,6 +1165,12 @@ function crawlForward(state: GameState, resting: boolean): GameState {
   return go(patchPlayer(state, { crawl: crawl - 1 }), { name: 'crawl', from: cell, to, dir, resting })
 }
 
+/** Czy leżący ma siły i drogę, żeby wydostać się spod potwora. */
+const canCrawlAway = (state: GameState): boolean => {
+  const { crawl, cell } = currentPlayer(state)
+  return crawl > 0 && canCrawlOut(state.tiles, cell, crawl)
+}
+
 /** Otwiera wybór rzeczy do wyrzucenia. Nie kosztuje to ruchu. */
 const openPack = (state: GameState): GameState => (belongingsOf(currentPlayer(state)).length > 0 ? go(state, { name: 'drop' }) : notify(state, 'nothingToDrop'))
 
@@ -971,8 +1185,10 @@ function dropItem(state: GameState, index: number): GameState {
 
 /** Papug zagląda w ciemność, na którą patrzy: raz na turę i bez straty ruchu. */
 function scout(state: GameState): GameState {
-  const { hero, cell, dir } = currentPlayer(state)
+  const player = currentPlayer(state)
+  const { hero, cell, dir } = player
   if (hero !== 'papug') return state
+  if (player.locked) return notify(state, 'lockedOut')
   if (state.scouted) return notify(state, 'scoutSpent')
   if (passageAt(state.tiles, cell, dir) !== 'dark') return notify(state, 'scoutWhere')
   return drawCards(state, neighbour(cell, dir), dir, true)
@@ -985,7 +1201,9 @@ export const glideTime = (path: readonly Cell[]): number => Math.min(DURATION.gl
 function openRoost(state: GameState): GameState {
   const player = currentPlayer(state)
   if (player.hero !== 'papug') return state
-  const options = otherIndexes(state)
+  if (player.locked) return notify(state, 'lockedOut')
+  // Kogo zasłania gruz, na tego ramieniu nie usiądzie.
+  const options = otherIndexes(state).filter((index) => !tileAt(state.tiles, state.players[index].cell)!.rubble)
   if (options.length === 0) return notify(state, 'flyAlone')
   return state.movesLeft < movesOf(player) ? notify(state, 'flyTired') : go(state, { name: 'roost', options, choice: 0 })
 }
@@ -996,6 +1214,62 @@ function perchOn(state: GameState, host: PlayerIndex, path: readonly Cell[]): Ga
   const healed = patchPlayer(state, { hp: Math.min(PLAYER_MAX_HP, hp + PERCH_HEAL) }, host)
   const dir = path.length > 1 ? dirBetween(path[path.length - 2], path[path.length - 1]) : currentPlayer(state).dir
   return go(patchPlayer(healed, { cell, dir, heading: dir }), { name: 'perch', host })
+}
+
+/** Róg przywołuje zeberopodobnego raz na turę i tylko zanim Wernyhora ruszy pieszo; ten sam klawisz potem z niego zsadza. */
+function callMount(state: GameState): GameState {
+  const player = currentPlayer(state)
+  if (player.hero !== 'wernyhora') return state
+  if (player.locked) return notify(state, 'lockedOut')
+  if (player.riding) return go(state, { name: 'dismount' })
+  if (state.rode) return notify(state, 'hornSpent')
+  return state.movesLeft < movesOf(player) ? notify(state, 'hornTired') : go(state, { name: 'horn' })
+}
+
+/** Czemu Wernyhora nie może teraz zasypać pola za sobą; null – może. Krąg, źródła i teleporty trzyma magia. */
+export function buryBar(state: GameState): NoticeCode | null {
+  const { riding, behind, cell } = currentPlayer(state)
+  const tile = behind && tileAt(state.tiles, behind)
+  if (!riding || !behind || !tile || stepsBetween(state.tiles, cell, behind) !== 1 || tile.rubble) return 'buryWhere'
+  if (state.buried) return 'burySpent'
+  if (tile.healing || tile.portal !== null) return 'buryHoly'
+  return tile.monster ? 'buryFoe' : null
+}
+
+/** Zeberopodobny wali w strop i pole za jeźdźcem znika pod gruzem. Nie kosztuje to ruchu, ale udaje się raz na turę. */
+function bury(state: GameState): GameState {
+  const { hero, cell, behind, locked } = currentPlayer(state)
+  if (hero !== 'wernyhora') return state
+  if (locked) return notify(state, 'lockedOut')
+  const bar = buryBar(state)
+  if (bar) return notify(state, bar)
+  const victims = otherIndexes(state).filter((index) => sameCell(state.players[index].cell, behind!))
+  const dir = dirBetween(cell, behind!)
+  return go(patchPlayer({ ...state, buried: true }, { dir }), { name: 'bury', target: behind!, dir, victims })
+}
+
+/** Strop runął: kto tam stał, traci życie i ucieka na najbliższe wolne pole. Rzeczy zostają pod gruzem. */
+function caveIn(state: GameState, target: Cell, victims: readonly PlayerIndex[]): GameState {
+  const rider = currentPlayer(state).cell
+  let next = state
+  for (const index of victims) {
+    const victim = next.players[index]
+    const taken = new Set(next.players.filter((_, i) => i !== index).map(({ cell }) => cellKey(cell)))
+    const path = escapePath(next.tiles, target, rider, taken)
+    const dir = dirBetween(path[path.length - 2], path[path.length - 1])
+    const hp = Math.max(0, victim.hp - RUBBLE.damage)
+    next = patchPlayer(next, { cell: path[path.length - 1], dir, heading: dir, hp, ...(hp === 0 && !victim.downed && faintOf(victim)) }, index)
+  }
+  return patchTile(patchPlayer(next, { behind: null }), { rubble: RUBBLE.digs }, target)
+}
+
+/** Kilof w dłoń: każde machnięcie kosztuje ruch, a o tym, czy gruz ustąpi, decyduje kostka. */
+function dig(state: GameState, dir: Dir): GameState {
+  const { cell, riding } = currentPlayer(state)
+  if (riding) return notify(state, 'rideRubble')
+  if (state.movesLeft === 0) return notify(state, 'noMoves')
+  const roll = pick(state.rng, PLAYER_DIE)
+  return go({ ...state, rng: roll.rng, movesLeft: state.movesLeft - 1 }, { name: 'dig', target: neighbour(cell, dir), dir, face: roll.value })
 }
 
 /** Łowca wbija gwóźdź i cofa czas; na wylot przebita dłoń od razu słabnie. */
@@ -1009,8 +1283,11 @@ function driveNail(state: GameState): GameState {
 
 /** Klawisz bestii: przemiana, a kto już się zmienił, wybiera ofiarę. */
 function callBeast(state: GameState): GameState {
-  const { hero, beast, kills, hangover } = currentPlayer(state)
+  const { hero, beast, kills, hangover, locked } = currentPlayer(state)
   if (hero !== 'lowca') return state
+  if (locked) return notify(state, 'lockedOut')
+  // W cudzym ciele krasnal nie obudzi ani nie poprowadzi bestii.
+  if (isHelpless(state)) return notify(state, 'notHungry')
   if (beast) return state.phase.name === 'explore' ? openHunt(state) : state
   if (!isHungry(state)) return notify(state, hangover > 0 ? 'hungover' : othersOf(state).some(isSpared) ? 'spared' : 'notHungry')
   // Zapach rannego budzi bestię sam z siebie, więc licznika wtedy nie zużywa.
@@ -1069,6 +1346,8 @@ function interact(state: GameState): GameState {
     case 'swap':
       // Kto ma jedno miejsce na broń, nie ma z czego wybierać.
       return currentPlayer(state).weapons.length > 1 ? go(state, { name: 'swap', item: interaction.item }) : swapWeapon(state, interaction.item, 0)
+    case 'weld':
+      return go(state, { name: 'weld', from: interaction.item, into: interaction.into })
     case 'full':
       return notify(state, 'inventoryFull')
     case 'noGrip':
@@ -1076,6 +1355,23 @@ function interact(state: GameState): GameState {
     default:
       return state
   }
+}
+
+/** Dwie takie same bronie stają się jedną, mocniejszą. */
+function weld(state: GameState, from: WeaponKind, into: WeaponKind): GameState {
+  const { items } = currentTile(state)
+  const { weapons } = currentPlayer(state)
+  const taken = patchTile(state, { items: items.toSpliced(items.indexOf(from), 1) })
+  return notify(go(patchPlayer(taken, { weapons: weapons.toSpliced(weapons.indexOf(from), 1, into) }), { name: 'explore' }), 'welded')
+}
+
+/** Pies spawacz opuszcza maskę, żeby widzieć na zielono; po ciemku i tak jej nie zdejmie. */
+function flipMask(state: GameState): GameState {
+  const { hero, mask, locked } = currentPlayer(state)
+  if (hero !== 'spawacz') return state
+  if (locked) return notify(state, 'lockedOut')
+  const flipped = patchPlayer(state, { mask: !mask })
+  return notify(flipped, !mask ? 'masked' : isMasked(flipped) ? 'maskStays' : 'unmasked')
 }
 
 /** Broń z wybranego miejsca ląduje na ziemi, a ręka sięga po nową. */
@@ -1104,8 +1400,10 @@ function stow(state: GameState, item: ItemKind, slot: number): GameState {
 
 /** Gracze mają tury po kolei, a po ostatnim przychodzą potwory. Światło Szamanki gaśnie. */
 function endTurn(state: GameState): GameState {
+  if (isHelpless(state)) return release(state)
   const player = currentPlayer(state)
-  const sober = patchPlayer(state, { hangover: Math.max(0, player.hangover - 1) })
+  // Klątwy krasnala trzymają do końca tury ofiary.
+  const sober = patchPlayer(state, { hangover: Math.max(0, player.hangover - 1), slowed: false, disarmed: false, silenced: false })
   const dark = player.hero === 'szamanka' ? { ...sober, glow: null } : sober
   const next = state.current + 1
   return next < state.players.length ? beginTurn(dark, next as PlayerIndex) : prowl(dark)
@@ -1113,11 +1411,12 @@ function endTurn(state: GameState): GameState {
 
 /** Zaczyna się tura gracza. Kto w poprzedniej odzyskał siły na ziemi, teraz wstaje, a leżący Kmicic znów może się czołgać. */
 function beginTurn(state: GameState, current: PlayerIndex): GameState {
-  const { downed, hp, hero } = state.players[current]
+  const { downed, hp, hero, locked } = state.players[current]
   const tiles = drinkBlood(state.tiles)
-  const next = { ...state, tiles, current, movesLeft: HERO_RULES[hero].moves, prowling: false, scouted: false }
+  const { riding } = state.players[current]
+  const next = { ...state, tiles, current, movesLeft: movesOf(state.players[current]), prowling: false, scouted: false, rode: riding, buried: false, hexed: false }
   const lying = downed && hp === 0
-  return callTo(state, go(patchPlayer(next, { downed: lying, crawl: lying && hero === 'kmicic' ? CRAWL_STEPS : 0 }), downed && !lying ? { name: 'rise' } : { name: 'turnIntro', ...(tiles !== state.tiles && { drank: true }) }))
+  return callTo(state, go(patchPlayer(next, { downed: lying, crawl: lying && hero === 'kmicic' && !locked ? CRAWL_STEPS : 0 }), downed && !lying ? { name: 'rise' } : { name: 'turnIntro', ...(tiles !== state.tiles && { drank: true }) }))
 }
 
 /** Zanim ruszy następny gracz, ranny boss chłepcze krew z ziemi i odzyskuje trochę życia. */
@@ -1149,7 +1448,7 @@ function prowl(state: GameState): GameState {
   const sober = tiles
   const moves: Prowl[] = []
   for (const { x, y, monster } of Object.values(state.tiles)) {
-    if (!monster || monster.dazed || prowling === 'still') continue
+    if (!monster || monster.dazed || MONSTERS[monster.kind].drowned || prowling === 'still') continue
     const most = PROWL_STEPS[prowling] * (MONSTERS[monster.kind].pace ?? 1)
     if (prowling === 'bloodthirsty') {
       const path = huntPath(tiles, { x, y }, most, standing, lying)
@@ -1207,6 +1506,8 @@ function finishPhase(state: GameState): GameState {
     case 'possess':
       return endChoice(state, phase.choice, phase.chosen)
     case 'rouse':
+      return go(state, { name: 'parade', heroes: state.players.length, joke: state.players.some(({ hero }) => hero === 'spawacz') })
+    case 'parade':
       return go(state, { name: 'wake' })
     case 'rise':
     case 'wake':
@@ -1215,6 +1516,8 @@ function finishPhase(state: GameState): GameState {
       const player = currentPlayer(state)
       if (!player.downed) {
         if (!player.cursed) {
+          // Potwór, który pokonał kogoś innego, mógł zostać nad leżącym.
+          if (currentTile(state).monster) return meet(state, 'again')
           const ready = go(state, { name: 'explore' })
           return phase.drank ? notify(ready, 'bossDrank') : ready
         }
@@ -1225,9 +1528,27 @@ function finishPhase(state: GameState): GameState {
       return go({ ...patchPlayer(state, { hp: player.hp + 1 }), movesLeft: 0 }, { name: 'rest' })
     }
     case 'walk':
-      return arrive(patchPlayer(state, { cell: phase.to, heading: phase.dir }))
+      return arrive(patchPlayer(state, { cell: phase.to, heading: phase.dir, behind: phase.riding ? phase.from : null }))
     case 'event':
-      return phase.event === 'chest' ? go(state, { name: 'explore' }) : attackBy(state, currentTile(state).monster!.kind)
+      if (phase.event === 'chest') return go(state, { name: 'explore' })
+      // Kogo pies spawacz odkryje w ciemnej komnacie, tego na powitanie podpala.
+      if (phase.meeting === 'first' && isSkilled(currentPlayer(state), 'spawacz') && !isHelpless(state) && !currentTile(state).lit) return go(state, { name: 'ignite' })
+      return attackBy(state, currentTile(state).monster!.kind)
+    case 'trip':
+      return rollFoeDie(state, false, true)
+    case 'ignite': {
+      const monster = currentTile(state).monster!
+      return attackBy(patchTile(state, { monster: { ...monster, burning: BURN.turns } }), monster.kind)
+    }
+    case 'burn': {
+      const monster = currentTile(state).monster!
+      const hp = Math.max(0, monster.hp - BURN.damage)
+      const left = (monster.burning ?? 1) - 1
+      const burnt = patchTile(state, { monster: { ...monster, hp, burning: left > 0 ? left : undefined } })
+      return hp === 0 ? beginFinish(burnt) : rollFoeDie(burnt, true)
+    }
+    case 'weld':
+      return weld(state, phase.from, phase.into)
     case 'dodge': {
       const { by, attack, total, keys, rapid } = phase
       return go(state, { name: 'dodgeResult', by, attack, total, keys, outcome: 'tooSlow', ...(rapid && { rapid }) })
@@ -1243,8 +1564,8 @@ function finishPhase(state: GameState): GameState {
       if (phase.attack < phase.total) return nextAttack(state, phase.by, phase.attack + 1, phase.total, phase.keys)
       if (isScare(phase.by)) return go(state, { name: 'scareGone', scare: phase.by })
       // Cała sekwencja bez błędu: Szamanka oślepia potwora światłem, a Papug strzela mu w nogę.
-      if (currentPlayer(state).hero === 'szamanka') return go(state, { name: 'glow', fighting: true })
-      return go(state, currentPlayer(state).hero === 'papug' ? { name: 'aim', second: false } : { name: 'playerRoll' })
+      if (isSkilled(currentPlayer(state), 'szamanka')) return go(state, { name: 'glow', fighting: true })
+      return go(state, isSkilled(currentPlayer(state), 'papug') && !isHelpless(state) ? { name: 'aim', second: false } : { name: 'playerRoll' })
     case 'aim':
       return shoot(state, phase.second)
     case 'shot': {
@@ -1271,19 +1592,19 @@ function finishPhase(state: GameState): GameState {
       return belongingsOf(state.players[phase.victim]).length > 1 ? go(state, { name: 'loot', victim: phase.victim }) : plunder(state, phase.victim, 0)
     case 'playerStrike': {
       const monster = currentTile(state).monster!
-      const hp = Math.max(0, monster.hp - damageOf(currentPlayer(state), phase))
+      const hp = Math.max(0, monster.hp - blowOf(state, phase))
       return go(patchTile(state, { monster: { ...monster, hp } }), { ...phase, name: 'playerHit' })
     }
     case 'playerHit': {
       if (currentTile(state).monster!.hp === 0) return beginFinish(state)
-      return damageOf(currentPlayer(state), phase) > 0 ? stun(state) : rollFoeDie(state)
+      return blowOf(state, phase) > 0 ? stun(state) : rollFoeDie(state)
     }
     case 'finish':
       return slay(state)
     case 'blow': {
-      const { kind, keys, step } = phase
-      if (step === keys.length - 1) return go(state, { name: 'gore', kind })
-      return go(state, { name: 'finish', kind, keys, step: step + 1, lead: FINISH.gap, ms: FINISHERS[kind].ms - FINISH.faster * (step + 1) })
+      const { kind, style, keys, step } = phase
+      if (step === keys.length - 1) return go(state, { name: 'gore', kind, style })
+      return go(state, { name: 'finish', kind, style, keys, step: step + 1, lead: FINISH.gap, ms: FINISHERS[kind].ms - FINISH.faster * (step + 1) })
     }
     case 'gore':
       return slay(state, true)
@@ -1303,11 +1624,21 @@ function finishPhase(state: GameState): GameState {
       return phase.spell === 'healing' ? takeOff(state) : curseSomeone(state)
     case 'curseStrike':
       return notify(go(state, { name: 'explore' }), state.players[phase.victim].downed ? 'victimDown' : 'curseLaid')
+    case 'incant':
+      // Czas na kłódkę minął.
+      return notify(afterKill(state), 'lockLost')
+    case 'hexCast':
+      return go(layHex(state, phase.hex, phase.victim), { name: 'hexStrike', hex: phase.hex, victim: phase.victim })
+    case 'hexStrike':
+      if (phase.hex === 'possess') return possess(state, phase.victim)
+      if (phase.hex !== 'lock') return notify(go(state, { name: 'explore' }), `${phase.hex}Laid`)
+      return notify(afterKill(state), 'lockLaid')
     case 'curseBite':
-      return currentPlayer(state).hp > 0 ? notify(go(state, { name: 'explore' }), 'cursed') : collapse({ ...state, movesLeft: 0 })
+      if (currentPlayer(state).hp === 0) return collapse({ ...state, movesLeft: 0 })
+      return currentTile(state).monster ? meet(state, 'again') : notify(go(state, { name: 'explore' }), 'cursed')
     case 'batFlight': {
       const [before, cell] = phase.path.slice(-2)
-      const healthy = { hp: PLAYER_MAX_HP, fear: 0, panic: 0, cursed: false, mauled: false, wounds: 0 }
+      const healthy = { ...cured(currentPlayer(state)), fear: 0, panic: 0 }
       if (!cell) return go(patchPlayer(state, healthy), { name: 'batLand' })
       const dir = dirBetween(before, cell)
       return go(patchPlayer(state, { ...healthy, cell, dir, heading: dir }), { name: 'batLand' })
@@ -1324,11 +1655,12 @@ function finishPhase(state: GameState): GameState {
       return go(patchPlayer(state, { hp }), { ...phase, name: 'foeHit' })
     }
     case 'foeHit':
-      return currentPlayer(state).hp > 0 ? go(state, { name: 'playerRoll' }) : retreat({ ...state, movesLeft: 0 })
+      return currentPlayer(state).hp > 0 && !(isHelpless(state) && phase.face > 0) ? go(state, { name: 'playerRoll' }) : retreat({ ...state, movesLeft: 0 })
     case 'retreat':
       return retreatStep(patchPlayer(state, { cell: phase.path[phase.step + 1], heading: phase.dir }), phase.path, phase.step + 1)
     case 'fall':
       if (currentPlayer(state).crawl > 0 && currentTile(state).healing) return go(state, { name: 'heal', rising: true })
+      if (isHelpless(state)) return release(state)
       return state.prowling ? ambush(state) : go(state, { name: 'downed' })
     case 'crawl': {
       const moved = patchPlayer(state, { cell: phase.to, heading: phase.dir })
@@ -1355,6 +1687,22 @@ function finishPhase(state: GameState): GameState {
     case 'perch':
       if (currentTile(state).monster) return meet(state, 'again')
       return notify(go(state, { name: 'explore' }), 'perched')
+    case 'horn':
+      return notify(go({ ...patchPlayer(state, { riding: true, behind: null }), movesLeft: movesOf({ ...currentPlayer(state), riding: true }), rode: true }, { name: 'explore' }), 'mounted')
+    case 'dismount':
+      return notify(go(bolt(state), { name: 'explore' }), 'dismounted')
+    case 'bury': {
+      const fallen = caveIn(state, phase.target, phase.victims)
+      return phase.victims.length > 0 ? go(fallen, { name: 'crushed', victims: phase.victims }) : notify(go(fallen, { name: 'explore' }), 'buried')
+    }
+    case 'crushed':
+      return notify(go(state, { name: 'explore' }), 'buried')
+    case 'dig': {
+      const { target, face } = phase
+      if (face < RUBBLE.face) return notify(go(state, { name: 'explore' }), 'digFailed')
+      const left = tileAt(state.tiles, target)!.rubble! - 1
+      return notify(go(patchTile(state, { rubble: left }, target), { name: 'explore' }), left > 0 ? 'digMore' : 'dugOut')
+    }
     case 'pickup':
       return stow(state, phase.item, phase.slot)
     case 'unlock': {
@@ -1371,7 +1719,7 @@ function finishPhase(state: GameState): GameState {
       if (currentPlayer(state).hp > 0) return enterTile(state)
       return currentTile(state).monster ? retreat({ ...state, movesLeft: 0 }) : collapse({ ...state, movesLeft: 0 })
     case 'scareGone': {
-      if (currentPlayer(state).hero === 'szamanka') return go(state, { name: 'glow', fighting: false })
+      if (isSkilled(currentPlayer(state), 'szamanka')) return go(state, { name: 'glow', fighting: false })
       const next = enterTile(state)
       return next.phase.name === 'explore' ? notify(next, 'scareGone') : next
     }
@@ -1381,7 +1729,7 @@ function finishPhase(state: GameState): GameState {
       return notify(go(patchPlayer(state, { candle: true }), { name: 'explore' }), 'candleLit')
     case 'heal': {
       const { downed } = currentPlayer(state)
-      const healed = patchPlayer(state, { hp: PLAYER_MAX_HP, downed: false, crawl: 0, cursed: false, mauled: false, wounds: 0 })
+      const healed = patchPlayer(state, { ...cured(currentPlayer(state)), downed: false, crawl: 0 })
       if (!downed) return notify(go(healed, { name: 'explore' }), 'healed')
       // Kto się doczołgał, wstaje od razu, ale ruszy się dopiero w następnej turze.
       if (state.prowling) return ambush(healed)
@@ -1391,15 +1739,16 @@ function finishPhase(state: GameState): GameState {
     case 'portalIn': {
       // Po drugiej stronie gracz stoi plecami do teleportu.
       const dir = turnDir(tileAt(state.tiles, phase.to)!.portal!, 2)
-      return go(patchPlayer(state, { cell: phase.to, dir, heading: dir }), { name: 'portalOut' })
+      return go(patchPlayer(state, { cell: phase.to, dir, heading: dir, behind: null }), { name: 'portalOut' })
     }
     case 'portalOut':
       return arrive(state)
     case 'foeDead':
       // Śmierć bossa kończy grę: pogromca bierze skarb, a potem liczymy punkty.
       if (MONSTERS[phase.kind].boss) return go(patchPlayer(state, { points: currentPlayer(state).points + TREASURE }), { name: 'trophy' })
-      if (currentPlayer(state).beast) return calmDown(state, false)
-      return state.prowling ? ambush(state) : go(state, { name: 'explore' })
+      // Kto utopił utopca, może zamknąć kogoś na kłódkę; w pojedynkę nie ma kogo.
+      if (MONSTERS[phase.kind].drowned && otherIndexes(state).length > 0) return go(state, { name: 'incant', hex: 'lock', ms: LOCK_TIME, score: null, lifted: false })
+      return afterKill(state)
     case 'trophy':
       return go(state, { name: 'finale' })
     case 'prowl':
@@ -1444,10 +1793,13 @@ export function reduce(state: GameState, action: Action): GameState {
           return state
       }
 
+    case 'parade':
+      return action.type === 'skip' ? finishPhase(state) : state
+
     case 'world':
       switch (action.type) {
         case 'setWorld':
-          return { ...state, world: action.world }
+          return patchTile({ ...state, world: action.world }, { scale: SIZES[action.world.size] }, START)
         case 'enterWorld':
           return go(state, { name: 'rouse' })
         case 'cancel': {
@@ -1476,8 +1828,16 @@ export function reduce(state: GameState, action: Action): GameState {
           return scout(state)
         case 'fly':
           return openRoost(state)
+        case 'horn':
+          return callMount(state)
+        case 'bury':
+          return bury(state)
+        case 'mask':
+          return flipMask(state)
         case 'beast':
           return callBeast(state)
+        case 'grimoire':
+          return openGrimoire(state)
         case 'useItem':
           if (isSpell(currentPlayer(state).items[action.slot])) return beginRitual(state, action.slot)
           return state
@@ -1536,6 +1896,27 @@ export function reduce(state: GameState, action: Action): GameState {
         default:
           return state
       }
+
+    case 'grimoire':
+      switch (action.type) {
+        case 'aimPortal':
+          return GNOME_HEXES[action.index] ? { ...state, phase: { ...phase, choice: action.index } } : state
+        case 'travel':
+          return go(state, { name: 'incant', hex: GNOME_HEXES[phase.choice], ms: null, score: null, lifted: false })
+        case 'cancel':
+          return go(state, { name: 'explore' })
+        default:
+          return state
+      }
+
+    case 'incant':
+      if (action.type === 'drawSpell') return drawSpell(state, action.stroke)
+      if (action.type !== 'cancel') return state
+      return phase.hex === 'lock' ? afterKill(state) : go(state, { name: 'grimoire', choice: GNOME_HEXES.findIndex((hex) => hex === phase.hex) })
+
+    case 'hex':
+      if (action.type === 'aimPortal') return phase.options[action.index] === undefined ? state : { ...state, phase: { ...phase, choice: action.index } }
+      return action.type === 'travel' ? go(state, { name: 'hexCast', hex: phase.hex, victim: phase.options[phase.choice] }) : state
 
     case 'finish':
       return action.type === 'finishKey' ? pressFinish(state, action.key, action.overlap) : state
@@ -1611,8 +1992,8 @@ export function reduce(state: GameState, action: Action): GameState {
         case 'forward':
           return crawlForward(state, phase.name === 'rest')
         case 'endTurn':
-          // Pod potworem nie da się leżeć do rana, a `crawlForward` pilnuje, że jest jak stamtąd wyjść.
-          return currentTile(state).monster ? notify(state, 'crawlStay') : endTurn(state)
+          // Kto może wyczołgać się spod potwora, nie będzie pod nim leżał do rana; reszta udaje trupa.
+          return currentTile(state).monster && canCrawlAway(state) ? notify(state, 'crawlStay') : endTurn(state)
         default:
           return state
       }

@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { CURSE, PERCH_HEAL, SHOT_DAMAGE, SPELLS, TREASURE } from '../game/config.ts'
+import { BURN, CURSE, PERCH_HEAL, RUBBLE, SHOT_DAMAGE, SPELLS, TREASURE } from '../game/config.ts'
 import { tileAt } from '../game/dungeon.ts'
-import { currentPlayer, currentTile, damageOf, isBotTurn, isHotseat } from '../game/reducer.ts'
+import { blowOf, currentTile, isBotTurn, isHotseat } from '../game/reducer.ts'
 import type { GameState, Phase } from '../game/types.ts'
 import { FOCAL, type Camera } from '../render/camera.ts'
+import { fatalityOf } from '../render/finisher.ts'
 import { QUARTER, turnBetween } from '../render/gaze.ts'
 import { HEX, PLAYER_LOOKS } from '../render/palette.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { drawWarning, WARNING_SIZE } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
 import { SprayText } from './SprayText.tsx'
-import { MONSTER_TEXT, pointsText } from './text.ts'
+import { HEX_TEXT, ITEM_NAMES, MONSTER_TEXT, pointsText } from './text.ts'
 
 /** Bez karty graficznej nie da się narysować lochu: mówimy, co z tym zrobić. */
 export function Unsupported() {
@@ -44,6 +45,10 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
       return { text: phase.seen ? '-1 ŻYCIE!' : 'ZA PÓŹNO! -1', color: HEX.rose }
     case 'scareGone':
       return { text: 'UNIK!', color: HEX.greenLight }
+    case 'trip':
+      return { text: 'BĘC!', color: HEX.orange }
+    case 'hexStrike':
+      return { text: `GRACZ ${phase.victim + 1}: ${HEX_TEXT[phase.hex].banner}`, color: PLAYER_LOOKS[phase.victim].hex }
     case 'curseStrike':
       return { text: `GRACZ ${phase.victim + 1}: ${state.players[phase.victim].downed ? 'PADA!' : `-${CURSE.strike}!`}`, color: PLAYER_LOOKS[phase.victim].hex }
     case 'maul':
@@ -60,10 +65,24 @@ function bannerOf(state: GameState): { text: string; color: string } | null {
       return phase.fighting ? { text: 'OŚLEPIONY!', color: HEX.greenLight } : null
     case 'lure':
       return tileAt(state.tiles, phase.target)?.monster ? { text: 'ZBITY Z TROPU!', color: HEX.greenLight } : { text: 'SKRZYNIA!', color: HEX.yellow }
+    case 'horn':
+      return { text: 'DO MNIE, ZEBEROPODOBNY!', color: HEX.pale }
+    case 'bury':
+      return { text: 'STROP SIĘ WALI!', color: HEX.rose }
+    case 'crushed':
+      return { text: `${phase.victims.map((victim) => `GRACZ ${victim + 1}`).join(', ')}: -${RUBBLE.damage} ŻYCIA!`, color: PLAYER_LOOKS[phase.victims[0]].hex }
+    case 'dig':
+      return phase.face >= RUBBLE.face ? { text: `KOSTKA: ${phase.face} – GRUZ PĘKA!`, color: HEX.greenLight } : { text: `KOSTKA: ${phase.face} – GRUZ TRZYMA`, color: HEX.steel }
+    case 'weld':
+      return { text: phase.into === 'wrecker' ? 'MIECZ ROZPIERDOLU!' : `ZESPAWANE: ${ITEM_NAMES[phase.into].name.toUpperCase()}!`, color: HEX.yellow }
+    case 'ignite':
+      return { text: 'PODPALONY!', color: '#9fd4ff' }
+    case 'burn':
+      return { text: `PŁONIE: -${BURN.damage}`, color: HEX.orange }
     case 'perch':
       return { text: `GRACZ ${phase.host + 1}: +${PERCH_HEAL} ŻYCIA!`, color: PLAYER_LOOKS[phase.host].hex }
     case 'gore':
-      return { text: 'DESTRUKCJA!', color: HEX.rose }
+      return { text: fatalityOf(phase).name, color: HEX.rose }
     case 'foeDead':
       return { text: 'ZWYCIĘSTWO!', color: HEX.greenLight }
     default:
@@ -80,8 +99,19 @@ export function Banner({ state }: { state: GameState }) {
   const low = phase.name === 'event' && phase.event === 'monster' && currentTile(state).monster?.kind !== 'rat'
   const place = phase.name === 'turnIntro' ? 'banner banner--center' : low ? 'banner banner--low' : 'banner'
   return (
-    <div className={place} data-late={phase.name === 'event' && phase.boss} data-testid="baner">
+    <div className={place} data-brief={phase.name === 'gore'} data-late={(phase.name === 'event' && phase.boss) || phase.name === 'dig'} data-debut={phase.name === 'event' && phase.event === 'monster' && phase.meeting === 'first' ? (phase.boss ? 'boss' : 'foe') : undefined} data-testid="baner">
       <SprayText key={state.phaseId} text={banner.text} color={banner.color} size={3} />
+    </div>
+  )
+}
+
+/** Na koniec wykończeniówki: wielki, krwawy napis, który spada na ekran. */
+export function Fatality() {
+  return (
+    <div className="fatality" data-testid="fatality" role="alert">
+      <div className="fatality__text">
+        <SprayText text="FATALITY" color="#c8101e" size={9} />
+      </div>
     </div>
   )
 }
@@ -91,7 +121,7 @@ export function DamageNumber({ state, camera }: { state: GameState; camera: Came
   const { phase, phaseId } = state
   if (phase.name !== 'playerHit' && phase.name !== 'foeHit' && phase.name !== 'spellHit' && phase.name !== 'shot') return null
   const own = phase.name === 'foeHit'
-  const damage = phase.name === 'foeHit' ? phase.face : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : phase.name === 'shot' ? SHOT_DAMAGE : damageOf(currentPlayer(state), phase)
+  const damage = phase.name === 'foeHit' ? phase.face : phase.name === 'spellHit' ? SPELLS[phase.spell].damage : phase.name === 'shot' ? SHOT_DAMAGE : blowOf(state, phase)
   const missed = damage === 0
   return (
     <DamageSpot key={phaseId} camera={camera} own={own} strong={own && !missed}>

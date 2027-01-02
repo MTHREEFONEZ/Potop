@@ -1,25 +1,28 @@
 import { useState, type ReactNode } from 'react'
-import { DEFAULT_WORLD, MONSTERS, TREASURE } from '../game/config.ts'
+import { DEFAULT_WORLD, MONSTERS, SIZES } from '../game/config.ts'
+import { mapSize } from '../game/dungeon.ts'
+import { encountersOf } from '../game/encounters.ts'
 import { MONSTER_KINDS } from '../game/reducer.ts'
-import type { Lighting, MonsterKind, Prowling, World } from '../game/types.ts'
+import type { DungeonSize, Lighting, MonsterKind, Prowling, World } from '../game/types.ts'
 import { C } from '../render/palette.ts'
 import { monsterMark } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { isKey, turnOf, useKeyboard, walkOf } from './hooks.ts'
 import { drawFrame } from './icons.ts'
 import { PixelCanvas } from './PixelCanvas.tsx'
-import { ITEM_NAMES, LIGHTING_TEXT, MONSTER_TEXT, pointsText, PROWLING_TEXT } from './text.ts'
+import { ITEM_NAMES, LIGHTING_TEXT, MONSTER_TEXT, PROWLING_TEXT, SIZE_TEXT } from './text.ts'
 
-const WINDOW = { width: 346, height: 158 }
+const WINDOW = { width: 346, height: 206 }
 const MARK = 9
 const frame = (b: PixelBuffer) => drawFrame(b, C.green, 96)
 
 const PROWLINGS = Object.keys(PROWLING_TEXT) as Prowling[]
+const DUNGEON_SIZES = Object.keys(SIZE_TEXT) as DungeonSize[]
 const LIGHTINGS = Object.keys(LIGHTING_TEXT) as Lighting[]
 
 /** Wiersze okna, od góry; ostatni to przyciski. */
-const ROW = { prowling: 0, monsters: 1, lighting: 2, buttons: 3 } as const
-const ROWS = 4
+const ROW = { size: 0, prowling: 1, monsters: 2, lighting: 3, buttons: 4 } as const
+const ROWS = 5
 
 /** Kliknięcie nie może odebrać grze klawiatury. */
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
@@ -35,10 +38,10 @@ interface Props {
 
 /** Ustawienia świata przed grą. Okno ma stały rozmiar, a opisy stałe miejsce, więc nic nie skacze. */
 export function WorldChoice({ world, onChange, onStart, onCancel }: Props) {
-  const [row, setRow] = useState<number>(ROW.prowling)
+  const [row, setRow] = useState<number>(ROW.size)
   const [kind, setKind] = useState<MonsterKind>(MONSTER_KINDS[0])
   const [button, setButton] = useState<0 | 1>(1)
-  const { prowling, monsters, lighting } = world
+  const { prowling, monsters, lighting, size } = world
   const toggle = (which: MonsterKind) =>
     onChange({ ...world, monsters: MONSTER_KINDS.filter((other) => monsters.includes(other) !== (other === which)) })
   const reset = () => onChange(DEFAULT_WORLD)
@@ -54,7 +57,8 @@ export function WorldChoice({ world, onChange, onStart, onCancel }: Props) {
     if (event.key === 'Escape') onCancel()
     else if (step !== 0) setRow((row + step + ROWS) % ROWS)
     else if (side !== 0) {
-      if (row === ROW.prowling) onChange({ ...world, prowling: cycle(PROWLINGS, prowling, side) })
+      if (row === ROW.size) onChange({ ...world, size: cycle(DUNGEON_SIZES, size, side) })
+      else if (row === ROW.prowling) onChange({ ...world, prowling: cycle(PROWLINGS, prowling, side) })
       else if (row === ROW.monsters) setKind(cycle(MONSTER_KINDS, kind, side))
       else if (row === ROW.lighting) onChange({ ...world, lighting: cycle(LIGHTINGS, lighting, side) })
       else setButton(button === 0 ? 1 : 0)
@@ -128,6 +132,13 @@ export function WorldChoice({ world, onChange, onStart, onCancel }: Props) {
         </header>
         <div className="world">
           {group(
+            ROW.size,
+            'Wielkość lochu',
+            <SizeNote world={world} />,
+            DUNGEON_SIZES.map((name) => option(ROW.size, SIZE_TEXT[name].name, name === size, `przelacz-${name}`, () => onChange({ ...world, size: name }))),
+            'radiogroup',
+          )}
+          {group(
             ROW.prowling,
             'Agresywność potworów',
             stuck ? 'Na wystawie nie ma ciemnych korytarzy, więc nigdzie nie pójdą.' : PROWLING_TEXT[prowling].text,
@@ -189,6 +200,18 @@ export function WorldChoice({ world, onChange, onStart, onCancel }: Props) {
   )
 }
 
+/** Ile czego będzie w lochu tej wielkości, z wybranymi potworami. */
+function SizeNote({ world: { monsters, size } }: { world: World }) {
+  const counts = encountersOf(monsters, size)
+  const chests = counts.get('chest')!
+  const beasts = [...counts.values()].reduce((sum, count) => sum + count, 0) - chests
+  return (
+    <>
+      Płytki: {mapSize(SIZES[size])}, potwory: {beasts}, skrzynie: {chests}.
+    </>
+  )
+}
+
 /** Opis wskazanego potwora, a gdy czegoś przez wybór zabraknie – ostrzeżenie. */
 function MonsterNote({ kind, monsters }: { kind: MonsterKind; monsters: readonly MonsterKind[] }) {
   if (monsters.length === 0) return <span className="world__warning">Bez potworów w komnatach są same skrzynie, ale bez kluczy.</span>
@@ -197,7 +220,7 @@ function MonsterNote({ kind, monsters }: { kind: MonsterKind; monsters: readonly
   if (boss && !monsters.includes(kind)) return <span className="world__warning">Bez Zebera gra się nie skończy: nikt nie policzy punktów.</span>
   return (
     <>
-      {MONSTER_TEXT[kind].name}: życie {hp}, {boss ? `boss, jest jeden. Jego śmierć daje ${pointsText(TREASURE)} punktu i kończy grę` : `zostawia ${ITEM_NAMES[drop!].take}`}.
+      {MONSTER_TEXT[kind].name}: życie {hp}, {boss ? 'boss. Czai się w drugiej połowie lochu, a jego śmierć kończy grę' : drop ? `zostawia ${ITEM_NAMES[drop].take}` : 'siedzi w kałuży, a kto go pokona, rzuca na kogoś kłódkę'}.
     </>
   )
 }

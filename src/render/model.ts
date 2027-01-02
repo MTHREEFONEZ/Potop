@@ -410,6 +410,74 @@ export class Model {
     }
   }
 
+  /** Zanurza gotowy model: co jest niżej niż `level`, ginie pod wodą. */
+  sink(level: number): void {
+    const { corners, faces } = this
+    const old = faces.splice(0)
+    for (let at = 0; at < old.length; at += FACE) {
+      const ring = old.slice(at, at + FACE)
+      if (ring.slice(0, 4).some((i) => corners[i * 3 + 1] > level)) faces.push(...ring)
+    }
+    for (let i = 1; i < corners.length; i += 3) corners[i] = Math.max(level, corners[i])
+  }
+
+  /**
+   * Przecina gotowy model płaszczyzną: pionową (`axis` 0, prawa strona od lewej) albo poziomą (1, góra od dołu).
+   * Obie połowy stają się osobnymi bryłami, a przekrój wypełnia `inside`. Potem można je rozsunąć przez `tear`.
+   */
+  slice(axis: 0 | 1, at: number, inside: Dye): void {
+    const { corners, faces } = this
+    const old = faces.splice(0)
+    const point = (i: number): Vec => [corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2]]
+    /** Ta sama krawędź przecina się zawsze w tym samym miejscu, a róg należy tylko do jednej z połów. */
+    const copies = new Map<string, number>()
+    const own = (p: Vec, key: string): number => {
+      let index = copies.get(key)
+      if (index === undefined) {
+        corners.push(...p)
+        copies.set(key, (index = corners.length / 3 - 1))
+      }
+      return index
+    }
+    const shift = this.part + 1
+    const rims = new Map<number, Vec[]>()
+    for (let f = 0; f < old.length; f += FACE) {
+      const ring = [...new Set(old.slice(f, f + 4))]
+      const [material, part] = [old[f + 4], old[f + 5]]
+      const id = Math.abs(part)
+      for (const upper of [false, true]) {
+        const name = upper ? id + shift : id
+        const kept: number[] = []
+        ring.forEach((i, n) => {
+          const j = ring[(n + 1) % ring.length]
+          const [p, q] = [point(i), point(j)]
+          const inP = p[axis] >= at === upper
+          const inQ = q[axis] >= at === upper
+          if (inP) kept.push(upper ? own(p, `${i}|${id}`) : i)
+          if (inP === inQ) return
+          const edge = between(p, q, (at - p[axis]) / (q[axis] - p[axis]))
+          kept.push(own(edge, `${Math.min(i, j)}-${Math.max(i, j)}|${name}`))
+          if (!upper) rims.set(id, [...(rims.get(id) ?? []), edge])
+        })
+        for (let n = 1; n + 1 < kept.length; n += 2) faces.push(kept[0], kept[n], kept[n + 1], kept[Math.min(n + 2, kept.length - 1)], material, part < 0 ? -name : name)
+      }
+    }
+    this.dyes.push(inside)
+    const ink = this.dyes.length - 1
+    const other = axis === 0 ? 1 : 0
+    for (const [id, rim] of rims) {
+      if (rim.length < 6) continue
+      // Bryły są wypukłe, więc przekrój to punkty ułożone po kolei dookoła środka.
+      const middle = rim.reduce((sum, p) => add(sum, p, 1 / rim.length), [0, 0, 0] as Vec)
+      const around = [...rim].sort((a, b) => Math.atan2(a[2] - middle[2], a[other] - middle[other]) - Math.atan2(b[2] - middle[2], b[other] - middle[other]))
+      for (const name of [id, id + shift]) {
+        const spots = around.map((p) => corners.push(...p) / 3 - 1)
+        for (let n = 1; n + 1 < spots.length; n += 2) faces.push(spots[0], spots[n], spots[n + 1], spots[Math.min(n + 2, spots.length - 1)], ink, -name)
+      }
+    }
+    this.part = shift * 2
+  }
+
   // ---------- Malowanie ----------
 
   /** Miejsce na ekranie punktu zapisanego w układzie całego modelu, po ostatnim `paint`. */

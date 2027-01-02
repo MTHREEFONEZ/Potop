@@ -4,6 +4,8 @@ import { drawCloseUp } from './closeup.ts'
 import { BEAST_SKIN, cane, HUNTER_SKIN, ironNail, pierced } from './hunter.ts'
 import { GOLD, LEATHER, PIT } from './inks.ts'
 import { add, between, dye, dyeOf, flat, jointOf, type Dye, type Model, type Vec } from './model.ts'
+import { GNOME_SKIN } from './krasnal.ts'
+import { WELDER_SKIN } from './spawacz.ts'
 import { C, sheer, tones, type Color, type PlayerLook } from './palette.ts'
 import { Brush, type BrushOptions, type Ink, type Surface } from './spray.ts'
 import type { Blade } from './weapons.ts'
@@ -27,12 +29,19 @@ export interface Outfit {
   furry?: boolean
   /** Czy ręka jest skrzydłem w piórach, a dłoń ptasią łapą. */
   feathered?: boolean
+  /** Czy przedramię okrywa stalowa zbroja. */
+  plated?: boolean
+  /** Czy dłoń tkwi w grubej rękawicy spawacza, a wyżej jest psia sierść. */
+  gloved?: boolean
+  /** Drugi rękaw krasnala: z innego materiału i na innej ręce. Na palcu tej dłoni jest pierścień. */
+  patched?: Dye
+  ringed?: boolean
   /** Które dłonie są przebite na wylot. */
   holes: { left: boolean; right: boolean }
 }
 
 /** Ten sam strój dla ręki rysowanej w lustrze: dziura zostaje w swojej dłoni. */
-export const mirrored = (outfit: Outfit): Outfit => ({ ...outfit, holes: { left: outfit.holes.right, right: outfit.holes.left } })
+export const mirrored = (outfit: Outfit): Outfit => ({ ...outfit, ...(outfit.patched && { sleeve: outfit.patched, patched: outfit.sleeve, ringed: !outfit.ringed }), holes: { left: outfit.holes.right, right: outfit.holes.left } })
 
 const CRIMSON = tones(9, '#22060d', '#4f101c', '#862032', '#b8313c', '#e8695f')
 const DUSK = tones(9, '#100c1a', '#211a33', '#3a2f50', '#574970', '#84739e')
@@ -48,7 +57,10 @@ const WAX = dye('#fff6da', '#eacb9a', '#b98a5c')
 const MOLTEN = dye('#fffbd8', '#fbe08a', '#d9a066')
 const LEATHER_CORD = dye('#a86a4c', '#74443a', '#432630')
 const WICK = flat('#1c1012')
+const PIT_DARK = flat('#120a10')
 const CHARCOAL = tones(9, '#0b0a0f', '#1c1a23', '#34323c', '#56535f', '#777380')
+const LEATHERS = tones(9, '#170b07', '#34190f', '#5e321d', '#8a5230', '#b67d4e')
+const PLUM_CLOTH = tones(9, '#140b12', '#2c1a26', '#4b2f40', '#6f485c', '#96708a')
 const GRAVE = tones(9, '#050409', '#0e0b16', '#1d1929', '#322d44', '#4d4763')
 /** Ciało i rękawy Czarnej damy lekko prześwitują. */
 const misty = (material: Dye, alpha: number): Dye => ({ ...material, tones: material.tones.map((color) => sheer(color, alpha)) })
@@ -66,6 +78,9 @@ export const outfitOf = (hero: BodyKind, { light, main, dark }: PlayerLook, woun
   if (hero === 'bestia') return { cloth: CHARCOAL, sleeve: BEAST_SKIN.fur, cuff, skin: BEAST_SKIN.hide, nail: BEAST_SKIN.claw, shining: false, furry: true, holes }
   if (hero === 'dama') return { cloth: GRAVE, sleeve: SHROUD, cuff, skin: PLASMA, nail: flat('#17121f'), shining: false, dusted: true, holes }
   if (hero === 'papug') return { cloth: CRIMSON, sleeve: SKY, cuff, skin: dye('#c2c4ca', '#85878f', '#4a4b55'), nail: dye('#6a6672', '#35323d', '#17151d'), shining: false, feathered: true, holes }
+  if (hero === 'wernyhora') return { cloth: CRIMSON, sleeve: dye('#f4f8fc', '#a6b2c2', '#525e74'), cuff, skin: dye('#aab4c4', '#687284', '#343b4b'), nail: dye('#e9eff5', '#aeb8c6', '#6d778a'), shining: false, plated: true, holes }
+  if (hero === 'spawacz') return { cloth: LEATHERS, sleeve: WELDER_SKIN.fur, cuff, skin: WELDER_SKIN.glove, nail: WELDER_SKIN.seam, shining: false, gloved: true, holes }
+  if (hero === 'krasnal') return { cloth: PLUM_CLOTH, sleeve: GNOME_SKIN.plum, patched: GNOME_SKIN.moss, cuff, skin: GNOME_SKIN.skin, nail: GNOME_SKIN.blush, shining: false, holes }
   return hero === 'kmicic'
     ? { cloth: CRIMSON, sleeve: RED_CLOTH, cuff, skin: PALE, nail: dye('#fff1e0', '#ffdcc0', '#d9987c'), shining: false, holes }
     : { cloth: DUSK, sleeve: LINEN, cuff, skin: FAIR, nail: dye('#ffe6d6', '#f0bfa6', '#b5786c'), shining: true, holes }
@@ -79,7 +94,7 @@ const clothOf = (outfit: Outfit, turn: number): Ink => ({
 })
 
 /** Przedramię od nadgarstka do łokcia: rękaw z wywiniętym mankietem, a u Szamanki także bransoleta, kamienie na sznurkach i futro. */
-function forearm(m: Model, { shining, dusted, furry, feathered, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
+function forearm(m: Model, { shining, dusted, furry, feathered, plated, gloved, patched, nail, sleeve, cuff, skin }: Outfit, wrist: Vec, elbow: Vec): void {
   const at = (t: number) => between(wrist, elbow, t)
   const ring = (from: number, to: number, radius: number, material: Dye) => m.tube([at(from), at(to)], [radius], material, { sides: 8 })
   if (shining) {
@@ -125,6 +140,44 @@ function forearm(m: Model, { shining, dusted, furry, feathered, sleeve, cuff, sk
     }
     return
   }
+  if (gloved) {
+    // Szeroki, skórzany mankiet z przeszyciem, opaska w kolorze gracza i kudły aż po łokieć.
+    m.tube([wrist, at(0.08)], [6.4, 8], skin, { sides: 8 })
+    m.tube([at(0.06), at(0.2), at(0.4)], [8.2, 11.4, 15], skin, { sides: 9 })
+    ring(0.385, 0.415, 15.6, nail)
+    ring(0.19, 0.205, 11.8, nail)
+    ring(0.25, 0.3, 13.2, cuff)
+    m.tube([at(0.4), at(0.6), at(1)], [11.6, 13.4, 15], sleeve, { sides: 8 })
+    for (let i = 0; i < 20; i++) {
+      const [turn, along] = [i * 2.4, 0.46 + (i / 20) * 0.44]
+      const out: Vec = [Math.cos(turn), Math.sin(turn), 0]
+      m.tube([add(at(along), out, 11), add(at(along - 0.08), out, 15.6)], [3, 0.3], i % 2 ? WELDER_SKIN.tufts : sleeve, { sides: 4 })
+    }
+    return
+  }
+  if (plated) {
+    // Rozszerzany mankiet rękawicy, a za nim karwasz z nitami i folgi na łokciu.
+    m.tube([wrist, at(0.07)], [6, 7.6], skin, { sides: 8 })
+    m.tube([at(0.05), at(0.16), at(0.22)], [7.8, 11.6, 13.4], sleeve, { sides: 9 })
+    ring(0.215, 0.24, 13.9, BRASS)
+    m.tube([at(0.22), at(0.44), at(0.62)], [10.4, 12, 12.6], sleeve, { sides: 9 })
+    ring(0.3, 0.35, 12.4, cuff)
+    for (let i = 0; i < 4; i++) m.tube([at(0.58 + i * 0.07), at(0.67 + i * 0.07)], [15 - (i % 2), 13.4], i % 2 ? skin : sleeve, { sides: 9 })
+    m.tube([at(0.84), at(1)], [14, 15], skin, { sides: 8 })
+    return
+  }
+  if (patched) {
+    // Rękaw jak worek, podszyty ciemnym płótnem, z łatą z drugiego materiału i grubą fastrygą.
+    m.tube([wrist, at(0.12)], [6, 6.8], skin, { sides: 7 })
+    m.tube([at(0.08), at(0.2)], [12.4, 13.6], GNOME_SKIN.hem, { sides: 9 })
+    m.tube([at(0.07), at(0.1)], [10.4, 10.4], PIT_DARK, { sides: 9 })
+    m.tube([at(0.19), at(0.36), at(0.54), at(0.72), at(1)], [13.2, 15.6, 14, 17.4, 17], sleeve, { sides: 9 })
+    ring(0.27, 0.31, 15.4, cuff)
+    const [x, y, z] = at(0.47)
+    m.patch([[x - 7, y - 6, z + 15], [x + 5, y - 8, z + 15.6], [x + 7, y + 5, z + 15], [x - 5, y + 7, z + 14.4]], patched)
+    for (const [dx, dy] of [[-6, 0], [0, -7], [6, -1], [1, 6]]) m.tube([[x + dx - 1.4, y + dy - 1.2, z + 15.8], [x + dx + 1.4, y + dy + 1.2, z + 15.8]], [0.5], WICK, { sides: 4 })
+    return
+  }
   // Fałdy: rękaw na przemian zwęża się i nabiera powietrza.
   m.tube([at(0), at(0.12), at(0.24), at(0.36), at(0.5), at(0.64), at(1)], [7.6, 8.8, 9.2, 12, 9.8, 13.8, 13], sleeve, { sides: 8 })
   m.tube([wrist, at(0.06)], [5.4, 6], skin, { sides: 6 })
@@ -166,7 +219,7 @@ function talons(m: Model, { skin, nail, furry, holes }: Outfit): Vec {
  * Pięść zaciśnięta na czymś, co stoi wzdłuż osi y i ma promień `round`. `way` 1 to prawa
  * ręka, −1 lewa. Zwraca nadgarstek.
  */
-function fist(m: Model, { skin, nail, holes }: Outfit, way: 1 | -1, round: number, middle: number): Vec {
+function fist(m: Model, { skin, nail, holes, ringed }: Outfit, way: 1 | -1, round: number, middle: number): Vec {
   const on = (x: number, y: number, z: number): Vec => [x * way, middle + y, z]
   m.ball(on(round + 5.4, -0.6, -1.2), [5.8, 9.4, 6.2], skin, 8)
   for (let i = 0; i < 4; i++) {
@@ -181,6 +234,7 @@ function fist(m: Model, { skin, nail, holes }: Outfit, way: 1 | -1, round: numbe
   }
   // Kciuk leży na wierzchu, na ukos przez palce.
   m.tube([on(round + 8, 1.4, 3), on(round + 5, 8, round + 2.8), on(1.4, 12, round + 2.4), on(-1.6, 13.2, round + 1.6)], [3.5, 3.3, 2.7, 1.8], skin, { sides: 6 })
+  if (ringed) m.tube([on(0.4, 2.1 - 2.3, round + 3), on(2.8, 2.1 - 2.5, round + 2.8)], [3.5], BRASS, { sides: 7 })
   m.patch([on(0.8, 10.9, round + 4.9), on(-2, 11.9, round + 4), on(-2, 14, round + 3.7), on(0.6, 13.6, round + 4.6)], nail)
   const wrist = on(round + 8.6, -9, 3)
   m.tube([on(round + 5.4, -4, 0), wrist], [6.6, 5.6], skin, { sides: 7 })
@@ -214,6 +268,14 @@ export const drawCandleHand = (buffer: Screen, options: BrushOptions, outfit: Ou
     }
     const wrist = fist(m, outfit, 1, 4.2, 14)
     forearm(m, outfit, wrist, [40, -52, 46])
+  })
+
+/** Prawa rękawica ze spawarką zamiast świecy; łuk pali się w punkcie (12, 53). */
+export const drawTorchHand = (buffer: Screen, options: BrushOptions, outfit: Outfit): void =>
+  drawCloseUp(buffer, { sun: [-0.3, 0.72, 0.62], ...options }, buffer, (m) => {
+    m.within([0, 14, 0], [-0.2, 0.5, 0.34], () => HELD.torch(m))
+    m.tube([[3, 0, 0], [8, -18, 8], [4, -44, 20], [14, -74, 34]], [2.2], WICK, { sides: 6 })
+    forearm(m, outfit, fist(m, outfit, 1, 3.6, 14), [40, -52, 46])
   })
 
 /** O tyle ostrze pochyla się w głąb i obraca wokół siebie, żeby było widać obie płaszczyzny. */

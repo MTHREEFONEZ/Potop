@@ -7,30 +7,39 @@ import {
   FEAR_PENALTY,
   PANIC_MAX,
   PLAYER_MAX_HP,
+  RUBBLE,
   SCARE_DAMAGE,
   SPELL_ACCURACY,
 } from '../game/config.ts'
-import { isBreach, passageAt, portalsAwake } from '../game/dungeon.ts'
-import { bonusOf, canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHotseat, isHungry, lenderOf, movesOf, readySpells, spellRoom, weaponBonus, weaponRoom } from '../game/reducer.ts'
-import type { GameState, ItemKind, Phase } from '../game/types.ts'
+import { canDig, isBreach, passageAt, portalsAwake } from '../game/dungeon.ts'
+import { bonusOf, buryBar, canCrawl, canRelight, chantSpells, currentPlayer, currentTile, fireNearby, interactionOf, isCombat, idleSlots, isFencing, isGhost, isHotseat, isHungry, isMasked, lenderOf, movesOf, readySpells, POOL_SLOT, spellRoom, victimsOf, weaponBonus, weaponRoom, keyOfSlot, SPELL_KINDS } from '../game/reducer.ts'
+import type { GameState, HexKind, ItemKind, Phase, Player } from '../game/types.ts'
 import { C, PLAYER_LOOKS } from '../render/palette.ts'
 import { drawMap, ZOOM_LEVELS } from '../render/plan.ts'
 import type { PixelBuffer } from '../render/spray.ts'
 import { Hearts } from './Hearts.tsx'
-import { BOOT, CANDLE_SIZE, CURSE_MARK, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostKey, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
+import { BOOT, CANDLE_SIZE, CURSE_MARK, HEX_MARKS, drawBeastEye, drawCandle, drawFear, drawFrame, drawGhostKey, drawGhostWeapon, drawHole, drawIcon, drawItemIcon, drawSecondSword, FEAR_SIZE, STAR, USED_BOOT } from './icons.ts'
 import { PixelCanvas, type Paint } from './PixelCanvas.tsx'
-import { fearText, HERO_TEXT, ITEM_NAMES, itemUse, NOTICES, pointsText } from './text.ts'
+import { fearText, HERO_TEXT, HEX_TEXT, ITEM_NAMES, itemUse, NOTICES, pointsText } from './text.ts'
 
 const readyBoot = drawIcon(BOOT)
 const usedBoot = drawIcon(USED_BOOT)
 const star = drawIcon(STAR)
 const curse = drawIcon(CURSE_MARK)
+const HEX_PAINT: Record<HexKind, Paint> = { lock: drawIcon(HEX_MARKS.lock), slow: drawIcon(HEX_MARKS.slow), disarm: drawIcon(HEX_MARKS.disarm), silence: drawIcon(HEX_MARKS.silence), possess: drawIcon(HEX_MARKS.possess) }
+/** Klątwy, które ciążą teraz na graczu, poza udręką. */
+const hexesOn = (player: Player, possessed: boolean): HexKind[] =>
+  ([player.locked && 'lock', player.slowed && 'slow', player.disarmed && 'disarm', player.silenced && 'silence', possessed && 'possess'] as const).filter((hex) => hex !== false)
 const burningCandle: Paint = (b, time) => drawCandle(b, true, time)
 const deadCandle: Paint = (b, time) => drawCandle(b, false, time)
 const slotFrame = (b: PixelBuffer) => drawFrame(b, C.greenDark, 12)
 const filledSlotFrame = (b: PixelBuffer) => drawFrame(b, C.green, 12)
 const weaponFrame = (b: PixelBuffer) => drawFrame(b, C.brown, 14)
 const filledWeaponFrame = (b: PixelBuffer) => drawFrame(b, C.orange, 14)
+/** Krótko, bo obok nazwy na karcie pod H stoi jeszcze klawisz. */
+const ECHO_NAMES: Record<(typeof SPELL_KINDS)[number], string> = { pain: 'Echo bólu', death: 'Echo śmierci', healing: 'Echo leczenia' }
+const echoFrame = (b: PixelBuffer) => drawFrame(b, C.night, 15)
+const filledEchoFrame = (b: PixelBuffer) => drawFrame(b, C.purple, 15)
 const keyFrame = (b: PixelBuffer) => drawFrame(b, C.gold, 16)
 const filledKeyFrame = (b: PixelBuffer) => drawFrame(b, C.yellow, 16)
 const mapFrame = (b: PixelBuffer) => drawFrame(b, C.greenDark, 30)
@@ -43,6 +52,7 @@ const ITEM_PAINT: Record<ItemKind, Paint> = {
   daggers: drawItemIcon('daggers'),
   sword: drawItemIcon('sword'),
   axe: drawItemIcon('axe'),
+  wrecker: drawItemIcon('wrecker'),
 }
 
 const SLOT = 22
@@ -51,7 +61,7 @@ const MAP_SIZE = 50
 
 /** Walka, zjawa albo napis: środek góry ekranu ma być wolny, a licznik ruchów i tak wtedy nie jest potrzebny. */
 function isBusy(phase: Phase): boolean {
-  return isCombat(phase) || ['event', 'foeDead', 'trophy', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand', 'morph', 'hunt', 'pounce', 'maul', 'loot', 'finish', 'blow', 'gore', 'scout', 'lure', 'roost', 'glide', 'perch', 'drop', 'glow'].includes(phase.name)
+  return isCombat(phase) || ['grimoire', 'incant', 'hex', 'hexCast', 'hexStrike', 'event', 'foeDead', 'trophy', 'chestOpen', 'gust', 'portalIn', 'portalOut', 'prowl', 'scareLeap', 'scareHit', 'scareGone', 'curseStrike', 'curseBite', 'batFlight', 'batLand', 'morph', 'hunt', 'pounce', 'maul', 'loot', 'finish', 'blow', 'gore', 'scout', 'lure', 'roost', 'glide', 'perch', 'drop', 'glow', 'horn', 'dismount', 'bury', 'crushed', 'dig', 'weld'].includes(phase.name)
 }
 
 /** Gracz właśnie zużywa ruch: but wyskakuje z licznika. */
@@ -67,6 +77,7 @@ const ITEM_TITLES: Record<ItemKind, string> = {
   daggers: WEAPON_TITLE,
   sword: WEAPON_TITLE,
   axe: WEAPON_TITLE,
+  wrecker: WEAPON_TITLE,
 }
 
 /** Kliknięcie w interfejs nie może odebrać grze klawiatury. */
@@ -123,6 +134,8 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
   const fighting = !watching && (isCombat(phase) || phase.name === 'hunt' || phase.name === 'roost')
   const parrot = player.hero === 'papug'
   const hunter = player.hero === 'lowca'
+  const rider = player.hero === 'wernyhora'
+  const gnome = player.hero === 'krasnal'
   const { beast, kills, hangover } = player
   const wakes = !watching && (exploring || phase.name === 'playerRoll') && isHungry(state)
   // Zwoje, które można teraz rzucić klawiszem z ich numerem.
@@ -137,13 +150,15 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
   const mustEnd = canEnd && (lying ? !canCrawl(state) : state.movesLeft === 0)
   const candleText = beast
     ? 'Bestia widzi w ciemności'
+    : !watching && isMasked(state)
+    ? 'Spawarka świeci, a przez maskę widać wszystko'
     : fencing
     ? 'Drugi miecz zajmuje rękę, w której była świeca'
     : candle
       ? 'Świeca płonie'
       : player.hero === 'szamanka'
         ? 'Świeca zgasła. Zapalisz ją czarami klawiszem E'
-        : 'Świeca zgasła. Zapalisz ją na starcie, w komnacie z pochodniami albo od świecy innego gracza'
+        : 'Świeca zgasła. Zapalisz ją na starcie, od każdej pochodni na murze albo od świecy innego gracza'
   const paintMap = useCallback(
     (buffer: PixelBuffer, time: number) => drawMap(buffer, state, { cell: ZOOM_LEVELS[zoom], center: currentPlayer(state).cell, time }),
     [state, zoom],
@@ -157,7 +172,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
         key={slot}
         className={help ? 'entry' : 'slot'}
         title={holes[slot] ? 'Przebita dłoń niczego nie utrzyma. Zagoi ją uzdrowienie' : weapon ? `${ITEM_NAMES[weapon].name}: ${gain ? `${gain} do obrażeń` : 'bestia bije pazurami'}` : ghost ? 'Puste miejsce na broń. Topora duch nie utrzyma' : 'Puste miejsce na broń'}
-        data-off={beast}
+        data-off={beast || player.disarmed}
         data-pierced={holes[slot]}
         data-empty={!weapon}
         data-testid={`bron-${slot}`}
@@ -192,7 +207,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
         className={help ? 'entry' : 'slot'}
         disabled={!item || watching}
         title={spent ? 'Ten zwój zadziałał już w tej walce' : item ? ITEM_TITLES[item] : 'Puste miejsce w plecaku'}
-        data-off={spent}
+        data-off={spent || (item !== undefined && (player.locked || player.silenced))}
         data-empty={!item}
         data-testid={`slot-${slot}`}
         data-item={item}
@@ -203,6 +218,35 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
         <span className="slot__item">{item && <PixelCanvas width={SLOT} height={SLOT} draw={ITEM_PAINT[item]} label={ITEM_NAMES[item].name} />}</span>
         {help && <Description name={item ? ITEM_NAMES[item].name : 'Puste miejsce'} use={!item ? '' : spent ? 'już rzucone' : itemUse(item, isCombat(phase))} />}
         {item && <Key name={String(slot + 1)} on={castable.includes(slot)} />}
+      </button>
+    )
+  })
+
+  // Echa zaklęć, które ktoś już rzucił: krasnal sięga po nie tylko w walce.
+  const echoes = gnome && SPELL_KINDS.map((spell, index) => {
+    const slot = POOL_SLOT + index
+    const count = state.used[spell]
+    return (
+      <button
+        key={spell}
+        type="button"
+        tabIndex={-1}
+        className={help ? 'entry' : 'slot'}
+        disabled={count === 0 || watching}
+        title={count ? `Echo: ${ITEM_NAMES[spell].name}. W walce, po celnym ciosie, powtórzysz je za 1 ruch` : 'Puste echo: nikt jeszcze nie rzucił tego zaklęcia'}
+        data-off={count === 0 || player.locked}
+        data-empty={count === 0}
+        data-testid={`echo-${spell}`}
+        data-count={count}
+        onMouseDown={keepFocus}
+        onClick={() => onUseItem(slot)}
+      >
+        {!help && <PixelCanvas width={SLOT} height={SLOT} draw={count ? filledEchoFrame : echoFrame} />}
+        <span className="slot__item">
+          <PixelCanvas width={SLOT} height={SLOT} draw={ITEM_PAINT[spell]} label={`Echo: ${ITEM_NAMES[spell].name}`} />
+        </span>
+        {help ? <Description name={ECHO_NAMES[spell]} use={count ? `${count} szt., za 1 ruch` : 'nikt nie rzucił'} /> : <span className="slot__bonus">×{count}</span>}
+        {count > 0 && <Key name={String(keyOfSlot(slot))} on={castable.includes(slot)} />}
       </button>
     )
   })
@@ -239,6 +283,9 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
         <div className="vitality" data-testid="zycie" data-hp={player.hp}>
           <Hearts size="large" hp={player.hp} max={PLAYER_MAX_HP} lost={lost} />
           <CurseMark on={player.cursed} />
+          {hexesOn(player, state.possessed !== null).map((hex) => (
+            <HexMark key={hex} hex={hex} />
+          ))}
         </div>
         <div className="fear" data-testid="strach" data-fear={fear} title="Strach rośnie w ciemności, a spada w świetle pochodni">
           {help && (
@@ -292,6 +339,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
           {itemSlots}
           {keySlot}
         </div>
+        {echoes && <div className="slots slots--echo" data-testid="pula">{echoes}</div>}
       </section>
 
       <section className="hud hud--turn" data-fight={fighting}>
@@ -321,7 +369,10 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
           <Control name="A / D">obrót</Control>
           <Control name="Mysz">patrz</Control>
           {hunter && <Control name="F">{beast ? 'łowy' : 'bestia'}</Control>}
+          {rider && <Control name="F">{player.riding ? 'zsiądź' : 'zadmij w róg'}</Control>}
+          {rider && <Control name="R">zasyp pole za sobą</Control>}
           {parrot && <Control name="F">zajrzyj w mrok</Control>}
+          {gnome && <Control name="F">księga klątw</Control>}
           {parrot && <Control name="R">leć na ramię</Control>}
           <Control name="G">wyrzuć rzecz</Control>
           <Control name="M">mapa</Control>
@@ -347,6 +398,7 @@ export function Hud({ state, watching, zoom, help, onHelp, onUseItem, onUseKey, 
             >
               <span>{PLAYER_LOOKS[index].name}</span>
               <CurseMark on={other.cursed} />
+              <span className="scores__hex">{hexesOn(other, state.possessed !== null && index === state.current).slice(0, 1).map((hex) => <HexMark key={hex} hex={hex} />)}</span>
               <PixelCanvas width={STAR.width} height={STAR.height} draw={star} />
               <span>{pointsText(other.points)}</span>
             </li>
@@ -387,6 +439,15 @@ function CurseMark({ on }: { on: boolean }) {
   )
 }
 
+/** Znaczek klątwy krasnala albo utopca. */
+function HexMark({ hex }: { hex: HexKind }) {
+  return (
+    <span className="hex-mark" title={HEX_TEXT[hex].mark} data-testid={`znak-${hex}`}>
+      <PixelCanvas width={7} height={6} draw={HEX_PAINT[hex]} label={HEX_TEXT[hex].mark} />
+    </span>
+  )
+}
+
 function Hint({ keyName, children, strong }: { keyName: string; children: string; strong?: boolean }) {
   return (
     <span className={strong ? 'hint hint--strong' : 'hint'}>
@@ -403,6 +464,8 @@ function describeInteraction(state: GameState): { text: string; strong: boolean 
       return { text: `podnieś ${ITEM_NAMES[interaction.item].take}`, strong: true }
     case 'swap':
       return { text: `zamień broń na ${ITEM_NAMES[interaction.item].take}`, strong: true }
+    case 'weld':
+      return { text: `zespawaj w ${ITEM_NAMES[interaction.into].take}`, strong: true }
     case 'unlock':
       return { text: 'otwórz skrzynię kluczem', strong: true }
     case 'locked':
@@ -469,6 +532,29 @@ export function HintBar({ state, grabbed }: HintBarProps) {
       </footer>
     )
   }
+  if (phase.name === 'incant') {
+    const { score, lifted, hex } = phase
+    const lock = hex === 'lock'
+    return (
+      <footer className="hints" data-testid="podpowiedzi">
+        <p className="hints__message">
+          {score === null
+            ? lock
+              ? 'Utopiec zostawia po sobie kłódkę. Narysuj ją jednym ruchem, od S do K, a zamkniesz nią innego gracza.'
+              : `${HEX_TEXT[hex].name}: narysuj znak jednym ruchem, od S do K. Klątwa kosztuje 1 ruch.`
+            : lifted
+              ? 'Ręka oderwana przed końcem! Zacznij od nowa od S.'
+              : `Za mało: ${Math.floor(score * 100)}% z ${SPELL_ACCURACY * 100}%. Spróbuj jeszcze raz.`}
+        </p>
+        <div className="hints__keys">
+          <Hint keyName="Mysz" strong>
+            przytrzymaj i rysuj
+          </Hint>
+          <Hint keyName="Esc">{lock ? 'zrezygnuj z kłódki' : 'wróć do księgi'}</Hint>
+        </div>
+      </footer>
+    )
+  }
   if (!exploring && !lying) return null
 
   const ahead = passageAt(state.tiles, player.cell, player.dir)
@@ -480,20 +566,31 @@ export function HintBar({ state, grabbed }: HintBarProps) {
   const hungry = exploring && isHungry(state)
   const beast = exploring && player.beast
   const parrot = exploring && player.hero === 'papug'
+  const rider = exploring && player.hero === 'wernyhora'
+  const welder = exploring && player.hero === 'spawacz'
+  const curses = exploring && player.hero === 'krasnal' && !player.locked && !state.hexed && !spent && state.possessed === null && victimsOf(state).length > 0
+  const digs = exploring && !player.riding && !spent && canDig(state.tiles, player.cell, player.dir)
 
   let message = notice ? NOTICES[notice.code] : ''
   if (!message && crawling) message = `Doczołgaj się do źródła albo na start, a wstaniesz zdrowy. Zostało sił na pola: ${player.crawl}.`
   if (!message && phase.name === 'downed') message = 'Padasz na ziemię. Następną turę poświęcisz na odzyskanie 1 punktu życia.'
   if (!message && phase.name === 'rest') message = 'Leżysz i odzyskujesz 1 punkt życia. Wstaniesz w swojej następnej turze.'
+  if (!message && exploring && state.possessed !== null) message = `Siedzisz w ciele: ${PLAYER_LOOKS[state.current].name}. Kiedy skończysz turę, duch krasnala wróci do siebie.`
   if (!message && spent && !action?.strong) message = 'Koniec ruchów w tej turze.'
+  if (!message && player.locked && !lying) message = 'Kłódka trzyma: żadnych zwojów ani umiejętności. Zdejmie ją uzdrowienie.'
+  if (!message && player.silenced && !lying) message = 'Litery na zwojach tańczą: w tej turze żadnego nie odczytasz.'
+  if (!message && player.disarmed && !lying) message = 'Broń jak z waty: w tej turze nic nie doda do ciosu.'
+  if (!message && player.slowed && !lying) message = 'Nogi jak z ołowiu: w tej turze masz mniej ruchów.'
   if (!message && facingPortal && !awake) message = NOTICES.portalAsleep
   if (!message && hungry) message = 'Czujesz krew. Bestia chce się wydostać.'
   if (!message && exploring && player.hangover > 0 && player.kills >= BEAST_KILLS) message = `Kac bestii: zmienisz się najwcześniej za ${player.hangover} ${player.hangover === 1 ? 'turę' : 'tury'}.`
   if (!message && beast) message = 'Pasy krwi prowadzą do ofiar. Wybierz, za kim pobiegniesz.'
   if (!message && exploring && !player.candle && !beast && !isFencing(player)) {
     const fire = fireNearby(state)
-    message = !canRelight(state)
-      ? 'Świeca zgasła. Zapalisz ją na starcie, od pochodni w komnacie albo od świecy innego gracza.'
+    message = welder && isMasked(state)
+      ? 'Przez maskę widzisz wszystko, a niczego się nie boisz.'
+      : !canRelight(state)
+      ? 'Świeca zgasła. Zapalisz ją na starcie, od każdej pochodni na murze albo od świecy innego gracza.'
       : fire === 'player'
         ? `${PLAYER_LOOKS[lenderOf(state)!].name} stoi obok z płonącą świecą. Możesz odpalić od niej swoją.`
         : fire === 'magic'
@@ -501,7 +598,8 @@ export function HintBar({ state, grabbed }: HintBarProps) {
           : 'Jest tu ogień. Możesz zapalić świecę.'
   }
 
-  const step = facingPortal && !spent && awake ? 'wejdź w teleport' : breach && !spent ? 'przeniknij przez mur' : crawling && ahead === 'open' ? 'czołgaj się' : null
+  if (!message && digs) message = `Drogę zasypał gruz. Każde uderzenie kilofem kosztuje ruch, a ustąpi, gdy na kostce wypadnie co najmniej ${RUBBLE.face}.`
+  const step = digs ? 'kop kilofem' : facingPortal && !spent && awake ? 'wejdź w teleport' : breach && !spent ? 'przeniknij przez mur' : crawling && ahead === 'open' ? 'czołgaj się' : null
 
   return (
     <>
@@ -521,6 +619,18 @@ export function HintBar({ state, grabbed }: HintBarProps) {
             {beast ? 'zacznij łowy' : 'zmień się w bestię'}
           </Hint>
         )}
+        {rider && player.riding && buryBar(state) === null && (
+          <Hint keyName="R" strong>
+            zasyp pole za sobą
+          </Hint>
+        )}
+        {rider && (player.riding || (!state.rode && state.movesLeft === movesOf(player))) && (
+          <Hint keyName="F" strong={!player.riding}>
+            {player.riding ? 'zsiądź' : 'zadmij w róg'}
+          </Hint>
+        )}
+        {welder && (player.mask || !isMasked(state)) && <Hint keyName="F">{player.mask ? 'podnieś maskę' : 'opuść maskę'}</Hint>}
+        {curses && <Hint keyName="F">księga klątw</Hint>}
         {parrot && !state.scouted && ahead === 'dark' && (
           <Hint keyName="F" strong>
             zajrzyj, nie wchodząc

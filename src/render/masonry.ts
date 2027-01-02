@@ -8,7 +8,7 @@ import { hash2 } from './spray.ts'
 export const TEXELS = 256
 
 /** Rodzaj powierzchni; decyduje o zestawie kolorów. */
-export const MAT = { stone: 0, sandstone: 1, mortar: 2, hole: 3, moss: 4, earth: 5, slab: 6, water: 7, aura: 8, gore: 9, paint: 10, rift: 11 } as const
+export const MAT = { stone: 0, sandstone: 1, mortar: 2, hole: 3, moss: 4, earth: 5, slab: 6, water: 7, aura: 8, gore: 9, paint: 10, rift: 11, straw: 12, lime: 13 } as const
 
 /** Mapa bitowa: w `relief` są nachylenie w poziomie i w pionie, jasność własna i wysokość. */
 export interface Texture {
